@@ -172,6 +172,27 @@ impl FlowNodeBehavior for FunctionNode {
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
+        // The script runs on its own OS thread: a busy loop must never hold a
+        // worker of the shared tokio runtime. `Handle::block_on` keeps timers,
+        // I/O and `tokio::spawn` (context flush) on the main runtime.
+        let handle = tokio::runtime::Handle::current();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+        let name = format!("js-{}", self.id());
+        let spawned = std::thread::Builder::new().name(name).spawn(move || {
+            handle.block_on(self.run_js(stop_token));
+            let _ = done_tx.send(());
+        });
+        match spawned {
+            Ok(_) => {
+                let _ = done_rx.await;
+            }
+            Err(e) => log::error!("[function] failed to start the script thread: {e}"),
+        }
+    }
+}
+
+impl FunctionNode {
+    async fn run_js(self: Arc<Self>, stop_token: CancellationToken) {
         // This is a workaround; ideally, all function nodes should share a runtime. However,
         // for some reason, if the runtime of rquickjs is used as a global variable,
         // the members of node and env will disappear upon the second load.
