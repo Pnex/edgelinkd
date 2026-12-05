@@ -647,15 +647,10 @@ impl Flow {
 
     async fn inject_msg_internal(&self, msg: MsgHandle, cancel: CancellationToken) -> crate::Result<()> {
         if let Some(subflow_state) = &self.inner.subflow_state {
-            let mut msg_sent = false;
             let in_nodes = subflow_state.in_nodes.read().expect("read in_nodes lock").clone();
-            for node in in_nodes.iter() {
-                if !msg_sent {
-                    node.inject_msg(msg.clone(), cancel.clone()).await?;
-                } else {
-                    node.inject_msg(msg.deep_clone(true).await, cancel.clone()).await?;
-                }
-                msg_sent = true;
+            let msgs = msg.fan_copies(in_nodes.len()).await;
+            for (node, msg) in in_nodes.iter().zip(msgs) {
+                node.inject_msg(msg, cancel.clone()).await?;
             }
             Ok(())
         } else {

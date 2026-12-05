@@ -425,6 +425,22 @@ impl MsgHandle {
         MsgHandle::new(inner)
     }
 
+    /// One handle per receiver: this message, then `count - 1` copies.
+    ///
+    /// Every copy is made before the caller sends anything, so a receiver that already runs on
+    /// another thread cannot change the message before the others are copied from it. Copies keep
+    /// `_msgid`, like Node-RED's `cloneMessage`.
+    pub async fn fan_copies(&self, count: usize) -> Vec<MsgHandle> {
+        let mut handles = Vec::with_capacity(count);
+        if count > 0 {
+            handles.push(self.clone());
+        }
+        for _ in 1..count {
+            handles.push(self.deep_clone(false).await);
+        }
+        handles
+    }
+
     pub async fn unwrap_async(self) -> Msg {
         match Arc::try_unwrap(self.inner) {
             Ok(inner_lock) => inner_lock.into_inner(),
@@ -510,5 +526,25 @@ mod tests {
             msg.get("foo").unwrap().as_object().unwrap().get("new_new_field").unwrap().as_str().unwrap(),
             "new_new_value"
         );
+    }
+
+    #[tokio::test]
+    async fn fan_copies_should_be_taken_before_any_receiver_changes_the_message() {
+        let mut msg = Msg::deserialize(json!({ "payload": 1 })).unwrap();
+        msg.set_id(Msg::generate_id());
+        let original = MsgHandle::new(msg);
+
+        let handles = original.fan_copies(3).await;
+        assert_eq!(handles.len(), 3);
+        // The first receiver changes its message, as a downstream node would.
+        handles[0].write().await.set_nav("payload", 2.into(), true).unwrap();
+
+        let id = original.read().await.id();
+        for copy in &handles[1..] {
+            let copy = copy.read().await;
+            assert_eq!(copy.get("payload").unwrap().as_i64(), Some(1));
+            assert_eq!(copy.id(), id, "copies keep _msgid, like Node-RED's cloneMessage");
+        }
+        assert!(original.fan_copies(0).await.is_empty());
     }
 }
