@@ -282,9 +282,14 @@ impl InnerStore {
 
         let snapshot = cache.export().await;
         let _guard = self.write_chain.lock().await;
-        for scope in scopes {
+        let mut scopes = scopes.into_iter();
+        while let Some(scope) = scopes.next() {
             let value = snapshot.get(&scope).cloned().unwrap_or_else(Variant::empty_object);
-            write_scope(&storage_path(&self.storage_base_dir, &scope), &value).await?;
+            if let Err(e) = write_scope(&storage_path(&self.storage_base_dir, &scope), &value).await {
+                // Requeue the failed scope and the unwritten rest, so the next flush or close retries them.
+                self.pending_writes.lock().await.extend(std::iter::once(scope).chain(scopes));
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -815,6 +820,23 @@ mod tests {
         assert_eq!(get(&*t.store, GLOBAL_CONTEXT_NAME, "foo").await.unwrap(), "bar".into());
         t.store.close().await.unwrap();
 
+        let content = fs::read_to_string(storage_file(&t.base_dir(), GLOBAL_CONTEXT_NAME)).await.unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&content).unwrap(), json!({ "foo": "bar" }));
+    }
+
+    #[tokio::test]
+    async fn test_a_failed_flush_should_keep_the_changes_for_the_next_one() {
+        let t = TestStore::with_options(json!({ "cache": true, "flushInterval": 3600 })).await;
+        set(&*t.store, GLOBAL_CONTEXT_NAME, "foo", "bar".into()).await;
+
+        // A plain file where the scope directory belongs makes the write fail.
+        let blocker = storage_file(&t.base_dir(), GLOBAL_CONTEXT_NAME).parent().unwrap().to_path_buf();
+        fs::create_dir_all(blocker.parent().unwrap()).await.unwrap();
+        fs::write(&blocker, "").await.unwrap();
+        assert!(t.store.close().await.is_err());
+
+        fs::remove_file(&blocker).await.unwrap();
+        t.store.close().await.unwrap();
         let content = fs::read_to_string(storage_file(&t.base_dir(), GLOBAL_CONTEXT_NAME)).await.unwrap();
         assert_eq!(serde_json::from_str::<serde_json::Value>(&content).unwrap(), json!({ "foo": "bar" }));
     }
