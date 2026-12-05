@@ -439,18 +439,15 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
 
         let port = &self.get_base().ports[envelope.port];
 
-        let mut msg_sent = false;
-        for wire in port.wires.iter() {
-            let msg_to_send = if msg_sent { envelope.msg.deep_clone(true).await } else { envelope.msg.clone() };
-
+        let msgs = envelope.msg.fan_copies(port.wires.len()).await;
+        for (wire, msg_to_send) in port.wires.iter().zip(msgs) {
             if let Err(err) = wire.tx(msg_to_send, cancel.clone()).await {
                 self.get_base().metrics.dropped();
                 return Err(err);
             }
             self.get_base().metrics.delivered();
-            msg_sent = true;
         }
-        if msg_sent {
+        if !port.wires.is_empty() {
             self.get_base().metrics.emitted();
         }
         Ok(())
