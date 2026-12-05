@@ -82,9 +82,8 @@ impl ContextClass {
                         let args = (Value::new_undefined(async_ctx.clone()),);
                         cb.call::<_, ()>(args).unwrap();
                     }
-                    Err(_) => {
-                        let args =
-                            (Exception::from_message(async_ctx.clone(), "Failed to parse key").into_js(&async_ctx),);
+                    Err(e) => {
+                        let args = (Exception::from_message(async_ctx.clone(), &e.to_string()).into_js(&async_ctx),);
                         cb.call::<_, ()>(args).unwrap();
                     }
                 }

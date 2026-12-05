@@ -12,9 +12,73 @@ inventory::submit! {
     ProviderMetadata { type_: "memory", factory: MemoryContextStore::build }
 }
 
+/// Most bytes one store may hold, about. Node-RED has no limit, but a function node can write
+/// any amount of data here, outside the QuickJS heap limit, and fill the engine's memory.
+pub const CONTEXT_STORE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
+
 pub(super) struct MemoryContextStore {
     name: String,
     scopes: RwLock<HashMap<String, Variant>>,
+    /// Bytes held under each top-level key. Changed only while `scopes` is write-locked.
+    usage: std::sync::Mutex<Usage>,
+}
+
+#[derive(Default)]
+struct Usage {
+    per_key: HashMap<String, HashMap<String, usize>>,
+    total: usize,
+}
+
+impl Usage {
+    fn get(&self, scope: &str, key: &str) -> usize {
+        self.per_key.get(scope).and_then(|keys| keys.get(key)).copied().unwrap_or(0)
+    }
+
+    /// Record the bytes now held under `key`, read from the scope itself.
+    fn measure(&mut self, scope: &str, key: &str, scope_map: Option<&Variant>) {
+        let bytes = scope_map.and_then(|m| m.as_object()).and_then(|m| m.get(key)).map_or(0, approx_bytes);
+        let keys = self.per_key.entry(scope.to_owned()).or_default();
+        let old = if bytes == 0 { keys.remove(key) } else { keys.insert(key.to_owned(), bytes) };
+        self.total = self.total - old.unwrap_or(0) + bytes;
+    }
+
+    fn forget_scope(&mut self, scope: &str) {
+        if let Some(keys) = self.per_key.remove(scope) {
+            self.total -= keys.values().sum::<usize>();
+        }
+    }
+
+    fn check(&self, projected: usize) -> Result<()> {
+        if projected > CONTEXT_STORE_BUDGET_BYTES {
+            return Err(EdgelinkError::InvalidOperation(format!(
+                "Context store is full: the write would hold about {projected} bytes, over the {CONTEXT_STORE_BUDGET_BYTES} byte budget"
+            ))
+            .into());
+        }
+        Ok(())
+    }
+}
+
+/// About how many bytes a value takes in memory: its slot plus what its strings and children hold.
+fn approx_bytes(value: &Variant) -> usize {
+    std::mem::size_of::<Variant>()
+        + match value {
+            Variant::String(s) => s.len(),
+            Variant::Bytes(b) => b.len(),
+            Variant::Regexp(r) => r.as_str().len(),
+            Variant::Array(items) => items.iter().map(approx_bytes).sum(),
+            Variant::Object(map) => map.iter().map(|(k, v)| k.len() + approx_bytes(v)).sum(),
+            Variant::Null | Variant::Number(_) | Variant::Bool(_) | Variant::Date(_) => 0,
+        }
+}
+
+/// The top-level key a path writes under.
+fn top_key(path: &[PropexSegment]) -> Result<String> {
+    match path.first() {
+        Some(PropexSegment::Property(key)) => Ok(key.to_string()),
+        Some(PropexSegment::Index(index)) => Ok(index.to_string()),
+        _ => Err(EdgelinkError::BadArgument("path").into()),
+    }
 }
 
 impl MemoryContextStore {
@@ -27,7 +91,7 @@ impl MemoryContextStore {
     /// The local file-system store uses a memory store as its cache, exactly like Node-RED's
     /// `localfilesystem.js` does, and so needs to reach past the `dyn ContextStore` handle.
     pub(super) fn create(name: String) -> Self {
-        MemoryContextStore { name, scopes: RwLock::new(HashMap::new()) }
+        MemoryContextStore { name, scopes: RwLock::new(HashMap::new()), usage: Default::default() }
     }
 
     /// Snapshot every scope, used to write the cache back to disk.
@@ -39,8 +103,18 @@ impl MemoryContextStore {
     ///
     /// Unlike [`ContextStore::set_one`] this does not interpret the keys as property paths, so
     /// a stored key that happens to contain a `.` survives the round trip.
+    ///
+    /// Data already on disk is counted but never refused, so a later write may be.
     pub(super) async fn import_scope(&self, scope: &str, values: VariantObjectMap) {
-        self.scopes.write().await.insert(scope.to_string(), Variant::Object(values));
+        let mut scopes = self.scopes.write().await;
+        let mut usage = self.usage.lock().expect("usage lock");
+        usage.forget_scope(scope);
+        let keys: Vec<String> = values.keys().cloned().collect();
+        let scope_map = Variant::Object(values);
+        for key in keys {
+            usage.measure(scope, &key, Some(&scope_map));
+        }
+        scopes.insert(scope.to_string(), scope_map);
     }
 }
 
@@ -93,17 +167,30 @@ impl ContextStore for MemoryContextStore {
     }
 
     async fn set_one(&self, scope: &str, path: &[PropexSegment], value: Variant) -> Result<()> {
+        let key = top_key(path)?;
         let mut scopes = self.scopes.write().await;
+        let mut usage = self.usage.lock().expect("usage lock");
+        // A whole key is replaced; a deeper write can at most add the new value to it.
+        let freed = if path.len() == 1 { usage.get(scope, &key) } else { 0 };
+        usage.check(usage.total - freed + approx_bytes(&value))?;
+
         let scope_map = scopes.entry(scope.to_string()).or_insert_with(Variant::empty_object);
-        scope_map.set_segs_property(path, value, true)?;
-        Ok(())
+        let result = scope_map.set_segs_property(path, value, true);
+        usage.measure(scope, &key, Some(scope_map));
+        result
     }
 
     async fn set_many(&self, scope: &str, pairs: Vec<(String, Variant)>) -> Result<()> {
         let mut scopes = self.scopes.write().await;
+        let mut usage = self.usage.lock().expect("usage lock");
+        let freed: usize = pairs.iter().map(|(key, _)| usage.get(scope, key)).sum();
+        let added: usize = pairs.iter().map(|(_, value)| approx_bytes(value)).sum();
+        usage.check(usage.total.saturating_sub(freed) + added)?;
+
         let scope_map = scopes.entry(scope.to_string()).or_insert_with(Variant::empty_object);
         for (key, value) in pairs {
-            let _ = scope_map.as_object_mut().unwrap().insert(key, value);
+            let _ = scope_map.as_object_mut().unwrap().insert(key.clone(), value);
+            usage.measure(scope, &key, Some(scope_map));
         }
         Ok(())
     }
@@ -112,6 +199,9 @@ impl ContextStore for MemoryContextStore {
         let mut scopes = self.scopes.write().await;
         if let Some(scope_map) = scopes.get_mut(scope) {
             if let Some(value) = scope_map.as_object_mut().and_then(|m| m.remove_segs_property(path)) {
+                if let Ok(key) = top_key(path) {
+                    self.usage.lock().expect("usage lock").measure(scope, &key, Some(scope_map));
+                }
                 return Ok(value);
             } else {
                 return Err(EdgelinkError::OutOfRange.into());
@@ -123,6 +213,7 @@ impl ContextStore for MemoryContextStore {
     async fn delete(&self, scope: &str) -> Result<()> {
         let mut scopes = self.scopes.write().await;
         scopes.remove(scope);
+        self.usage.lock().expect("usage lock").forget_scope(scope);
         Ok(())
     }
 
@@ -134,8 +225,13 @@ impl ContextStore for MemoryContextStore {
     async fn clean(&self, active_nodes: &[ElementId]) -> Result<()> {
         let active: HashSet<String> = active_nodes.iter().map(ElementId::to_string).collect();
         let mut scopes = self.scopes.write().await;
+        let mut usage = self.usage.lock().expect("usage lock");
         scopes.retain(|scope, _| {
-            scope == GLOBAL_CONTEXT_NAME || active.contains(scope.split(':').next().unwrap_or(scope))
+            let keep = scope == GLOBAL_CONTEXT_NAME || active.contains(scope.split(':').next().unwrap_or(scope));
+            if !keep {
+                usage.forget_scope(scope);
+            }
+            keep
         });
         Ok(())
     }
@@ -146,6 +242,30 @@ mod tests {
     use super::MemoryContextStore;
     use crate::runtime::model::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn writes_over_the_budget_should_be_refused_and_freed_bytes_reused() {
+        use super::{CONTEXT_STORE_BUDGET_BYTES, ContextStore};
+        let store = MemoryContextStore::create("memory0".to_owned());
+        let big = || Variant::String("x".repeat(CONTEXT_STORE_BUDGET_BYTES / 2));
+
+        // `'k' + Date.now()` keys: the second big value still fits, the third does not.
+        store.set_one("nodeX", &propex::parse("k1").unwrap(), big()).await.unwrap();
+        store.set_one("nodeX", &propex::parse("k2.deep").unwrap(), "y".into()).await.unwrap();
+        assert!(store.set_one("nodeX", &propex::parse("k2.big").unwrap(), big()).await.is_err());
+        assert!(store.set_one("nodeX", &propex::parse("k3").unwrap(), big()).await.is_err());
+        assert!(store.get_one("nodeX", &propex::parse("k3").unwrap()).await.is_err());
+
+        // Replacing a key frees what it held, so the same value can be written again and again.
+        for _ in 0..3 {
+            store.set_one("nodeX", &propex::parse("k1").unwrap(), big()).await.unwrap();
+        }
+        // Removing a key, or the whole scope, frees its bytes for others.
+        store.remove_one("nodeX", &propex::parse("k1").unwrap()).await.unwrap();
+        store.set_one("global", &propex::parse("g").unwrap(), big()).await.unwrap();
+        store.delete("global").await.unwrap();
+        store.set_one("nodeY", &propex::parse("k").unwrap(), big()).await.unwrap();
+    }
 
     #[tokio::test]
     async fn test_it_should_store_property() {
