@@ -15,6 +15,7 @@ use js::IntoJs;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
+use crate::runtime::usage;
 use edgelink_macro::*;
 
 mod context_class;
@@ -118,6 +119,17 @@ struct FunctionNode {
     /// interrupt handler reads it on every interpreter step, so a runaway `while(1){}` cannot take
     /// the runtime's thread down with it.
     script_deadline_ms: Arc<AtomicU64>,
+}
+
+/// Bytes the QuickJS runtime of `ctx` has allocated.
+fn js_heap_bytes(ctx: &js::Ctx<'_>) -> u64 {
+    let mut stats = std::mem::MaybeUninit::<js::qjs::JSMemoryUsage>::zeroed();
+    // SAFETY: `ctx` is a live context; the call only fills `stats`.
+    let stats = unsafe {
+        js::qjs::JS_ComputeMemoryUsage(js::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), stats.as_mut_ptr());
+        stats.assume_init()
+    };
+    stats.malloc_size.max(0) as u64
 }
 
 /// Milliseconds since the Unix epoch, saturating at 0 for the pre-1970 clock the tests cannot hit.
@@ -247,6 +259,7 @@ impl FunctionNode {
             }
             while ctx.execute_pending_job() {}
 
+            let mut last_mem_ms = 0u64;
             while !stop_token.is_cancelled() {
                 let sub_ctx = ctx.clone();
                 let cancel = stop_token.child_token();
@@ -256,9 +269,14 @@ impl FunctionNode {
                     let res = {
                         let msg_guard = msg.write().await;
                         msg_deadline.arm();
+                        // Exact per node: the script runs on its own OS thread.
+                        let cpu_start = usage::thread_cpu_ns();
                         // This gonna eat the msg and produce a new one
                         let res = this_node.filter_msg(sub_ctx.clone(), msg_guard.clone()).await;
                         msg_deadline.disarm();
+                        if let Some(flow) = this_node.flow() {
+                            usage::report_call(flow.id(), usage::thread_cpu_ns().saturating_sub(cpu_start));
+                        }
                         res
                     };
                     match res {
@@ -284,6 +302,13 @@ impl FunctionNode {
                 deadline.arm();
                 while ctx.execute_pending_job() {}
                 deadline.disarm();
+                // The reading walks the whole heap: once per minute at most.
+                if now_ms().saturating_sub(last_mem_ms) >= 60_000 {
+                    last_mem_ms = now_ms();
+                    if let Some(flow) = cloned_this.flow() {
+                        usage::report_mem(flow.id(), js_heap_bytes(&ctx));
+                    }
+                }
             }
 
             deadline.arm();

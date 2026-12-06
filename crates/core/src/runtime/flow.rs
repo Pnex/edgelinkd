@@ -212,11 +212,12 @@ impl Flow {
 
             let child_stop_token = stop_token.clone();
             node.on_starting().await;
-            self.inner.node_tasks.lock().await.spawn(async move {
+            // shortcut: a node of a subflow counts under the subflow instance id, which the host drops; resolve to the tab if subflows are used.
+            self.inner.node_tasks.lock().await.spawn(crate::runtime::usage::measured(self.id(), async move {
                 let node_ref = node.as_ref();
                 let _ = node.clone().run(child_stop_token.child_token()).await;
                 log::info!("------ {node_ref} has been stopped.",);
-            });
+            }));
         }
 
         Ok(())

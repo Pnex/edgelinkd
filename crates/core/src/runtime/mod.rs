@@ -15,6 +15,7 @@ pub mod registry;
 pub mod request_session;
 pub mod status_channel;
 pub mod subflow;
+pub mod usage;
 
 #[cfg(feature = "js")]
 pub mod js;
