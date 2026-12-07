@@ -110,7 +110,7 @@ ctor = "^0.2"
 sha2 = "0.10"
 hex = "0.4"
 encoding_rs = { version = "0.8" }
-reqwest = { version = "0.11", features = [
+reqwest = { version = "0.12", features = [
     "json",
     "rustls-tls",
 ], default-features = false }
@@ -129,7 +129,7 @@ axum = { version = "0.8.4", default-features = false, features = [
     "ws",
     "query",
 ] }
-rumqttc = { version = "0.24" }
+rumqttc = { version = "0.25" }
 # JSONata expression evaluation. `default-features = false` drops the `simd` feature: we
 # convert through serde_json, so simd-json would only add weight to the binary.
 jsonata-core = { version = "2.2", default-features = false }
