@@ -126,7 +126,7 @@ mod tests {
         report_mem(flow, 20);
         let got = drain();
         assert_eq!(got.get(&flow), Some(&Usage { cpu_ns: 150, calls: 2, mem_peak_bytes: Some(30) }));
-        assert!(drain().get(&flow).is_none());
+        assert!(!drain().contains_key(&flow));
     }
 
     #[test]
