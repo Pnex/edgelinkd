@@ -17,7 +17,7 @@ EdgeLinkd is a single native process. The same binary hosts the flow engine and 
 | `crates/pymod/` | `edgelink_pymod` — the Python extension driven by the test suite |
 | `node-plugins/` | Statically linked node plug-ins |
 | `tests/` | pytest port of Node-RED's mocha specification suite |
-| `3rd-party/node-red/` | Pinned Node-RED checkout (v4.1.16): editor assets and behavioural reference |
+| `3rd-party/node-red/` | Pinned Node-RED checkout (v5.0.9): editor assets and behavioural reference |
 
 ## Runtime model
 
@@ -71,6 +71,19 @@ impl FlowNodeBehavior for JunctionNode {
 A small `build()` constructor, omitted here, is what the registry calls when a flow containing the node is deployed. Implementations are grouped by palette category under `crates/core/src/runtime/nodes/`: common, function, network, sequence, parser and storage.
 
 ### Plug-ins
+
+Default builds include native Rust serial and CBOR plug-ins. Their editor HTML,
+icons and licenses come from the pinned `node-red-nodes` submodule. Node and HTTP
+handler registration use inventory; shared web code does not maintain a list of
+plug-in-specific handlers. The CBOR node passes all five ported upstream specs
+and supports a configurable message property. Serial CTS/DSR output control is
+explicitly rejected, and physical serial loopback testing remains outstanding.
+
+The Python flow-test bridge represents binary values as
+`{"$__el_type":"Buffer","data":[0,127,255]}` recursively, preserving their
+identity separately from ordinary integer arrays. See
+[the bridge contract](https://github.com/oldrev/edgelinkd/blob/master/tests/PYTHON-BUFFER-BRIDGE.md)
+for the full format and validation rules.
 
 Third-party nodes live in `node-plugins/` and are **statically linked**. Tokio async functions cannot call into dynamically loaded libraries, so dynamic plug-ins are not offered; plug-ins based on WebAssembly or JavaScript are being evaluated for the future.
 

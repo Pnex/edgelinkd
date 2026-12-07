@@ -17,7 +17,7 @@ EdgeLinkd 是单个原生进程。同一个二进制同时承载流程引擎、N
 | `crates/pymod/` | `edgelink_pymod`——供测试套件驱动的 Python 扩展 |
 | `node-plugins/` | 静态链接的节点插件 |
 | `tests/` | 移植为 pytest 的 Node-RED mocha 规范测试套件 |
-| `3rd-party/node-red/` | 固定版本的 Node-RED（v4.1.16）：编辑器资源与行为基准 |
+| `3rd-party/node-red/` | 固定版本的 Node-RED（v5.0.9）：编辑器资源与行为基准 |
 
 ## 运行时模型
 
@@ -71,6 +71,15 @@ impl FlowNodeBehavior for JunctionNode {
 此处省略了一个小巧的 `build()` 构造函数——当包含该节点的流程被部署时，注册表会调用它。各节点实现按面板分类组织在 `crates/core/src/runtime/nodes/` 下：common、function、network、sequence、parser 与 storage。
 
 ### 插件
+
+默认构建包含原生 Rust 串口和 CBOR 静态插件。编辑器 HTML、图标和许可文件从固定版本的
+`node-red-nodes` 子模块复制；节点和 HTTP handler 通过 inventory 注册，Web 公共代码
+不维护插件专属 handler 列表。CBOR 节点通过全部 5 项移植的上游 spec，支持配置消息属性。
+串口 CTS/DSR 输出控制会明确报错；目前尚未完成实体串口回环验证。
+
+Python 流程测试桥使用 `{"$__el_type":"Buffer","data":[0,127,255]}` 递归表示二进制值，
+保留 Buffer 与普通整数数组的区别。完整格式与校验规则见
+[Buffer bridge 契约](https://github.com/oldrev/edgelinkd/blob/master/tests/PYTHON-BUFFER-BRIDGE.md)。
 
 第三方节点放在 `node-plugins/` 中，并且**静态链接**。Tokio 的异步函数无法调用动态加载的库，因此不提供动态插件；基于 WebAssembly 或 JavaScript 的插件方案正在评估中。
 

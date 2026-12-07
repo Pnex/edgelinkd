@@ -28,7 +28,14 @@ class TestChangeNode:
     @pytest.mark.asyncio
     @pytest.mark.it('should no-op if there are no rules')
     async def test_it_should_no_op_if_there_are_no_rules(self):
-        pass
+        flows = [
+            {"id": "100", "type": "tab"},
+            {"id": "1", "type": "change", "z": "100", "rules": [], "wires": [["2"]]},
+            {"id": "2", "type": "test-once", "z": "100"},
+        ]
+        original = {"payload": "leaveMeAlong"}
+        msgs = await run_flow_with_msgs_ntimes(flows, [{"nid": "1", "msg": original}], 1)
+        assert msgs == [original]
 
     @pytest.mark.describe('#set')
     class TestSet:
@@ -389,8 +396,8 @@ class TestChangeNode:
                 {"nid": "1", "msg": {"payload": ""}},
             ]
             msgs = await run_flow_with_msgs_ntimes(flows, injections, 1)
-            assert msgs[0]['payload'] == [72, 101, 108,
-                                          108, 111, 32, 87, 111, 114, 108, 100]
+            assert msgs[0]['payload'] == {
+                "$__el_type": "Buffer", "data": [72, 101, 108, 108, 111, 32, 87, 111, 114, 108, 100]}
 
         @pytest.mark.asyncio
         @pytest.mark.it('''sets the value of the message property to the current timestamp''')

@@ -46,6 +46,12 @@ fn gen_use_plugins_file() {
 
     let mut file_content = String::new();
     for plugin_name in plugin_names {
+        if plugin_name == "edgelink_nodes_serialport" {
+            file_content.push_str("#[cfg(feature = \"nodes_serialport\")]\n");
+        }
+        if plugin_name == "edgelink_nodes_cbor" {
+            file_content.push_str("#[cfg(feature = \"nodes_cbor\")]\n");
+        }
         file_content.push_str(&format!("extern crate {plugin_name};\n"));
     }
 
@@ -97,6 +103,8 @@ fn build_static_files() {
     println!("cargo:rerun-if-changed=3rd-party/node-red/packages");
     println!("cargo:rerun-if-changed=3rd-party/node-red/package.json");
     println!("cargo:rerun-if-changed=3rd-party/node-red/package-lock.json");
+    println!("cargo:rerun-if-changed=3rd-party/node-red-nodes/io/serialport");
+    println!("cargo:rerun-if-env-changed=EDGELINK_NODE_RED_PREBUILT");
 
     let static_dir = PathBuf::from("target/ui_static");
     let public_dir = PathBuf::from("crates/web/public");
@@ -105,14 +113,41 @@ fn build_static_files() {
     let node_red_root = PathBuf::from("3rd-party/node-red");
 
     // Build Node-RED if needed
-    if node_red_root.exists() {
+    if env::var("EDGELINK_NODE_RED_PREBUILT").as_deref() == Ok("1") {
+        // index.html comes from crates/web/public, not the Node-RED build.
+        // Validate it below after merging both sources into static_dir.
+        for resource in ["red/red.min.js", "red/main.min.js", "red/style.min.css", "vendor/vendor.js"] {
+            assert!(
+                node_red_dir.join(resource).is_file(),
+                "Missing prebuilt editor resource: {resource}; run npm run build in 3rd-party/node-red on the host first"
+            );
+        }
+        // Refresh copied assets even when their timestamps match an older editor build.
+        if static_dir.exists() {
+            fs::remove_dir_all(&static_dir).expect("remove stale editor assets");
+        }
+    } else if node_red_root.exists() {
         // Check if Node-RED needs to be built
         let package_json = node_red_root.join("package.json");
         let node_modules = node_red_root.join("node_modules");
 
-        if package_json.exists() && (!node_modules.exists() || !node_red_dir.exists()) {
+        let inputs = ["package.json", "package-lock.json"]
+            .iter()
+            .flat_map(|name| fs::read(node_red_root.join(name)).expect("read Node-RED build input"))
+            .collect::<Vec<_>>();
+        let build_stamp = PathBuf::from("target/node-red-build-inputs");
+        if package_json.exists()
+            && (!node_modules.exists()
+                || !node_red_dir.exists()
+                || fs::read(&build_stamp).ok().as_deref() != Some(inputs.as_slice()))
+        {
             println!("cargo:warning=Building Node-RED editor...");
             build_node_red(&node_red_root);
+            fs::write(build_stamp, inputs).expect("record Node-RED build inputs");
+            // A version switch can remove or rename assets (for example Monaco locales).
+            if static_dir.exists() {
+                fs::remove_dir_all(&static_dir).expect("remove stale editor assets");
+            }
         }
     }
 
@@ -154,6 +189,45 @@ fn build_static_files() {
         // Copy Node-RED locales for i18n support
         copy_node_red_locales(&static_dir).expect("Failed to copy node-red locales");
 
+        let serialport_src = PathBuf::from("3rd-party/node-red-nodes/io/serialport");
+        let serialport_dst = static_dir.join("nodes/node-red-node-serialport");
+        std::fs::create_dir_all(&serialport_dst).expect("create serial editor asset directory");
+        for asset in ["25-serial.html", "LICENSE"] {
+            std::fs::copy(serialport_src.join(asset), serialport_dst.join(asset))
+                .unwrap_or_else(|error| panic!("copy serialport {asset}: {error}"));
+        }
+        let serial_editor_html = serialport_dst.join("25-serial.html");
+        let html = fs::read_to_string(&serial_editor_html).expect("read serial editor HTML");
+        fs::write(serial_editor_html, html.replace("serial.png", "serial.svg")).expect("write serial editor HTML");
+        for locale in ["en-US", "de", "ja"] {
+            let serial_locale = serialport_src.join(format!("locales/{locale}/25-serial.json"));
+            if serial_locale.is_file() {
+                let serial_locale_dst =
+                    static_dir.join(format!("locales/{locale}/node-red-node-serialport/serial.json"));
+                std::fs::create_dir_all(serial_locale_dst.parent().unwrap()).expect("create serial locale directory");
+                std::fs::copy(serial_locale, serial_locale_dst).expect("copy serial locale");
+            }
+        }
+        let serial_icon_dir = static_dir.join("icons/node-red-node-serialport");
+        std::fs::create_dir_all(&serial_icon_dir).expect("create serial icon directory");
+        std::fs::copy(
+            "3rd-party/node-red/packages/node_modules/@node-red/nodes/icons/serial.svg",
+            serial_icon_dir.join("serial.svg"),
+        )
+        .expect("copy serial icon");
+
+        let cbor_src = PathBuf::from("3rd-party/node-red-nodes/parsers/cbor");
+        println!("cargo:rerun-if-changed=3rd-party/node-red-nodes/parsers/cbor");
+        let cbor_dst = static_dir.join("nodes/node-red-node-cbor");
+        std::fs::create_dir_all(&cbor_dst).expect("create cbor editor asset directory");
+        for asset in ["70-cbor.html", "LICENSE"] {
+            std::fs::copy(cbor_src.join(asset), cbor_dst.join(asset))
+                .unwrap_or_else(|error| panic!("copy cbor {asset}: {error}"));
+        }
+        let cbor_icon_dst = static_dir.join("icons/node-red-node-cbor");
+        std::fs::create_dir_all(&cbor_icon_dst).expect("create cbor icon directory");
+        std::fs::copy(cbor_src.join("icons/parser-cbor.png"), cbor_icon_dst.join("parser-cbor.png"))
+            .expect("copy cbor icon");
         println!("cargo:warning=Static files build complete!");
     }
 
@@ -222,7 +296,7 @@ fn build_node_red(node_red_root: &Path) {
 
     // Install dependencies
     println!("cargo:warning=Installing Node-RED dependencies...");
-    let install_result = Command::new(npm_cmd).arg("install").current_dir(node_red_root).status();
+    let install_result = Command::new(npm_cmd).arg("ci").current_dir(node_red_root).status();
 
     if let Err(e) = install_result {
         panic!("Failed to install Node-RED dependencies: {e}");

@@ -35,6 +35,8 @@ strip = true      # Automatically strip symbols from the binary.
 opt-level = 1 # Enables thin local LTO and some optimizations.
 
 [workspace.dependencies]
+tokio-serial = { version = "5.5.0", default-features = false }
+ciborium = "0.2.2"
 # `libc` is only used on Unix, to deliver the stop signal the exec node is asked for.
 libc = "0.2"
 bincode = { version = "^2.0", features = ["serde"] }
@@ -51,6 +53,7 @@ config = { version = "^0.15", default-features = false, features = [
 once_cell = { version = "1" }
 serde = { version = "1" }
 serde_json = "1"
+jsonschema = { version = "0.29.1", default-features = false }
 serde_with = "3"
 dashmap = { version = "6", features = ["serde"] }
 rand = "0.9.1"
@@ -106,7 +109,7 @@ log4rs = { version = "1", features = [
 ctor = "^0.2"
 sha2 = "0.10"
 hex = "0.4"
-encoding_rs = "0.8"
+encoding_rs = { version = "0.8" }
 reqwest = { version = "0.11", features = [
     "json",
     "rustls-tls",
@@ -149,6 +152,8 @@ edgelink-core = { path = "crates/core", default-features = false }
 
 # Node plug-ins:
 edgelink-nodes-dummy = { path = "node-plugins/edgelink-nodes-dummy" }
+edgelink-nodes-serialport = { path = "node-plugins/edgelink-nodes-serialport", optional = true }
+edgelink-nodes-cbor = { path = "node-plugins/edgelink-nodes-cbor", optional = true }
 
 edgelink-web = { path = "crates/web", default-features = true }
 
@@ -162,19 +167,23 @@ members = ["crates/*", "node-plugins/*"]
 resolver = "2"
 
 [workspace.package]
-version = "4.1.16"
+version = "5.0.9"
 
 [package.metadata.bundle]
 identifier = "com.github.oldrev.edgelink"
 
 [features]
-full = ["default", "rqjs_bindgen"]
-default = ["core", "metrics", "js", "jsonata", "nodes_network", "nodes_storage", "nodes_parser"]
+full = ["default", "rqjs_bindgen", "file_encodings_legacy"]
+default = ["core", "metrics", "js", "jsonata", "nodes_network", "nodes_storage", "nodes_parser", "nodes_file_encodings", "nodes_serialport", "nodes_cbor"]
+nodes_serialport = ["dep:edgelink-nodes-serialport"]
+nodes_cbor = ["dep:edgelink-nodes-cbor"]
 core = ["edgelink-core/core"]
 metrics = ["edgelink-core/metrics"]
 js = ["edgelink-core/js"]
 jsonata = ["edgelink-core/jsonata"]
 nodes_network = ["edgelink-core/nodes_network"]
 nodes_storage = ["edgelink-core/nodes_storage"]
+nodes_file_encodings = ["edgelink-core/nodes_file_encodings"]
+file_encodings_legacy = ["edgelink-core/file_encodings_legacy"]
 nodes_parser = ["edgelink-core/nodes_parser"]
 rqjs_bindgen = ["js", "edgelink-core/rqjs_bindgen"]
