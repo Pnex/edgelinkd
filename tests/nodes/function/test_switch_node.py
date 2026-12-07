@@ -877,6 +877,7 @@ class TestSwitchNode:
 
     @pytest.mark.asyncio 
     @pytest.mark.it("should handle env var expression")
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_it_should_handle_env_var_expression(self):
         # Note: This test requires environment variable support in your Rust implementation
         flow = [

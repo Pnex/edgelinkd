@@ -967,6 +967,7 @@ class TestJoinNode:
 
     @pytest.mark.asyncio
     @pytest.mark.it('should reduce messages with init types (env)')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_0042(self):
         with pytest.MonkeyPatch.context() as patch:
             patch.setenv("NR_XYZ", "nr_xyz")

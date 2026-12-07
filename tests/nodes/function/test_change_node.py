@@ -425,6 +425,7 @@ class TestChangeNode:
 
             @pytest.mark.asyncio
             @pytest.mark.it('sets the value using env property')
+            @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
             async def test_set_env_1(self):
                 flows = [
                     {"id": "100", "type": "tab"},  # flow 1
@@ -1408,6 +1409,7 @@ class TestChangeNode:
 
             @pytest.mark.asyncio
             @pytest.mark.it('changes the value using env property')
+            @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
             async def test_change_env_var_1(self):
                 flows = [
                     {"id": "100", "type": "tab"},  # flow 1

@@ -100,6 +100,7 @@ class TestInjectNode:
 
     @pytest.mark.asyncio
     @pytest.mark.it('inject value of environment variable ')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_it_inject_value_of_environment_variable(self):
         flows = [
             {"id": "100", "type": "tab"},  # flow 1

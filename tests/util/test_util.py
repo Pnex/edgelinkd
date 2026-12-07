@@ -736,11 +736,13 @@ class TestEvaluateNodePropertyEnvironmentVariable:
 
     @pytest.mark.asyncio
     @pytest.mark.it('returns an environment variable - NR_TEST_A')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_0001(self):
         assert await _value("RED.util.evaluateNodeProperty('NR_TEST_A','env')") == 'foo'
 
     @pytest.mark.asyncio
     @pytest.mark.it('returns an environment variable - ${NR_TEST_A}')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_0002(self):
         assert await _value("RED.util.evaluateNodeProperty('${NR_TEST_A}','env')") == 'foo'
 
@@ -751,11 +753,13 @@ class TestEvaluateNodePropertyEnvironmentVariable:
 
     @pytest.mark.asyncio
     @pytest.mark.it('returns an environment variable - foo${NR_TEST_A}bar')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_0004(self):
         assert await _value("RED.util.evaluateNodeProperty('123${NR_TEST_A}456','env')") == '123foo456'
 
     @pytest.mark.asyncio
     @pytest.mark.it('returns an environment variable - foo${NR_TEST_B}bar')
+    @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
     async def test_0005(self):
         assert await _value("RED.util.evaluateNodeProperty('123${NR_TEST_B}456','env')") == '123${NR_TEST_A}456'
 

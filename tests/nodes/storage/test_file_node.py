@@ -173,6 +173,7 @@ class TestFileNodes:
 
         @pytest.mark.asyncio
         @pytest.mark.it('should use env.TEST_FILE set in nodes typedInput')
+        @pytest.mark.skip(reason='process environment variables are never exposed to flows in the Pnex fork (SEC-3: the host env carries platform credentials)')
         async def test_should_use_env_test_file_set_in_nodes_typed_input(self, tmp_path, monkeypatch):
             file_to_test = tmp_path / "50-file-test-file.txt"
             monkeypatch.setenv("TEST_FILE", str(file_to_test))
