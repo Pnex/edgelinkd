@@ -37,21 +37,21 @@ fn py_to_variant(obj: &Bound<'_, PyAny>) -> PyResult<Variant> {
     if obj.is_none() {
         return Ok(Variant::Null);
     }
-    if let Ok(list) = obj.downcast::<PyList>() {
+    if let Ok(list) = obj.cast::<PyList>() {
         let mut items = Vec::with_capacity(list.len());
         for item in list.iter() {
             items.push(py_to_variant(&item)?);
         }
         return Ok(Variant::Array(items));
     }
-    if let Ok(tuple) = obj.downcast::<PyTuple>() {
+    if let Ok(tuple) = obj.cast::<PyTuple>() {
         let mut items = Vec::with_capacity(tuple.len());
         for item in tuple.iter() {
             items.push(py_to_variant(&item)?);
         }
         return Ok(Variant::Array(items));
     }
-    if let Ok(dict) = obj.downcast::<PyDict>() {
+    if let Ok(dict) = obj.cast::<PyDict>() {
         if dict.len() == 2
             && dict.get_item("$__el_type")?.and_then(|value| value.extract::<String>().ok()).as_deref()
                 == Some("Buffer")
@@ -67,22 +67,22 @@ fn py_to_variant(obj: &Bound<'_, PyAny>) -> PyResult<Variant> {
         return Ok(Variant::Object(map));
     }
     // `bool` is a subclass of `int` in Python, so it has to be tested for first.
-    if let Ok(boolean) = obj.downcast::<PyBool>() {
+    if let Ok(boolean) = obj.cast::<PyBool>() {
         return Ok(Variant::from(boolean.is_true()));
     }
-    if let Ok(int) = obj.downcast::<PyInt>() {
+    if let Ok(int) = obj.cast::<PyInt>() {
         return Ok(Variant::from(int.extract::<i64>()?));
     }
-    if let Ok(float) = obj.downcast::<PyFloat>() {
+    if let Ok(float) = obj.cast::<PyFloat>() {
         return Ok(Variant::from(float.extract::<f64>()?));
     }
-    if let Ok(string) = obj.downcast::<PyString>() {
+    if let Ok(string) = obj.cast::<PyString>() {
         return Ok(Variant::from(string.extract::<String>()?));
     }
     Err(PyTypeError::new_err(format!("Unsupported context value of type '{}'", obj.get_type().name()?)))
 }
 
-fn variant_to_py(py: Python<'_>, value: &Variant) -> PyResult<PyObject> {
+fn variant_to_py(py: Python<'_>, value: &Variant) -> PyResult<Py<PyAny>> {
     json::json_value_to_py_object(py, &json::variant_to_bridge_json(value))
 }
 
@@ -138,7 +138,7 @@ impl PyContextStore {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let path = propex::parse(&key).map_err(|e| PyValueError::new_err(e.to_string()))?;
             let value = store.get_one(&scope, &path).await.map_err(to_py_err)?;
-            Python::with_gil(|py| variant_to_py(py, &value))
+            Python::attach(|py| variant_to_py(py, &value))
         })
     }
 
@@ -148,7 +148,7 @@ impl PyContextStore {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let borrowed: Vec<&str> = keys.iter().map(String::as_str).collect();
             let values = store.get_many(&scope, &borrowed).await.map_err(to_py_err)?;
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let list = PyList::empty(py);
                 for value in &values {
                     list.append(variant_to_py(py, value)?)?;
@@ -187,7 +187,7 @@ impl PyContextStore {
         values: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'a, PyAny>> {
         let store = self.store.clone();
-        let mut values: Vec<Variant> = match values.downcast::<PyList>() {
+        let mut values: Vec<Variant> = match values.cast::<PyList>() {
             Ok(list) => list.iter().map(|item| py_to_variant(&item)).collect::<PyResult<_>>()?,
             Err(_) => vec![py_to_variant(values)?],
         };
@@ -207,7 +207,7 @@ impl PyContextStore {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let path = propex::parse(&key).map_err(|e| PyValueError::new_err(e.to_string()))?;
             let value = store.remove_one(&scope, &path).await.map_err(to_py_err)?;
-            Python::with_gil(|py| variant_to_py(py, &value))
+            Python::attach(|py| variant_to_py(py, &value))
         })
     }
 
@@ -216,7 +216,7 @@ impl PyContextStore {
         let store = self.store.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let keys = store.get_keys(&scope).await.map_err(to_py_err)?;
-            Python::with_gil(|py| Ok(PyList::new(py, keys)?.into_any().unbind()))
+            Python::attach(|py| Ok(PyList::new(py, keys)?.into_any().unbind()))
         })
     }
 

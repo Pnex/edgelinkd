@@ -4,25 +4,25 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 pub fn py_object_to_json_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(list) = obj.downcast::<PyList>() {
+    if let Ok(list) = obj.cast::<PyList>() {
         let mut json_list = Vec::new();
         for item in list.iter() {
             json_list.push(py_object_to_json_value(&item)?);
         }
         Ok(Value::Array(json_list))
-    } else if let Ok(dict) = obj.downcast::<PyDict>() {
+    } else if let Ok(dict) = obj.cast::<PyDict>() {
         if dict.len() == 2 {
             let marker = dict.get_item("$__el_type")?;
             let data = dict.get_item("data")?;
             if marker.as_ref().and_then(|value| value.extract::<String>().ok()).as_deref() == Some("Buffer") {
                 let data =
                     data.ok_or_else(|| PyErr::new::<pyo3::exceptions::PyValueError, _>("Buffer tag requires data"))?;
-                let values = data.downcast::<PyList>().map_err(|_| {
+                let values = data.cast::<PyList>().map_err(|_| {
                     PyErr::new::<pyo3::exceptions::PyValueError, _>("Buffer data must be a list of bytes")
                 })?;
                 let mut bytes = Vec::with_capacity(values.len());
                 for value in values.iter() {
-                    if value.downcast::<PyBool>().is_ok() {
+                    if value.cast::<PyBool>().is_ok() {
                         return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
                             "Buffer byte must be an integer from 0 to 255",
                         ));
@@ -41,21 +41,21 @@ pub fn py_object_to_json_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
             json_map.insert(key, value);
         }
         Ok(Value::Object(json_map))
-    } else if let Ok(tuple) = obj.downcast::<PyTuple>() {
+    } else if let Ok(tuple) = obj.cast::<PyTuple>() {
         let mut json_list = Vec::new();
         for item in tuple.iter() {
             json_list.push(py_object_to_json_value(&item)?);
         }
         Ok(Value::Array(json_list))
-    } else if let Ok(boolean) = obj.downcast::<PyBool>() {
+    } else if let Ok(boolean) = obj.cast::<PyBool>() {
         Ok(Value::Bool(boolean.extract::<bool>()?))
-    } else if let Ok(float) = obj.downcast::<PyFloat>() {
+    } else if let Ok(float) = obj.cast::<PyFloat>() {
         let num = float.extract::<f64>()?;
         Ok(serde_json::json!(num))
-    } else if let Ok(int) = obj.downcast::<PyInt>() {
+    } else if let Ok(int) = obj.cast::<PyInt>() {
         let num = int.extract::<i64>()?;
         Ok(serde_json::json!(num))
-    } else if let Ok(string) = obj.downcast::<PyString>() {
+    } else if let Ok(string) = obj.cast::<PyString>() {
         Ok(Value::String(string.extract::<String>()?))
     } else {
         Ok(Value::Null)
@@ -82,7 +82,7 @@ pub fn message_to_bridge_json(message: &Msg) -> Value {
     value
 }
 
-pub fn json_value_to_py_object(py: Python, value: &Value) -> PyResult<PyObject> {
+pub fn json_value_to_py_object(py: Python, value: &Value) -> PyResult<Py<PyAny>> {
     match value {
         Value::Null => Ok(py.None()),
         Value::Bool(b) => Ok(b.into_pyobject(py)?.to_owned().into_any().unbind()),

@@ -147,7 +147,7 @@ fn drain_node_logs(receiver: &mut tokio::sync::broadcast::Receiver<NodeLogMessag
 
 /// Take the node log events collected by the most recent run.
 #[pyfunction]
-fn take_node_logs(py: Python<'_>) -> PyResult<PyObject> {
+fn take_node_logs(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let events = std::mem::take(&mut *NODE_LOGS.lock().unwrap());
     let value = serde_json::Value::Array(events);
     json::json_value_to_py_object(py, &value)
@@ -178,7 +178,7 @@ fn drain_debug_messages(receiver: &mut tokio::sync::broadcast::Receiver<DebugMes
 
 /// Take the debug messages published by the most recent run.
 #[pyfunction]
-fn take_debug_messages(py: Python<'_>) -> PyResult<PyObject> {
+fn take_debug_messages(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let events = std::mem::take(&mut *DEBUG_MESSAGES.lock().unwrap());
     let value = serde_json::Value::Array(events);
     json::json_value_to_py_object(py, &value)
@@ -208,7 +208,7 @@ fn drain_status_messages(receiver: &mut tokio::sync::broadcast::Receiver<StatusM
 
 /// Take the status messages reported by the most recent run.
 #[pyfunction]
-fn take_status_messages(py: Python<'_>) -> PyResult<PyObject> {
+fn take_status_messages(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let events = std::mem::take(&mut *STATUS_MESSAGES.lock().unwrap());
     let value = serde_json::Value::Array(events);
     json::json_value_to_py_object(py, &value)
@@ -243,7 +243,7 @@ fn run_flows_once<'a>(
 
         let result_value = serde_json::Value::Array(msgs.iter().map(json::message_to_bridge_json).collect());
 
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let pyo = json::json_value_to_py_object(py, &result_value)?;
             Ok(pyo)
         })
@@ -293,7 +293,7 @@ fn run_flows_for_once<'a>(
         }
         let result_value = serde_json::Value::Array(out);
 
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let pyo = json::json_value_to_py_object(py, &result_value)?;
             Ok(pyo)
         })
