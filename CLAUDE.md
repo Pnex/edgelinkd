@@ -15,6 +15,7 @@ PNeX Flow is a flow runtime in Rust, compatible with Node-RED, with the Node-RED
 | `crates/pymod/` | `pnex_flow_pymod`, the Python extension the test suite drives |
 | `node-plugins/` | statically linked node plug-ins (`pnex-flow-nodes-*`) |
 | `tests/` | pytest port of Node-RED's mocha spec suite |
+| `ui/` | the Dioxus 0.8 App in the pnex-rust style: separate workspace, `stable` toolchain (`docs/architecture/ui.md`) |
 | `scripts/` | build and packaging helpers, spec coverage audit |
 | `3rd-party/node-red/` | pinned Node-RED checkout (submodule, v5.0.9), the behaviour reference |
 | `docs/architecture/` | one doc per domain |
@@ -104,7 +105,7 @@ Change to an existing doc:
 ## Organisation of `docs/`
 
 - `docs/architecture/`: one doc per domain (`overview`, `compatibility`, `ui`, `palette`, `licensing`, `roadmap`). Put a new topic in the doc of its domain first.
-- Decisions Dn are global and never reused. Next free number: **D13**.
+- Decisions Dn are global and never reused. Next free number: **D15**.
 - `docs/journal/`: dated records (`YYYY-MM-DD-topic.md`): audits, decisions, benchmarks, field tests. Do not rewrite them. Add new ones.
 - `roadmap.md` says only what comes next.
 - If a code change changes a behaviour in `docs/`, update the doc in the same commit.

@@ -1,0 +1,5 @@
+# Upstream reference checkouts and build output: not our code
+3rd-party/
+target/
+# Generated encoding tables and test fixtures
+tests/resources/

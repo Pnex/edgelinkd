@@ -1,0 +1,109 @@
+//! Flows page: the tabs and subflows deployed on the runtime, with the
+//! revision and the runtime state. Flow design stays in the Node-RED editor
+//! until the Dioxus flow editor lands (docs/architecture/ui.md).
+
+use super::{LoadState, PageHeader};
+use crate::api;
+use crate::components::{icons, ui};
+use dioxus::prelude::*;
+use dioxus_i18n::t;
+
+#[component]
+pub fn Flows() -> Element {
+    let mut data = use_resource(|| async { Ok::<_, String>((api::flows().await?, api::flows_state().await?)) });
+    let refresh = move |_| data.restart();
+    rsx! {
+        PageHeader { title: t!("flows-title"), subtitle: t!("flows-subtitle"),
+            button { class: ui::BTN_SECONDARY_SM, onclick: refresh,
+                icons::RefreshCw { class: "h-4 w-4" }
+                {t!("action-refresh")}
+            }
+            a { class: ui::BTN_PRIMARY_SM, href: "/",
+                icons::ExternalLink { class: "h-4 w-4" }
+                {t!("nav-editor")}
+            }
+        }
+        match &*data.read() {
+            None => rsx! {
+                LoadState { error: None, on_retry: move |_| data.restart() }
+            },
+            Some(Err(e)) => rsx! {
+                LoadState { error: Some(e.clone()), on_retry: move |_| data.restart() }
+            },
+            Some(Ok((flows, state))) => {
+                let (tabs, config) = api::summarize(&flows.flows);
+                let started = state.state == "start";
+                rsx! {
+                    div { class: "mb-4 flex flex-wrap items-center gap-6 text-sm",
+                        span { class: "text-slate",
+                            {t!("flows-state")}
+                            ": "
+                        }
+                        ui::StateMark {
+                            state: if started { ui::State::Ok } else { ui::State::Idle },
+                            label: if started { t!("flows-state-start") } else { t!("flows-state-stop") },
+                        }
+                        span { class: "text-slate",
+                            {t!("flows-rev")}
+                            ": "
+                            code { class: "font-mono text-xs text-ink", "{short_rev(&flows.rev)}" }
+                        }
+                        span { class: "text-slate", {t!("flows-config-nodes", count : config)} }
+                    }
+                    if tabs.is_empty() {
+                        div { class: "{ui::PANEL} p-6 text-sm text-slate", {t!("flows-empty")} }
+                    } else {
+                        div { class: "{ui::PANEL} overflow-hidden",
+                            table { class: "w-full text-sm",
+                                thead { class: "border-b border-line text-left text-slate",
+                                    tr {
+                                        th { class: "px-4 py-2 font-medium", {t!("flows-col-name")} }
+                                        th { class: "px-4 py-2 font-medium", {t!("flows-col-kind")} }
+                                        th { class: "px-4 py-2 font-medium text-right", {t!("flows-col-nodes")} }
+                                        th { class: "px-4 py-2 font-medium", {t!("flows-col-status")} }
+                                        th { class: "px-4 py-2" }
+                                    }
+                                }
+                                tbody {
+                                    for f in tabs {
+                                        tr { key: "{f.id}", class: "border-b border-line last:border-0",
+                                            td { class: "px-4 py-2 font-medium text-ink", "{f.name}" }
+                                            td { class: "px-4 py-2 text-slate",
+                                                if f.subflow {
+                                                    {t!("flows-kind-subflow")}
+                                                } else {
+                                                    {t!("flows-kind-tab")}
+                                                }
+                                            }
+                                            td { class: "px-4 py-2 text-right tabular-nums", "{f.nodes}" }
+                                            td { class: "px-4 py-2",
+                                                ui::StateMark {
+                                                    state: if f.disabled { ui::State::Idle } else { ui::State::Ok },
+                                                    label: if f.disabled { t!("flows-disabled") } else { t!("flows-enabled") },
+                                                }
+                                            }
+                                            td { class: "px-4 py-2 text-right",
+                                                if !f.subflow {
+                                                    a {
+                                                        class: ui::BTN_GHOST,
+                                                        href: "/#flow/{f.id}",
+                                                        {t!("flows-open")}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The first 8 characters of a revision hash are enough to compare two deploys.
+fn short_rev(rev: &str) -> &str {
+    rev.get(..8).unwrap_or(rev)
+}

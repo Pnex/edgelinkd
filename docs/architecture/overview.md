@@ -55,6 +55,7 @@ flowchart LR
 | `crates/web/` | Admin API and Editor server (axum) |
 | `crates/macro/` | `#[flow_node]` and `#[global_node]`: Node self-registration |
 | `crates/pymod/` | `pnex_flow_pymod`: the Python extension that the Spec tests use |
+| `ui/` | the App: Dioxus 0.8 web, separate workspace (`ui.md`) |
 | `node-plugins/` | Plug-ins: serial port, CBOR, dummy |
 | `tests/` | the Spec tests (pytest) |
 | `3rd-party/node-red` | Upstream, git submodule, v5.0.9 |
@@ -97,11 +98,14 @@ A Node type registers itself with the `#[flow_node]` macro and `inventory` (D5).
 - **D7 Spec tests are the contract**: test titles are the Upstream `describe()` and `it()` titles, character for character (`compatibility.md`).
 - **D8 Fail loudly**: an unsupported configuration returns `PnexFlowError::NotSupported` or a Node error. Never a warning, a silent no-op or a fabricated value.
 - **D9 Node-RED Editor for flow design**: the Editor is the user interface of PNeX Flow today (`ui.md`).
-- **D10 Dioxus shell, later**: the application UI moves to Dioxus, with the style of pnex-rust (`ui.md`).
+- **D10 Dioxus App in the pnex-rust style**: the application UI is a Dioxus 0.8 web App in `ui/` (`ui.md`).
 - **D11 Docs in English, ASD-STE100 and Mermaid**: same rules as pnex-geo (`CLAUDE.md`).
 - **D12 Upgrade with Upstream**: we move `3rd-party/node-red` to each Node-RED release, then port the new Spec tests (`compatibility.md`).
 
-Next free number: **D13**.
+- **D13 The App copies the pnex-rust Primitives**: a dependency on pnex-rust is circular (`ui.md`).
+- **D14 Two paths, one address**: the Editor at `/`, the App at `/app`, the Admin API at the root (`ui.md`).
+
+Next free number: **D15**.
 
 ## 6. Remaining work
 

@@ -1,0 +1,647 @@
+/* Tailwind v4 source of the PNEX front.
+ *
+ * `source(none)` disables automatic detection (based on the cwd);
+ * `@source "../src"` explicitly scans the Rust sources (classes in the
+ * rsx!). @source paths are relative to THIS file.
+ *
+ * Generated to ../assets/tailwind.css by `bun run css:build` (Taskfile),
+ * consumed by the asset!() macro — never edit the generated file.
+ */
+@import "tailwindcss" source(none);
+@import "./fonts.css";
+@import "./dark.css";
+@source "../src";
+
+/* `dark:` follows the app theme (state::theme), not only the OS. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* PNeX identity (docs/architecture/design-system.md): calm ISA-101 chrome,
+ * colour only carries meaning. Semantic tokens first; the gray scale is
+ * retuned so the existing utilities follow the identity, and `signal-*` is
+ * the scale of the signal cyan (`blue-*` is refused by design_guard). */
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Motion curves (design-system.md, motion): strong ease-out for UI
+   * entrances and presses, iOS-like curve for sheets and drawers. */
+  --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --color-ink: #16212b;
+  --color-ground: #eef1f4;
+  --color-rail: #e4e9ee;
+  --color-surface: #ffffff;
+  --color-line: #d5dbe1;
+  --color-line-strong: #c3cbd3;
+  --color-slate: #4c5966;
+  --color-signal: #0e7c9c;
+  --color-signal-soft: #e3f2f6;
+  --color-mark: #e5482d;
+  --color-ok: #2b7a4b;
+  --color-idle: #8793a0;
+  --color-warn: #c77700;
+  --color-warn-text: #a35c00;
+  --color-alarm: #b42318;
+
+  --color-gray-50: #f7f9fa;
+  --color-gray-100: #eef1f4;
+  --color-gray-200: #e4e9ee;
+  --color-gray-300: #d5dbe1;
+  --color-gray-400: #a9b3bd;
+  --color-gray-500: #5e6a77; /* 4.5:1 on ground and gray-200 (axe color-contrast) */
+  --color-gray-600: #4c5966;
+  --color-gray-700: #36424e;
+  --color-gray-800: #232e39;
+  --color-gray-900: #16212b;
+  --color-gray-950: #0e151c;
+
+  --color-signal-50: #eef8fb;
+  --color-signal-100: #e3f2f6;
+  --color-signal-200: #cbe7ef;
+  --color-signal-300: #9fcad8;
+  --color-signal-400: #5fa9c0;
+  --color-signal-500: #2b8fad;
+  --color-signal-600: #0e7c9c;
+  --color-signal-700: #0b6984;
+  --color-signal-800: #0a556b;
+  --color-signal-900: #0b4557;
+  --color-signal-950: #062b37;
+
+  /* Node families of the graphs (design-system.md D1111): the strong tone
+   * colours the kind icon, the soft one fills its tile. Never a state. */
+  --color-family-source: var(--color-signal-600);
+  --color-family-source-soft: var(--color-signal-100);
+  --color-family-transform: #4a6390;
+  --color-family-transform-soft: #e8edf5;
+  --color-family-ai: #7b5a94;
+  --color-family-ai-soft: #efe9f4;
+  --color-family-data: #3d7266;
+  --color-family-data-soft: #e5f0ed;
+  --color-family-action: #a4573a;
+  --color-family-action-soft: #f6ebe6;
+  --color-family-display: var(--color-gray-500);
+  --color-family-display-soft: var(--color-gray-100);
+  /* Category palette (speakers, persons, pin kinds, property tones): eight
+     distinct hues that never mean a state. States use ok / warn / idle /
+     alarm. dark.css lifts each one for the dark ground. */
+  --color-cat-1: #0e7c9c;
+  --color-cat-2: #c77700;
+  --color-cat-3: #7b5a94;
+  --color-cat-4: #3d7266;
+  --color-cat-5: #a4573a;
+  --color-cat-6: #4a6390;
+  --color-cat-7: #b8487a;
+  --color-cat-8: #6b7f1e;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-ground);
+    color: var(--color-ink);
+  }
+  :root {
+    accent-color: var(--color-signal);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+  /* Every file input: the browser's "Choose File" reads as plain text in
+   * the inputs, so it is drawn as a real button. */
+  input[type="file"]::file-selector-button {
+    /* Negative block margins: the input keeps the height of its siblings. */
+    margin: -0.25rem 0.75rem -0.25rem 0;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-signal);
+    border-radius: 0.375rem;
+    background-color: var(--color-signal-soft);
+    color: var(--color-signal);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  input[type="file"]:hover:not(:disabled)::file-selector-button {
+    background-color: var(--color-signal);
+    color: var(--color-surface);
+  }
+  input[type="file"]:disabled::file-selector-button {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+/* Port of the keyframes of the old UI (React index.css). */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+/* Flash failure screen (flash_modal.rs ReplugAnimation): an explicit
+ * two-step loop on one 4 s timeline — (1) the cable slides OUT of the port
+ * and the board LED goes off, hold; (2) it slides back IN and the LED comes
+ * back on, hold. No fade: the cable stays visible so "plug it back in" reads
+ * as clearly as "unplug". The step chips under the drawing are lit in sync
+ * (same duration, complementary keyframes). Pure CSS. */
+@keyframes pnex-replug {
+  0%,
+  10% {
+    transform: translateX(0);
+  }
+  28%,
+  52% {
+    transform: translateX(22px);
+  }
+  70%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes pnex-replug-led {
+  0%,
+  12% {
+    fill: var(--color-green-500, #22c55e);
+    stroke: var(--color-green-600, #16a34a);
+  }
+  14%,
+  68% {
+    fill: transparent;
+    stroke: currentColor;
+  }
+  70%,
+  100% {
+    fill: var(--color-green-500, #22c55e);
+    stroke: var(--color-green-600, #16a34a);
+  }
+}
+
+@keyframes pnex-replug-arrow-out {
+  0%,
+  8% {
+    opacity: 0;
+  }
+  12%,
+  30% {
+    opacity: 1;
+  }
+  36%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pnex-replug-arrow-in {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  54%,
+  70% {
+    opacity: 1;
+  }
+  76%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pnex-replug-step-1 {
+  0%,
+  52% {
+    opacity: 1;
+    font-weight: 600;
+  }
+  53%,
+  100% {
+    opacity: 0.35;
+    font-weight: 400;
+  }
+}
+
+@keyframes pnex-replug-step-2 {
+  0%,
+  52% {
+    opacity: 0.35;
+    font-weight: 400;
+  }
+  53%,
+  100% {
+    opacity: 1;
+    font-weight: 600;
+  }
+}
+
+.pnex-replug-cable {
+  animation: pnex-replug 4s ease-in-out infinite;
+}
+.pnex-replug-led {
+  animation: pnex-replug-led 4s linear infinite;
+}
+.pnex-replug-arrow-out {
+  animation: pnex-replug-arrow-out 4s linear infinite;
+}
+.pnex-replug-arrow-in {
+  animation: pnex-replug-arrow-in 4s linear infinite;
+}
+.pnex-replug-step-1 {
+  animation: pnex-replug-step-1 4s steps(1, end) infinite;
+}
+.pnex-replug-step-2 {
+  animation: pnex-replug-step-2 4s steps(1, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pnex-replug-cable,
+  .pnex-replug-led,
+  .pnex-replug-arrow-out,
+  .pnex-replug-arrow-in,
+  .pnex-replug-step-1,
+  .pnex-replug-step-2 {
+    animation: none;
+  }
+  /* Static frame: plugged cable, only the "plug back in" arrow. */
+  .pnex-replug-arrow-out {
+    opacity: 0;
+  }
+}
+
+/* Motion layer: only surfaces opened by the user animate, entrance only
+ * (Dioxus unmounts at once; the toast keeps itself mounted for its exit).
+ * `@starting-style` = entry without JS; an engine without it shows the
+ * element at rest, nothing breaks. */
+.pnex-backdrop-in {
+  transition: opacity 200ms ease-out;
+}
+.pnex-dialog-in {
+  transition:
+    opacity 250ms var(--ease-out-ui),
+    transform 250ms var(--ease-out-ui);
+}
+.pnex-drawer-in {
+  transition: transform 300ms var(--ease-drawer);
+}
+.pnex-toast {
+  transition:
+    opacity 300ms var(--ease-out-ui),
+    transform 300ms var(--ease-out-ui);
+}
+.pnex-toast-leaving {
+  opacity: 0;
+  transform: translateX(100%);
+  transition-duration: 200ms;
+}
+@starting-style {
+  .pnex-backdrop-in {
+    opacity: 0;
+  }
+  .pnex-dialog-in {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  .pnex-toast {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+/* Below sm the dialog is a bottom sheet: it rises from the edge it sits on. */
+@media (width < 40rem) {
+  .pnex-dialog-in {
+    transition:
+      opacity 300ms var(--ease-drawer),
+      transform 300ms var(--ease-drawer);
+  }
+  @starting-style {
+    .pnex-dialog-in {
+      opacity: 1;
+      transform: translateY(100%);
+    }
+  }
+}
+/* Drawers slide only where they overlay the page (the map panel is static
+ * in the layout from lg up). */
+@media (width < 64rem) {
+  @starting-style {
+    .pnex-drawer-in {
+      transform: translateX(-100%);
+    }
+  }
+}
+/* Side panels opened from a button (versions, debug, assistant…): they
+ * overlay the page at every width. */
+.pnex-drawer-in-right {
+  transition: transform 300ms var(--ease-drawer);
+}
+/* Toolbar menus grow from the button above them (top left), the org
+ * switcher from the one below it. */
+.pnex-pop-in,
+.pnex-pop-in-up {
+  transform-origin: top left;
+  transition:
+    opacity 150ms var(--ease-out-ui),
+    transform 150ms var(--ease-out-ui);
+}
+.pnex-pop-in-up {
+  transform-origin: bottom center;
+}
+/* Rare moment (a board flashed): the check settles in once. */
+.pnex-success-in {
+  transition:
+    opacity 300ms var(--ease-out-ui),
+    transform 300ms var(--ease-out-ui);
+}
+@starting-style {
+  .pnex-drawer-in-right {
+    transform: translateX(100%);
+  }
+  .pnex-pop-in,
+  .pnex-pop-in-up {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  .pnex-success-in {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* List spinner: hidden for the first 250 ms so a fast load never flashes. */
+@keyframes pnex-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.pnex-spinner-delayed {
+  animation:
+    spin 1s linear infinite,
+    pnex-appear 150ms ease-out 250ms both;
+}
+
+/* The loading mark (components/gerbe.rs): a miniature of the login
+ * "sheaf" — beams converging on a focus, segments flowing into it. Linear
+ * and fast (0.9 s): data arriving, never a decoration. */
+.pnex-gerbe path {
+  stroke: currentColor;
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  /* Same line weight at every size (a 16 px mark in a button stays legible). */
+  vector-effect: non-scaling-stroke;
+}
+.pnex-gerbe-track {
+  opacity: 0.22;
+}
+.pnex-gerbe-flow {
+  stroke-dasharray: 2.6 9.4;
+  animation:
+    pnex-gerbe-flow 0.9s linear infinite,
+    pnex-gerbe-still 4.2s linear infinite;
+}
+/* The login gerbe's palette (assets/tron-gerbe.js stripeColor), cycling. */
+.pnex-gerbe-color .pnex-gerbe-flow {
+  animation-name: pnex-gerbe-flow, pnex-gerbe-hue;
+}
+@keyframes pnex-gerbe-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+@keyframes pnex-gerbe-still {
+}
+@keyframes pnex-gerbe-hue {
+  0%,
+  100% {
+    stroke: #1abdb3;
+  }
+  17% {
+    stroke: #d42b47;
+  }
+  33% {
+    stroke: #ed7326;
+  }
+  50% {
+    stroke: #853d94;
+  }
+  67% {
+    stroke: #4557a8;
+  }
+  83% {
+    stroke: #cc2670;
+  }
+}
+/* Under 24 px a beam is about 8 screen px long, shorter than the 12 px
+   pattern: one dash at most, and the mark looked still (C16). A shorter
+   pattern keeps two or three dashes flowing per beam. */
+.pnex-gerbe-small .pnex-gerbe-flow {
+  stroke-dasharray: 1.4 3.6;
+  animation-name: pnex-gerbe-flow-small, pnex-gerbe-still;
+}
+.pnex-gerbe-small.pnex-gerbe-color .pnex-gerbe-flow {
+  animation-name: pnex-gerbe-flow-small, pnex-gerbe-hue;
+}
+@keyframes pnex-gerbe-flow-small {
+  to {
+    stroke-dashoffset: -5;
+  }
+}
+.pnex-gerbe-delayed {
+  animation: pnex-appear 150ms ease-out 250ms both;
+}
+/* Loading gerbe behind the sidebar logo (assets/tron-gerbe.js): fades in
+   past 250 ms of loading, out at once; stronger colour on the dark theme
+   (the light ground needs less to show, the logo must stay readable). */
+[data-pnex-gerbe] {
+  --gerbe-glow: 0.38;
+}
+:where([data-theme="dark"]) [data-pnex-gerbe] {
+  --gerbe-glow: 0.65;
+}
+[data-pnex-gerbe] canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+[data-pnex-gerbe="on"] canvas {
+  opacity: 1;
+  transition-delay: 250ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pnex-gerbe-flow,
+  .pnex-gerbe-color .pnex-gerbe-flow,
+  .pnex-gerbe-small .pnex-gerbe-flow,
+  .pnex-gerbe-small.pnex-gerbe-color .pnex-gerbe-flow {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.55;
+  }
+}
+
+/* Calm "in progress" beat: opacity only, the text never moves. Used by the
+ * assistant's thinking dots and the running-build dot. */
+@keyframes pnex-beat {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.pnex-typing-dot {
+  animation: pnex-beat 1s ease-in-out infinite;
+}
+.pnex-live-dot::before {
+  content: "";
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-right: 0.375rem;
+  border-radius: 9999px;
+  background: currentColor;
+  vertical-align: 0.1em;
+  animation: pnex-beat 1.6s ease-in-out infinite;
+}
+
+/* Reduced motion: fades stay, movement goes. */
+@media (prefers-reduced-motion: reduce) {
+  .pnex-dialog-in,
+  .pnex-drawer-in,
+  .pnex-drawer-in-right,
+  .pnex-pop-in,
+  .pnex-pop-in-up,
+  .pnex-success-in,
+  .pnex-toast {
+    transform: none !important;
+  }
+  .pnex-typing-dot,
+  .pnex-live-dot::before {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* Shared table cells (ported from the React UI). */
+@layer components {
+  /* Compact padding below md (phone), desktop values from md up. */
+  .th {
+    @apply px-3 py-2 md:px-4 md:py-3 text-left text-xs font-medium text-gray-600 whitespace-nowrap;
+  }
+  .td {
+    @apply px-3 py-2 md:px-4 md:py-3 text-left text-sm text-gray-900 tabular-nums;
+  }
+}
+
+/* Discreet scrolling of the sidebar (desktop + mobile drawer): the
+ * default browser scrollbar draws a light full-height track that clashes
+ * with the bg-gray-900 — we replace it with a thin grey thumb without a
+ * track, in the theme tokens. The ::-webkit-* pseudo-elements do not
+ * go through @apply: raw CSS, theme vars only. */
+@layer components {
+  .sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-gray-700) transparent;
+  }
+  .sidebar-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+  .sidebar-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .sidebar-scroll::-webkit-scrollbar-thumb {
+    border-radius: calc(infinity * 1px);
+    background-color: var(--color-gray-700);
+  }
+  .sidebar-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-gray-600);
+  }
+}
+
+/* Markdown rendering of the AI assistant — the HTML is generated at runtime
+ * by components/markdown.rs (pulldown-cmark → dangerous_inner_html): the
+ * utility classes do not exist in the HTML, we style by descendant
+ * elements. Scoped under .ai-md so it does not leak elsewhere. */
+@layer components {
+  .ai-md {
+    @apply leading-relaxed;
+  }
+  .ai-md > :first-child {
+    margin-top: 0;
+  }
+  .ai-md > :last-child {
+    margin-bottom: 0;
+  }
+  .ai-md p {
+    @apply my-2;
+  }
+  .ai-md h1,
+  .ai-md h2,
+  .ai-md h3,
+  .ai-md h4 {
+    @apply font-semibold my-2;
+  }
+  .ai-md h1 {
+    @apply text-base;
+  }
+  .ai-md h2,
+  .ai-md h3,
+  .ai-md h4 {
+    @apply text-sm;
+  }
+  .ai-md ul {
+    @apply list-disc pl-5 my-2;
+  }
+  .ai-md ol {
+    @apply list-decimal pl-5 my-2;
+  }
+  .ai-md li {
+    @apply my-0.5;
+  }
+  .ai-md code {
+    @apply font-mono text-xs bg-gray-200 rounded px-1 py-0.5;
+  }
+  .ai-md pre {
+    @apply bg-gray-900 text-gray-50 rounded-md p-3 my-2 overflow-x-auto;
+  }
+  .ai-md pre code {
+    @apply bg-transparent text-gray-50 p-0;
+  }
+  .ai-md table {
+    @apply w-full my-2 border-collapse text-xs;
+  }
+  .ai-md th {
+    @apply border border-gray-300 bg-white px-2 py-1 text-left font-semibold;
+  }
+  .ai-md td {
+    @apply border border-gray-300 bg-white px-2 py-1 text-left;
+  }
+  .ai-md blockquote {
+    @apply border-l-4 border-gray-300 pl-3 my-2 text-gray-600 italic;
+  }
+  .ai-md a {
+    @apply text-signal-600 underline;
+  }
+  .ai-md hr {
+    @apply border-gray-300 my-3;
+  }
+}
+
+/* Dashboard process symbols: constant stroke width at any widget size. */
+.pnex-sym * {
+  vector-effect: non-scaling-stroke;
+}

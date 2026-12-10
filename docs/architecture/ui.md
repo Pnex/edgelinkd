@@ -3,17 +3,19 @@
 | Topic | Doc |
 |---|---|
 | Lexicon | `overview.md` §2 |
-| UI rules of the target style | pnex-rust `CLAUDE.md` (UI, i18n and UI lexicon sections) |
+| UI rules of the target style | pnex-rust `CLAUDE.md` (UI, i18n and UI lexicon sections), pnex-rust `docs/architecture/design-system.md` |
 
 ## 1. Summary
 
-Today the user interface of PNeX Flow is the Node-RED Editor, served by the binary (D9). The user designs a Flow in the Editor and deploys it to the same process. Later, the application UI moves to Dioxus, with the style and the components of pnex-rust (D10). This migration starts from the pnex-rust skeleton and follows the UI rules of pnex-rust. It is not urgent.
+PNeX Flow has two user interfaces. The Editor is the Node-RED web editor, served at `/`: the user designs and deploys Flows there (D9). The App is a Dioxus application in `ui/`, with the style and the components of pnex-rust (D10). Today the App shows the deployed Flows and the Node types, and it opens the Editor for flow design. Later, a Dioxus flow editor ported from pnex-rust replaces the Editor in the App.
 
 ## 2. Concepts
 
-- **Editor**: the Node-RED web editor, built from `3rd-party/node-red` into `target/ui_static` by `build.rs`.
-- **Admin API**: the HTTP routes that the Editor calls (`crates/web/src/api.rs`).
-- **Shell**: the future Dioxus application around the Flow engine (navigation, status, settings).
+- **Editor**: the Node-RED web editor, built from `3rd-party/node-red` into `target/ui_static` by `build.rs`, served at `/`.
+- **Admin API**: the HTTP routes that the Editor and the App call (`crates/web/src/api.rs`). They follow the Node-RED Admin API contract.
+- **App**: the Dioxus 0.8 web application in `ui/` (crate `pnex-flow-ui`), under the path `/app`.
+- **Shell**: the frame of the App: the rail with the logo and the navigation, and the page.
+- **Primitive**: a shared component or class of the pnex-rust design system (`components/ui.rs`, `components/icons.rs`, `style/`).
 
 ```mermaid
 ---
@@ -21,28 +23,66 @@ config:
   layout: elk
 ---
 flowchart LR
-    browser[Browser] --> editor[Editor static files]
-    browser --> admin[Admin API]
+    browser[Browser] -->|/| editor[Editor]
+    browser -->|/app| app[App]
+    editor --> admin[Admin API]
+    app --> admin
     admin --> engine[Engine]
-    shell[Shell, Dioxus, later] -.-> admin
+    app -.->|opens| editor
 ```
 
 ## 3. Operation
 
+### 3.1 Editor
+
 `build.rs` copies the Editor files and the Node-RED locales to `target/ui_static`. The binary serves them and the Admin API on one address (default `127.0.0.1:1888`). With `--headless`, the binary serves nothing.
+
+### 3.2 App
+
+| Route | Page | Admin API |
+|---|---|---|
+| `/app/` | Flows: tabs and subflows, node count, status, revision, runtime state | `GET /flows` (v2), `GET /flows/state` |
+| `/app/nodes` | Nodes: Node types, module, version, state, with a filter | `GET /nodes` |
+| link | Flow editor: opens the Editor at `/`, or at `/#flow/<id>` | none |
+
+The App copies the Primitives of pnex-rust (D13). A change to a Primitive goes into pnex-rust first, then into `ui/`. The texts are in `ui/locales/en-US.ftl` and `fr-FR.ftl`, with the same keys (test `locales_have_the_same_keys`).
+
+To work on the App:
+
+1. Start `pnex-flow` on `127.0.0.1:1888`.
+2. In `ui/`, build the CSS: `bun install`, then `bun run css:build`.
+3. In `ui/`, start `dx serve --platform web --port 8099`. The `[[web.proxy]]` entries of `Dioxus.toml` send the Admin API calls to the runtime.
+4. Open `http://127.0.0.1:8099/app/`.
+
+`ui/` is a separate cargo workspace with its own `rust-toolchain.toml` (`stable` and `wasm32-unknown-unknown`). `cargo build --all` at the root does not compile it.
 
 ## 4. Requirements
 
 1. All that the Editor can produce must work or fail loudly (D8).
-2. The Shell must follow the UI rules of pnex-rust: style, components, i18n, lexicon.
+2. The App must follow the UI rules of pnex-rust: style, Primitives, i18n in `en-US` and `fr-FR`, lexicon.
+3. The App must call only the Admin API, with the Node-RED contract. It must not depend on a deviation of PNeX Flow from that contract.
+4. Each visible text of the App must come from `t!`, with its key in the two locale files.
 
 ## 5. Decisions
 
 - **D9 Node-RED Editor for flow design**.
-- **D10 Dioxus shell, later**.
+- **D10 Dioxus App in the pnex-rust style**: Dioxus 0.8 web, same versions as pnex-rust (`dioxus =0.8.0-alpha.4`, `dioxus-i18n =0.7.0-alpha.1`).
+- **D13 The App copies the pnex-rust Primitives**: pnex-rust vendors PNeX Flow, so a dependency from PNeX Flow to pnex-rust is circular. We copy the files.
+- **D14 Two paths, one address**: the Editor at `/`, the App at `/app`, the Admin API at the root, so the Node-RED contract stays unchanged.
 
-## 6. Remaining work
+## 6. Interfaces
 
-- Start the Shell from the pnex-rust Dioxus skeleton.
-- Open question for the user: does the Shell embed the Node-RED Editor for flow design, or replace it?
-- Remove the faked Admin API routes of `docs/journal/2026-12-10-audit.md`.
+| File | Content |
+|---|---|
+| `ui/Dioxus.toml` | name, `base_path = "app"`, proxies of `dx serve` |
+| `ui/src/api.rs` | Admin API client and `summarize` (Flow table) |
+| `ui/src/pages/` | Shell, Flows, Nodes |
+| `ui/src/components/` | Primitives copied from pnex-rust |
+
+## 7. Remaining work
+
+- Serve `ui/dist` from the binary at `/app` (`crates/web`), with a feature to remove it from minimal builds.
+- Port the pnex-rust flow editor (`crates/pnex-frontend/src/components/flow_editor`) to the Admin API: load `GET /flows`, deploy `POST /flows` with `rev`.
+- Debug view: the `debug` messages of the `/comms` websocket.
+- Inject buttons (`POST /inject/{id}`), runtime start and stop (`POST /flows/state`).
+- Open question for the user: does the Dioxus flow editor replace the Editor completely, or does the Editor stay as a fallback?

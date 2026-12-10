@@ -1,0 +1,5 @@
+# The UI builds with stable + wasm32, like the pnex-rust frontend. The repo
+# root pins an older toolchain for the runtime; rustup takes the nearest file.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]
