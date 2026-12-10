@@ -521,6 +521,22 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
         }
     }
 
+    /// Node-RED's `node.error(text)` with no message: the error log, then the catch nodes, which
+    /// receive a message that has only `error`.
+    async fn report_error_text(&self, log_message: String, cancel: CancellationToken) {
+        self.publish_node_log("ERROR", log_message.clone());
+        let node = self.flow().and_then(|flow| flow.get_node_by_id(&self.id()).map(|node| (flow, node)));
+        let handled = match node {
+            Some((flow, node)) => {
+                flow.handle_error(node.as_ref(), &log_message, None, None, cancel).await.unwrap_or(false)
+            }
+            None => false,
+        };
+        if !handled {
+            log::error!("[{}:{}] {}", self.type_str(), self.name(), log_message);
+        }
+    }
+
     // events
     fn on_loaded(&self) {}
 
@@ -699,7 +715,7 @@ impl fmt::Display for StatusShape {
     }
 }
 
-#[derive(Deserialize, Debug, Clone, Serialize, PartialEq)]
+#[derive(Deserialize, Debug, Clone, Serialize, PartialEq, Default)]
 pub struct StatusObject {
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "to_string_opt")]
     pub fill: Option<StatusFill>,

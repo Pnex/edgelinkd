@@ -4,6 +4,14 @@ mod udp_out;
 #[cfg(feature = "nodes_udp")]
 mod udp_in;
 
+/// The ports `udp in` nodes listen on, for the editor's `GET /udp-ports/:id`.
+pub fn udp_input_ports_in_use() -> Vec<String> {
+    #[cfg(feature = "nodes_udp")]
+    return udp_in::udp_input_ports_in_use();
+    #[cfg(not(feature = "nodes_udp"))]
+    Vec::new()
+}
+
 #[cfg(feature = "nodes_tcp")]
 mod tcp_out;
 

@@ -146,6 +146,11 @@
                 "websocket",
                 "nodes/network/test_websocket_node.py",
                 "test/nodes/core/network/22-websocket_spec.js"
+            ],
+            [
+                "udp in",
+                "nodes/network/test_udpin_node.py",
+                "test/nodes/core/network/32-udpin_spec.js"
             ]
         ]
     },

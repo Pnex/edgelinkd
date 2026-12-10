@@ -36,6 +36,8 @@ fn create_node_red_api_routes() -> Router {
         .route("/icons", get(get_icons))
         // Theme
         .route("/theme", get(get_theme))
+        // `udp in` editor helper
+        .route("/udp-ports/{id}", get(get_udp_ports))
         // Context management
         .route("/context/global", get(get_global_context))
         .route("/context/global/{key}", get(get_global_context_key).delete(delete_global_context_key))

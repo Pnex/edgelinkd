@@ -581,6 +581,11 @@ fn get_hardcoded_fallback_node_set_messages(module_name: &str, set_name: &str) -
     })
 }
 
+/// `GET /udp-ports/:id`: the ports `udp in` nodes listen on (upstream `32-udp.js`).
+pub async fn get_udp_ports() -> axum::Json<Vec<String>> {
+    axum::Json(pnex_flow_core::runtime::nodes::network_nodes::udp_input_ports_in_use())
+}
+
 #[cfg(test)]
 mod serial_plugin_palette_tests {
     use super::extract_node_html_with_module;
