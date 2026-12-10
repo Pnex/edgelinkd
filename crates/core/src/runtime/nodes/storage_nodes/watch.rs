@@ -1,44 +1,58 @@
-use std::path::PathBuf;
-use std::sync::Arc;
+//! `watch`: port of Node-RED's `23-watch.js`, which uses the `node-watch` module.
+//!
+//! `node-watch` behaviour kept here: the changed paths are collected for 200 ms from the first
+//! event, then each path is sent once, as `update` when it still exists and `remove` when it does
+//! not. A path that does not exist when the node starts is an error.
 
-use notify::{Event, EventKind, RecursiveMode, Result as NotifyResult, Watcher};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use notify::{EventKind, RecursiveMode, Watcher};
 use serde::Deserialize;
-use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
 use pnex_flow_macro::*;
 
+/// `node-watch`'s default `delay`.
+const DEBOUNCE: Duration = Duration::from_millis(200);
+
 #[derive(Debug, Clone, Deserialize)]
 struct WatchNodeConfig {
     #[serde(default)]
     files: String,
-    #[serde(default)]
+    /// The editor default is `""`, which is false (`n.recursive || false`).
+    #[serde(default, deserialize_with = "deser_truthy")]
     recursive: bool,
 }
 
-#[derive(Debug, Clone)]
-struct FileEvent {
-    event_type: String,
-    file_path: String,
-    file_name: String,
-    file_type: String,
-    size: Option<u64>,
-}
-
-#[derive(Debug, Default)]
-struct WatchNodeState {
-    watcher: Option<notify::RecommendedWatcher>,
-    event_rx: Option<mpsc::UnboundedReceiver<FileEvent>>,
+/// JavaScript truthiness of a JSON value.
+fn deser_truthy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => b,
+        serde_json::Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        serde_json::Value::String(s) => !s.is_empty(),
+        _ => true,
+    })
 }
 
 #[derive(Debug)]
-#[flow_node("watch", red_name = "storage")]
+#[flow_node("watch", red_name = "watch")]
 pub struct WatchNode {
     base: BaseFlowNodeState,
-    config: WatchNodeConfig,
-    state: Mutex<WatchNodeState>,
+    files: Vec<String>,
+    recursive: bool,
+    /// `msg.topic`: the one path, or the JSON array of all of them.
+    topic: String,
+}
+
+enum WatchEvent {
+    Changed(PathBuf),
+    Error(String),
 }
 
 impl WatchNode {
@@ -48,120 +62,123 @@ impl WatchNode {
         config: &RedFlowNodeConfig,
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
-        let watch_config = WatchNodeConfig::deserialize(&config.rest)?;
-        let node = WatchNode { base: base_node, config: watch_config, state: Mutex::new(WatchNodeState::default()) };
-
-        Ok(Box::new(node))
+        let config = WatchNodeConfig::deserialize(&config.rest)?;
+        let files: Vec<String> = config.files.split(',').map(|f| f.trim().to_owned()).collect();
+        let topic = if files.len() == 1 { files[0].clone() } else { serde_json::to_string(&files)? };
+        Ok(Box::new(WatchNode { base: base_node, files, recursive: config.recursive, topic }))
     }
 
-    async fn setup_watcher(&self) -> crate::Result<()> {
-        let mut state = self.state.lock().await;
-
-        // Parse files from config
-        let files: Vec<String> =
-            self.config.files.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-
-        if files.is_empty() {
-            return Err(crate::PnexFlowError::invalid_operation("No files specified for watch node"));
-        }
-
-        let (event_tx, event_rx) = mpsc::unbounded_channel();
-
-        let mut watcher = notify::recommended_watcher(move |res: NotifyResult<Event>| match res {
+    /// Start one watcher for all the paths. Errors, such as a missing path, come through `tx`.
+    fn start_watcher(&self, tx: mpsc::UnboundedSender<WatchEvent>) -> Option<notify::RecommendedWatcher> {
+        let events = tx.clone();
+        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
             Ok(event) => {
-                let file_event = Self::process_notify_event(event);
-                if let Some(fe) = file_event {
-                    let _ = event_tx.send(fe);
+                // Reads change nothing; every other kind is a change in `node-watch` (fs.watch).
+                if !matches!(event.kind, EventKind::Access(_)) {
+                    for path in event.paths {
+                        let _ = events.send(WatchEvent::Changed(path));
+                    }
                 }
             }
             Err(e) => {
-                log::warn!("Watch error: {e:?}");
+                let _ = events.send(WatchEvent::Error(e.to_string()));
             }
-        })?;
-
-        // Add paths to watcher
-        let recursive_mode = if self.config.recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
-
-        for file_path in files {
-            let path = PathBuf::from(&file_path);
-            if let Err(e) = watcher.watch(&path, recursive_mode) {
-                log::warn!("Failed to watch path '{file_path}': {e:?}");
-            } else {
-                log::debug!("Watching path: {file_path}");
+        });
+        let mut watcher = match watcher {
+            Ok(w) => w,
+            Err(e) => {
+                let _ = tx.send(WatchEvent::Error(e.to_string()));
+                return None;
+            }
+        };
+        let mode = if self.recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+        let mut seen = HashSet::new();
+        for file in self.files.iter().filter(|f| seen.insert(f.as_str())) {
+            let path = Path::new(file);
+            if !path.exists() {
+                let _ = tx.send(WatchEvent::Error(format!("{file} does not exist.")));
+                continue;
+            }
+            if let Err(e) = watcher.watch(path, mode) {
+                let _ = tx.send(WatchEvent::Error(e.to_string()));
             }
         }
-
-        state.watcher = Some(watcher);
-        state.event_rx = Some(event_rx);
-
-        Ok(())
+        Some(watcher)
     }
 
-    fn process_notify_event(event: Event) -> Option<FileEvent> {
-        let event_type = match event.kind {
-            EventKind::Create(_) => "create",
-            EventKind::Modify(_) => "update",
-            EventKind::Remove(_) => "delete",
-            _ => return None,
-        };
-
-        if let Some(path) = event.paths.first() {
-            let file_path = path.to_string_lossy().to_string();
-            let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-
-            let (file_type, size) = if path.exists() {
-                let metadata = std::fs::metadata(path).ok();
-                let file_type = if let Some(ref meta) = metadata {
-                    if meta.is_file() {
-                        "file"
-                    } else if meta.is_dir() {
-                        "directory"
-                    } else {
-                        "other"
-                    }
-                } else {
-                    "none"
-                };
-
-                let size = metadata.and_then(|m| if m.is_file() { Some(m.len()) } else { None });
-                (file_type.to_string(), size)
-            } else {
-                ("none".to_string(), None)
-            };
-
-            Some(FileEvent { event_type: event_type.to_string(), file_path, file_name, file_type, size })
-        } else {
-            None
+    fn create_message(&self, path: &Path) -> MsgHandle {
+        let fpath = path.to_string_lossy().into_owned();
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let event = if path.exists() { "update" } else { "remove" };
+        let mut body = VariantObjectMap::new();
+        body.insert("payload".into(), Variant::String(fpath.clone()));
+        body.insert("topic".into(), Variant::String(self.topic.clone()));
+        body.insert("file".into(), Variant::String(file));
+        body.insert("filename".into(), Variant::String(fpath));
+        body.insert("event".into(), Variant::String(event.into()));
+        let (kind, size) = file_type(path);
+        if let Some(size) = size {
+            body.insert("size".into(), Variant::from(size as i64));
         }
-    }
-
-    fn create_message(&self, file_event: FileEvent) -> MsgHandle {
-        let mut body = std::collections::BTreeMap::new();
-
-        // Set payload to the full file path
-        body.insert("payload".to_string(), Variant::String(file_event.file_path.clone()));
-
-        // Set topic - use files config if single file, otherwise JSON array
-        let files: Vec<&str> = self.config.files.split(',').map(|s| s.trim()).collect();
-        let topic = if files.len() == 1 {
-            files[0].to_string()
-        } else {
-            serde_json::to_string(&files).unwrap_or_else(|_| self.config.files.clone())
-        };
-        body.insert("topic".to_string(), Variant::String(topic));
-
-        // Set additional properties
-        body.insert("file".to_string(), Variant::String(file_event.file_name));
-        body.insert("filename".to_string(), Variant::String(file_event.file_path));
-        body.insert("event".to_string(), Variant::String(file_event.event_type));
-        body.insert("type".to_string(), Variant::String(file_event.file_type));
-
-        if let Some(size) = file_event.size {
-            body.insert("size".to_string(), Variant::Number(serde_json::Number::from(size)));
-        }
-
+        body.insert("type".into(), Variant::String(kind.into()));
         MsgHandle::with_properties(body)
     }
+}
+
+/// `msg.type` (and `msg.size` for a file) from `fs.statSync`, `"none"` when it fails.
+fn file_type(path: &Path) -> (&'static str, Option<u64>) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return ("none", None);
+    };
+    let ft = meta.file_type();
+    if ft.is_file() {
+        return ("file", Some(meta.len()));
+    }
+    if ft.is_dir() {
+        return ("directory", None);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if ft.is_block_device() {
+            return ("blockdevice", None);
+        }
+        if ft.is_char_device() {
+            return ("characterdevice", None);
+        }
+        if ft.is_socket() {
+            return ("socket", None);
+        }
+        if ft.is_fifo() {
+            return ("fifo", None);
+        }
+    }
+    ("n/a", None)
+}
+
+/// `node-watch`'s `getMessages`: unique paths, in arrival order. When an editor saved a file
+/// through a temporary one (`name~`, `.#name`, `##`), the temporary paths that are gone are dropped.
+fn settle(cache: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut unique: Vec<PathBuf> = cache.iter().filter(|p| seen.insert((*p).clone())).cloned().collect();
+    let strip = |p: &PathBuf| {
+        let s = p.to_string_lossy();
+        let s = s.strip_suffix('~').unwrap_or(&s);
+        let s = s.strip_prefix(".#").unwrap_or(s);
+        if s == "##" { String::new() } else { s.to_owned() }
+    };
+    let special = cache.iter().any(|p| {
+        let s = p.to_string_lossy();
+        s.ends_with('~') || s.starts_with(".#") || s == "##"
+    });
+    if special {
+        let mut stripped = HashSet::new();
+        let has_dup = cache.iter().any(|p| !stripped.insert(strip(p)));
+        if has_dup {
+            unique.retain(|p| p.exists());
+        }
+    }
+    unique
 }
 
 #[async_trait]
@@ -171,53 +188,44 @@ impl FlowNodeBehavior for WatchNode {
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
-        // Setup watcher
-        if let Err(e) = self.setup_watcher().await {
-            log::error!("Failed to setup file watcher: {e:?}");
-            return;
-        }
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // Dropping the watcher at the end of `run` stops it, like upstream's `watcher.close()`.
+        let _watcher = self.start_watcher(tx);
 
-        // Main event loop
-        while !stop_token.is_cancelled() {
-            let event_rx = {
-                let mut state = self.state.lock().await;
-                state.event_rx.take()
+        let mut cache: Vec<PathBuf> = Vec::new();
+        let mut deadline: Option<tokio::time::Instant> = None;
+        loop {
+            let flush = async {
+                match deadline {
+                    Some(d) => tokio::time::sleep_until(d).await,
+                    None => std::future::pending().await,
+                }
             };
-
-            if let Some(mut rx) = event_rx {
-                tokio::select! {
-                    _ = stop_token.cancelled() => {
-                        break;
-                    }
-
-                    event = rx.recv() => {
-                        if let Some(file_event) = event {
-                            let msg_handle = self.create_message(file_event);
-
-                            if let Err(e) = self.fan_out_one(
-                                Envelope { port: 0, msg: msg_handle },
-                                stop_token.child_token()
-                            ).await {
-                                log::warn!("Failed to send watch event: {e:?}");
-                            }
+            tokio::select! {
+                _ = stop_token.cancelled() => break,
+                _ = flush => {
+                    deadline = None;
+                    for path in settle(std::mem::take(&mut cache)) {
+                        let msg = self.create_message(&path);
+                        if let Err(e) = self.fan_out_one(Envelope { port: 0, msg }, stop_token.clone()).await {
+                            log::warn!("[watch:{}] {e}", self.name());
                         }
-
-                        // Put the receiver back
-                        let mut state = self.state.lock().await;
-                        state.event_rx = Some(rx);
                     }
                 }
-            } else {
-                // If no receiver available, wait a bit and try again
-                tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+                event = rx.recv() => match event {
+                    Some(WatchEvent::Changed(path)) => {
+                        cache.push(path);
+                        deadline.get_or_insert_with(|| tokio::time::Instant::now() + DEBOUNCE);
+                    }
+                    Some(WatchEvent::Error(text)) => {
+                        // `node.error(error, { payload: "" })`
+                        let mut body = VariantObjectMap::new();
+                        body.insert("payload".into(), Variant::String(String::new()));
+                        self.report_error(text, MsgHandle::with_properties(body), stop_token.clone()).await;
+                    }
+                    None => break,
+                },
             }
         }
-
-        // Cleanup
-        let mut state = self.state.lock().await;
-        state.watcher = None;
-        state.event_rx = None;
-
-        log::debug!("WatchNode process() task has been terminated.");
     }
 }
