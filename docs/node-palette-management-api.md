@@ -3,11 +3,11 @@
 ## Scope
 
 This document describes the Node-RED-compatible node management endpoints exposed by
-EdgeLinkd. It focuses on the editor's **Manage palette** workflow. The palette can list
+PNeX Flow. It focuses on the editor's **Manage palette** workflow. The palette can list
 registered nodes, but package installation, removal, and enable/disable operations are
 not currently implemented.
 
-EdgeLinkd statically registers Rust nodes at build time. A module can be supplied as a
+PNeX Flow statically registers Rust nodes at build time. A module can be supplied as a
 Rust crate and linked into the application, but there is no dynamic plugin loader or
 palette package store. This document therefore treats package installation and removal
 as deferred features, while recommending enable/disable for already registered nodes as
@@ -32,7 +32,7 @@ The routes are registered in `crates/web/src/api.rs`; handlers are in
 ## Recommended first milestone
 
 Implement enable/disable state for built-in, statically registered modules (and node sets
-only if the registry models them explicitly). Persist the setting in EdgeLinkd's
+only if the registry models them explicitly). Persist the setting in PNeX Flow's
 configuration so it survives restart. Make list and detail responses report the same
 state, and ensure the editor can see and change it.
 
@@ -43,13 +43,13 @@ available again according to the documented lifecycle, likely after redeploy or 
 
 Before implementation, confirm the exact request body and response format expected by
 the bundled Node-RED v5.0.9 editor for `PUT /nodes/{module}` and
-`PUT /nodes/{module}/{set}`. Keep those contracts compatible where EdgeLinkd supports the
+`PUT /nodes/{module}/{set}`. Keep those contracts compatible where PNeX Flow supports the
 operation.
 
 ## Deferred package lifecycle
 
 Package install (`POST /nodes`) and uninstall (`DELETE /nodes/{module}`) can remain out
-of scope until EdgeLinkd has a deliberate distribution and loading model. Enabling those
+of scope until PNeX Flow has a deliberate distribution and loading model. Enabling those
 operations later requires decisions about trusted package sources, dependency handling,
 versioning, persistence, restart/reload behavior, and compatibility with the embedded
 deployment target. Do not present a successful install or uninstall response while those

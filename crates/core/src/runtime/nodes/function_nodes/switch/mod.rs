@@ -10,7 +10,7 @@ use tokio::sync::RwLock;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[cfg(test)]
 mod tests;
@@ -219,7 +219,7 @@ impl SwitchRuleOperator {
             // Node-RED: `'jsonata_exp': function(a, b) { return (b === true); }`
             Self::JsonataExp => Ok(b.as_bool() == Some(true)),
 
-            _ => Err(EdgelinkError::NotSupported("Unsupported operator".to_owned()).into()),
+            _ => Err(PnexFlowError::NotSupported("Unsupported operator".to_owned()).into()),
         }
     }
 }
@@ -259,7 +259,7 @@ impl SwitchPropertyType {
 }
 
 impl TryFrom<SwitchPropertyType> for RedPropertyType {
-    type Error = EdgelinkError;
+    type Error = PnexFlowError;
 
     fn try_from(value: SwitchPropertyType) -> Result<Self, Self::Error> {
         match value {
@@ -270,7 +270,7 @@ impl TryFrom<SwitchPropertyType> for RedPropertyType {
             SwitchPropertyType::Num => Ok(RedPropertyType::Num),
             SwitchPropertyType::Jsonata => Ok(RedPropertyType::Jsonata),
             SwitchPropertyType::Env => Ok(RedPropertyType::Env),
-            SwitchPropertyType::Prev => Err(EdgelinkError::BadArgument("self")),
+            SwitchPropertyType::Prev => Err(PnexFlowError::BadArgument("self")),
         }
     }
 }
@@ -527,7 +527,7 @@ impl SwitchNode {
             state.outputs.clear();
             state.pending_count = 0;
             self.publish_node_log("ERROR", "switch.errors.too-many".to_owned());
-            return Err(EdgelinkError::InvalidOperation("switch.errors.too-many".to_owned()).into());
+            return Err(PnexFlowError::InvalidOperation("switch.errors.too-many".to_owned()).into());
         }
         let group = state.groups.get(&id).expect("registered sequence");
         if group.count != Some(group.messages.len()) {
@@ -564,7 +564,7 @@ impl SwitchNode {
             state.outputs.clear();
             state.pending_count = 0;
             self.publish_node_log("ERROR", "switch.errors.too-many".to_owned());
-            return Err(EdgelinkError::InvalidOperation("switch.errors.too-many".to_owned()).into());
+            return Err(PnexFlowError::InvalidOperation("switch.errors.too-many".to_owned()).into());
         }
         if state.outputs[&id].len() != count {
             return Ok(());

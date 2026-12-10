@@ -211,7 +211,7 @@ impl Engine {
                 // register all nodes
                 for fnode in flow.get_all_flow_nodes().iter() {
                     if self.inner.all_flow_nodes.contains_key(&fnode.id()) {
-                        return Err(EdgelinkError::InvalidOperation(format!(
+                        return Err(PnexFlowError::InvalidOperation(format!(
                             "This flow node already existed: {fnode}"
                         ))
                         .into());
@@ -255,7 +255,7 @@ impl Engine {
             let global_node = match meta_node.factory {
                 NodeFactory::Global(factory) => factory(self, &global_config, settings)?,
                 _ => {
-                    return Err(EdgelinkError::NotSupported(format!(
+                    return Err(PnexFlowError::NotSupported(format!(
                         "Must be a global node: Node(id={0}, type='{1}')",
                         global_config.id, global_config.type_name
                     ))
@@ -279,7 +279,7 @@ impl Engine {
             flow.inject_msg(msg, cancel.clone()).await?;
             Ok(())
         } else {
-            Err(EdgelinkError::BadArgument("flow_id")).with_context(|| format!("Can not found flow_id: {flow_id}"))
+            Err(PnexFlowError::BadArgument("flow_id")).with_context(|| format!("Can not found flow_id: {flow_id}"))
         }
     }
 
@@ -294,7 +294,7 @@ impl Engine {
             flow.inject_msg(msg, cancel.clone()).await?;
             Ok(())
         } else {
-            Err(EdgelinkError::BadArgument("link_in_id"))
+            Err(PnexFlowError::BadArgument("link_in_id"))
                 .with_context(|| format!("Can not found `link id`: {link_in_id}"))
         }
     }
@@ -339,7 +339,7 @@ impl Engine {
         match result {
             Ok(Ok(())) => Ok(received),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err(EdgelinkError::Timeout.into()),
+            Err(_) => Err(PnexFlowError::Timeout.into()),
         }
     }
 
@@ -492,7 +492,7 @@ impl Engine {
     ) -> crate::Result<()> {
         let node = self
             .find_flow_node_by_id(flow_node_id)
-            .ok_or(EdgelinkError::BadArgument("flow_node_id"))
+            .ok_or(PnexFlowError::BadArgument("flow_node_id"))
             .with_context(|| format!("Cannot found the flow node, id='{flow_node_id}'"))?;
         node.inject_msg(msg, cancel).await
     }

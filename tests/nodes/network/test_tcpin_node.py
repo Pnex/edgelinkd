@@ -4,7 +4,7 @@ import socket
 
 import pytest
 
-from tests import TEST_EDGELINLKD_CONFIG, edgelink
+from tests import TEST_PNEX_FLOW_CONFIG, pnex_flow
 
 
 async def _flow(node, port, expected_count=1):
@@ -13,7 +13,7 @@ async def _flow(node, port, expected_count=1):
         {"id": "1", "type": "tcp in", "z": "0", "wires": [["2"]], "port": str(port), **node},
         {"id": "2", "type": "test-once", "z": "0"},
     ]
-    return asyncio.ensure_future(edgelink.run_flows_once(expected_count, 5.0, flow, [], TEST_EDGELINLKD_CONFIG))
+    return asyncio.ensure_future(pnex_flow.run_flows_once(expected_count, 5.0, flow, [], TEST_PNEX_FLOW_CONFIG))
 
 
 async def _server_case(node, writes, expected):

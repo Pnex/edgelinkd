@@ -1,5 +1,5 @@
 [package]
-name = "edgelink-nodes-serialport"
+name = "pnex-flow-nodes-serialport"
 version.workspace = true
 edition = "2024"
 license = "Apache-2.0"
@@ -14,8 +14,8 @@ async-trait.workspace = true
 config.workspace = true
 inventory.workspace = true
 log.workspace = true
-edgelink-core = { path = "../../crates/core", default-features = false, features = ["core"] }
-edgelink-macro = { path = "../../crates/macro" }
+pnex-flow-core = { path = "../../crates/core", default-features = false, features = ["core"] }
+pnex-flow-macro = { path = "../../crates/macro" }
 
 [dev-dependencies]
-edgelink-core = { path = "../../crates/core", default-features = false, features = ["core", "pymod"] }
+pnex-flow-core = { path = "../../crates/core", default-features = false, features = ["core", "pymod"] }

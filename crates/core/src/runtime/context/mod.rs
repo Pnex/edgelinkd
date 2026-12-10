@@ -66,7 +66,7 @@ impl ContextStoreOptions {
                 })
                 .collect::<crate::Result<config::Map<String, config::Value>>>()?,
             other => {
-                return Err(EdgelinkError::BadArgument("options"))
+                return Err(PnexFlowError::BadArgument("options"))
                     .with_context(|| format!("The store options must be an object, but got: {other}"));
             }
         };
@@ -93,7 +93,7 @@ pub fn create_context_store(name: &str, options: &ContextStoreOptions) -> crate:
     let metadata = inventory::iter::<ProviderMetadata>
         .into_iter()
         .find(|x| x.type_ == options.provider)
-        .ok_or(EdgelinkError::Configuration)
+        .ok_or(PnexFlowError::Configuration)
         .with_context(|| format!("Unknown context store provider: '{}'", options.provider))?;
     (metadata.factory)(name.to_owned(), Some(options))
 }
@@ -200,7 +200,7 @@ impl Context {
         let store = if let Some(storage) = storage {
             manager
                 .get_context_store(storage)
-                .ok_or(EdgelinkError::BadArgument("storage"))
+                .ok_or(PnexFlowError::BadArgument("storage"))
                 .with_context(|| format!("Cannot found the storage: '{storage}'"))?
         } else {
             manager.get_default_store()
@@ -253,7 +253,7 @@ impl ContextManagerBuilder {
         let mut settings: ContextStorageSettings = config.get("runtime.context")?;
         if !settings.stores.contains_key(&settings.default) {
             use anyhow::Context;
-            return Err(EdgelinkError::Configuration).with_context(|| {
+            return Err(PnexFlowError::Configuration).with_context(|| {
                 format!(
                     "Cannot found the default context storage '{}', check your configuration file.",
                     settings.default
@@ -307,7 +307,7 @@ impl ContextManagerBuilder {
         let default_store = self
             .stores
             .get(&self.default_store)
-            .ok_or(EdgelinkError::Configuration)
+            .ok_or(PnexFlowError::Configuration)
             .with_context(|| format!("Cannot found the default context store '{}'", self.default_store))?
             .clone();
         let cm = ContextManager { default_store, stores: self.stores.clone(), contexts: DashMap::new() };
@@ -402,7 +402,7 @@ fn context_store_parser(input: &str) -> nom::IResult<&str, ContextKey<'_>, nom::
 /// # Examples
 /// For example, `#:(file)::foo.bar` results in ` ContextKey { store: Some("file"), key: "foo.bar" }`.
 /// ```
-/// use edgelink_core::runtime::context::evaluate_key;
+/// use pnex_flow_core::runtime::context::evaluate_key;
 ///
 /// let res = evaluate_key("#:(file)::foo.bar").unwrap();
 /// assert_eq!(Some("file"), res.store);
@@ -411,7 +411,7 @@ fn context_store_parser(input: &str) -> nom::IResult<&str, ContextKey<'_>, nom::
 pub fn evaluate_key(key: &str) -> crate::Result<ContextKey<'_>> {
     match context_store_parser(key) {
         Ok(res) => Ok(res.1),
-        Err(e) => Err(EdgelinkError::BadArgument("key")).with_context(|| format!("Can not parse the key: '{e}'")),
+        Err(e) => Err(PnexFlowError::BadArgument("key")).with_context(|| format!("Can not parse the key: '{e}'")),
     }
 }
 

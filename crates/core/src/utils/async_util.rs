@@ -1,4 +1,4 @@
-use crate::EdgelinkError;
+use crate::PnexFlowError;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ pub async fn delay(dur: Duration, cancel: CancellationToken) -> crate::Result<()
     tokio::select! {
         _ = cancel.cancelled() => {
             // Cancel the sleep task
-            Err(EdgelinkError::TaskCancelled.into())
+            Err(PnexFlowError::TaskCancelled.into())
         }
         _ = tokio::time::sleep(dur)=> {
             // Long work has completed

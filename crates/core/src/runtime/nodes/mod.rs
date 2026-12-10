@@ -16,7 +16,7 @@ use tokio::select;
 use tokio_util::sync::CancellationToken;
 
 use super::context::Context;
-use crate::EdgelinkError;
+use crate::PnexFlowError;
 use crate::runtime::flow::*;
 use crate::runtime::model::json::{RedFlowNodeConfig, RedGlobalNodeConfig};
 use crate::runtime::model::*;
@@ -324,7 +324,7 @@ pub trait GlobalNodeBehavior: Send + Sync + FlowsElement {
         _user_id: ElementId,
         _sender: tokio::sync::mpsc::UnboundedSender<MqttBrokerMessage>,
     ) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker users are unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker users are unavailable".to_owned()).into())
     }
 
     async fn mqtt_subscribe_user(
@@ -334,23 +334,23 @@ pub trait GlobalNodeBehavior: Send + Sync + FlowsElement {
         _qos: u8,
         _options: MqttSubscriptionOptions,
     ) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker subscriptions are unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker subscriptions are unavailable".to_owned()).into())
     }
 
     async fn mqtt_unregister_user(&self, _user_id: ElementId) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker users are unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker users are unavailable".to_owned()).into())
     }
 
     async fn mqtt_unsubscribe_user(&self, _user_id: ElementId, _topic: &str) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker subscriptions are unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker subscriptions are unavailable".to_owned()).into())
     }
 
     async fn mqtt_connect(&self) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
     }
 
     async fn mqtt_disconnect(&self) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
     }
 
     async fn mqtt_publish(
@@ -361,7 +361,7 @@ pub trait GlobalNodeBehavior: Send + Sync + FlowsElement {
         _payload: Vec<u8>,
         _properties: Option<MqttBrokerPublishProperties>,
     ) -> crate::Result<()> {
-        Err(crate::EdgelinkError::NotSupported("MQTT shared broker publishing is unavailable".to_owned()).into())
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker publishing is unavailable".to_owned()).into())
     }
 }
 
@@ -398,7 +398,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     async fn inject_msg(&self, msg: MsgHandle, cancel: CancellationToken) -> crate::Result<()> {
         select! {
             result = self.get_base().msg_tx.send(msg) => result.map_err(|e| e.into()),
-            _ = cancel.cancelled() => Err(EdgelinkError::TaskCancelled.into()),
+            _ = cancel.cancelled() => Err(PnexFlowError::TaskCancelled.into()),
         }
     }
 
@@ -433,7 +433,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
             return Ok(());
         }
         if envelope.port >= self.get_base().ports.len() {
-            return Err(crate::EdgelinkError::BadArgument("envelope"))
+            return Err(crate::PnexFlowError::BadArgument("envelope"))
                 .with_context(|| format!("Invalid port index {}", envelope.port));
         }
 
@@ -630,7 +630,7 @@ where
             }
         }
         Err(ref err) => {
-            if let Some(EdgelinkError::TaskCancelled) = err.downcast_ref::<EdgelinkError>() {
+            if let Some(PnexFlowError::TaskCancelled) = err.downcast_ref::<PnexFlowError>() {
                 return;
             }
 

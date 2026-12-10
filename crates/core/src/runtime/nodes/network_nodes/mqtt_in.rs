@@ -45,7 +45,7 @@ use tokio::sync::{Mutex, RwLock, mpsc};
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 enum MqttQoS {
@@ -216,7 +216,7 @@ impl MqttInNode {
         let broker = self
             .engine()
             .and_then(|engine| self.config.broker.parse().ok().and_then(|id| engine.find_global_node_by_id(&id)))
-            .ok_or_else(|| crate::EdgelinkError::invalid_operation("MQTT broker config not found"))?;
+            .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker config not found"))?;
         broker.mqtt_register_user(self.base.id, self.publish_tx.clone()).await?;
         let client = MqttInClient { broker: broker.clone(), user_id: self.base.id };
         if !self.is_dynamic && !self.config.topic.is_empty() {
@@ -232,7 +232,7 @@ impl MqttInNode {
                     }),
                 )
                 .await
-                .map_err(|error| crate::EdgelinkError::invalid_operation(&error))?;
+                .map_err(|error| crate::PnexFlowError::invalid_operation(&error))?;
         }
         broker.mqtt_connect().await?;
         connection.client = Some(client.clone());
@@ -268,10 +268,10 @@ impl MqttInNode {
             }
             MqttDataType::Json => {
                 let text = std::str::from_utf8(payload).map_err(|error| {
-                    crate::EdgelinkError::invalid_operation(&format!("MQTT JSON payload is not valid UTF-8: {error}"))
+                    crate::PnexFlowError::invalid_operation(&format!("MQTT JSON payload is not valid UTF-8: {error}"))
                 })?;
                 let value = serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
-                    crate::EdgelinkError::invalid_operation(&format!("Invalid MQTT JSON payload: {error}"))
+                    crate::PnexFlowError::invalid_operation(&format!("Invalid MQTT JSON payload: {error}"))
                 })?;
                 Ok(Self::json_value_to_variant(value))
             }
@@ -312,7 +312,7 @@ impl MqttInNode {
                         let parsed = serde_json::from_str::<serde_json::Value>(utf8_str);
                         if is_json {
                             return parsed.map(Self::json_value_to_variant).map_err(|error| {
-                                crate::EdgelinkError::invalid_operation(&format!("Invalid MQTT JSON payload: {error}"))
+                                crate::PnexFlowError::invalid_operation(&format!("Invalid MQTT JSON payload: {error}"))
                             });
                         }
                         if let Ok(json_val) = parsed {
@@ -542,7 +542,7 @@ impl MqttInNode {
                     return Ok(Some(response_msg));
                 }
                 _ => {
-                    return Err(crate::EdgelinkError::invalid_operation(&format!(
+                    return Err(crate::PnexFlowError::invalid_operation(&format!(
                         "Invalid MQTT In action: '{action}'. Valid actions are 'connect', 'disconnect', 'subscribe', 'unsubscribe', 'getSubscriptions'"
                     )));
                 }
@@ -570,10 +570,10 @@ impl MqttInNode {
                     }
                     Ok(topics)
                 }
-                _ => Err(crate::EdgelinkError::invalid_operation("Invalid topic format in message")),
+                _ => Err(crate::PnexFlowError::invalid_operation("Invalid topic format in message")),
             }
         } else {
-            Err(crate::EdgelinkError::invalid_operation("No topic specified in message"))
+            Err(crate::PnexFlowError::invalid_operation("No topic specified in message"))
         }
     }
 }

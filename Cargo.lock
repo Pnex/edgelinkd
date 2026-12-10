@@ -897,184 +897,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c7a8fb8a9fbf66c1f703fe16184d10ca0ee9d23be5b4436400408ba54a95005"
 
 [[package]]
-name = "edgelink-app"
-version = "5.0.9"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "clap",
- "config",
- "edgelink-core",
- "edgelink-nodes-cbor",
- "edgelink-nodes-dummy",
- "edgelink-nodes-serialport",
- "edgelink-web",
- "log 0.4.27",
- "log4rs",
- "once_cell",
- "semver",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "edgelink-core"
-version = "5.0.9"
-dependencies = [
- "anyhow",
- "arrayvec",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bincode",
- "bumpalo",
- "bytes",
- "chrono",
- "config",
- "ctor",
- "dashmap",
- "edgelink-macro",
- "encoding_rs",
- "futures",
- "futures-util",
- "hex",
- "inventory",
- "itertools 0.14.0",
- "jsonata-core",
- "jsonschema",
- "libc",
- "log 0.4.27",
- "log4rs",
- "mustache",
- "nom 8.0.0",
- "notify",
- "quick-xml",
- "rand 0.9.5",
- "regex",
- "reqwest",
- "rquickjs",
- "rquickjs-extra",
- "rumqttc",
- "scraper",
- "semver",
- "serde",
- "serde-xml-rs",
- "serde_json",
- "serde_with",
- "serde_yaml_ng",
- "sha2",
- "smallstr",
- "smallvec",
- "thiserror 2.0.12",
- "tokio",
- "tokio-cron-scheduler",
- "tokio-tungstenite",
- "tokio-util",
- "url",
- "urlencoding",
- "uuid",
-]
-
-[[package]]
-name = "edgelink-macro"
-version = "5.0.9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.104",
-]
-
-[[package]]
-name = "edgelink-nodes-cbor"
-version = "5.0.9"
-dependencies = [
- "async-trait",
- "ciborium",
- "config",
- "edgelink-core",
- "edgelink-macro",
- "inventory",
- "log 0.4.27",
- "serde_json",
- "tokio-util",
-]
-
-[[package]]
-name = "edgelink-nodes-dummy"
-version = "5.0.9"
-dependencies = [
- "async-trait",
- "config",
- "edgelink-core",
- "edgelink-macro",
- "inventory",
- "log 0.4.27",
- "tokio-util",
-]
-
-[[package]]
-name = "edgelink-nodes-serialport"
-version = "5.0.9"
-dependencies = [
- "async-trait",
- "axum",
- "config",
- "edgelink-core",
- "edgelink-macro",
- "inventory",
- "log 0.4.27",
- "serde_json",
- "tokio",
- "tokio-serial",
- "tokio-util",
-]
-
-[[package]]
-name = "edgelink-pymod"
-version = "5.0.9"
-dependencies = [
- "anyhow",
- "config",
- "edgelink-core",
- "edgelink-nodes-cbor",
- "edgelink-nodes-dummy",
- "edgelink-nodes-serialport",
- "log 0.4.27",
- "log4rs",
- "pyo3",
- "pyo3-async-runtimes",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "edgelink-web"
-version = "5.0.9"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "config",
- "edgelink-core",
- "futures-util",
- "inventory",
- "log 0.4.27",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-tungstenite",
- "tokio-util",
- "tower",
- "tower-http",
- "uuid",
-]
-
-[[package]]
 name = "ego-tree"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2576,6 +2398,184 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "pnex-flow-app"
+version = "5.0.9"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "clap",
+ "config",
+ "log 0.4.27",
+ "log4rs",
+ "once_cell",
+ "pnex-flow-core",
+ "pnex-flow-nodes-cbor",
+ "pnex-flow-nodes-dummy",
+ "pnex-flow-nodes-serialport",
+ "pnex-flow-web",
+ "semver",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "pnex-flow-core"
+version = "5.0.9"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bincode",
+ "bumpalo",
+ "bytes",
+ "chrono",
+ "config",
+ "ctor",
+ "dashmap",
+ "encoding_rs",
+ "futures",
+ "futures-util",
+ "hex",
+ "inventory",
+ "itertools 0.14.0",
+ "jsonata-core",
+ "jsonschema",
+ "libc",
+ "log 0.4.27",
+ "log4rs",
+ "mustache",
+ "nom 8.0.0",
+ "notify",
+ "pnex-flow-macro",
+ "quick-xml",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "rquickjs",
+ "rquickjs-extra",
+ "rumqttc",
+ "scraper",
+ "semver",
+ "serde",
+ "serde-xml-rs",
+ "serde_json",
+ "serde_with",
+ "serde_yaml_ng",
+ "sha2",
+ "smallstr",
+ "smallvec",
+ "thiserror 2.0.12",
+ "tokio",
+ "tokio-cron-scheduler",
+ "tokio-tungstenite",
+ "tokio-util",
+ "url",
+ "urlencoding",
+ "uuid",
+]
+
+[[package]]
+name = "pnex-flow-macro"
+version = "5.0.9"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.104",
+]
+
+[[package]]
+name = "pnex-flow-nodes-cbor"
+version = "5.0.9"
+dependencies = [
+ "async-trait",
+ "ciborium",
+ "config",
+ "inventory",
+ "log 0.4.27",
+ "pnex-flow-core",
+ "pnex-flow-macro",
+ "serde_json",
+ "tokio-util",
+]
+
+[[package]]
+name = "pnex-flow-nodes-dummy"
+version = "5.0.9"
+dependencies = [
+ "async-trait",
+ "config",
+ "inventory",
+ "log 0.4.27",
+ "pnex-flow-core",
+ "pnex-flow-macro",
+ "tokio-util",
+]
+
+[[package]]
+name = "pnex-flow-nodes-serialport"
+version = "5.0.9"
+dependencies = [
+ "async-trait",
+ "axum",
+ "config",
+ "inventory",
+ "log 0.4.27",
+ "pnex-flow-core",
+ "pnex-flow-macro",
+ "serde_json",
+ "tokio",
+ "tokio-serial",
+ "tokio-util",
+]
+
+[[package]]
+name = "pnex-flow-pymod"
+version = "5.0.9"
+dependencies = [
+ "anyhow",
+ "config",
+ "log 0.4.27",
+ "log4rs",
+ "pnex-flow-core",
+ "pnex-flow-nodes-cbor",
+ "pnex-flow-nodes-dummy",
+ "pnex-flow-nodes-serialport",
+ "pyo3",
+ "pyo3-async-runtimes",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "pnex-flow-web"
+version = "5.0.9"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "config",
+ "futures-util",
+ "inventory",
+ "log 0.4.27",
+ "pnex-flow-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tower",
+ "tower-http",
+ "uuid",
+]
 
 [[package]]
 name = "portable-atomic"

@@ -12,7 +12,7 @@ use crate::runtime::flow::Flow;
 use crate::runtime::model::RedPropertyType;
 use crate::runtime::nodes::storage_nodes::file::FileNodeSettings;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 enum FileFormat {

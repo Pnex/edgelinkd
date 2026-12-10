@@ -1,5 +1,5 @@
 [package]
-name = "edgelink-web"
+name = "pnex-flow-web"
 version.workspace = true
 edition = "2024"
 build = "build.rs"
@@ -23,4 +23,4 @@ sha2 = { workspace = true }
 tokio-tungstenite = { workspace = true, optional = true, features = ["rustls-tls-native-roots"] }
 config = { workspace = true }
 
-edgelink-core = { path = "../core" }
+pnex-flow-core = { path = "../core" }

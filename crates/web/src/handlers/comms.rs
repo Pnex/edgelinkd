@@ -6,8 +6,8 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use edgelink_core::runtime::nodes::network_nodes::websocket_session::Message as TungsteniteMessage;
 use futures_util::{SinkExt, StreamExt};
+use pnex_flow_core::runtime::nodes::network_nodes::websocket_session::Message as TungsteniteMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -38,7 +38,7 @@ pub async fn websocket_node_handler(
         let (mut sender, mut receiver) = socket.split();
         let mut outgoing = endpoint.subscribe_outgoing();
         let endpoint_for_input = endpoint.clone();
-        let session_id = edgelink_core::runtime::model::ElementId::new().to_string();
+        let session_id = pnex_flow_core::runtime::model::ElementId::new().to_string();
         let input_session_id = session_id.clone();
         tokio::select! {
             _ = async move {
@@ -110,7 +110,7 @@ impl CommsManager {
     /// Start status message listener task
     pub async fn start_status_listener(
         &self,
-        mut status_rx: tokio::sync::broadcast::Receiver<edgelink_core::runtime::status_channel::StatusMessage>,
+        mut status_rx: tokio::sync::broadcast::Receiver<pnex_flow_core::runtime::status_channel::StatusMessage>,
         cancel_token: tokio_util::sync::CancellationToken,
     ) {
         let comms_manager = self.clone();
@@ -344,7 +344,7 @@ impl CommsManager {
     /// Start debug message listener task
     pub async fn start_debug_listener(
         &self,
-        debug_rx: tokio::sync::broadcast::Receiver<edgelink_core::runtime::debug_channel::DebugMessage>,
+        debug_rx: tokio::sync::broadcast::Receiver<pnex_flow_core::runtime::debug_channel::DebugMessage>,
         cancel_token: tokio_util::sync::CancellationToken,
     ) {
         let comms_manager = self.clone();
@@ -465,7 +465,7 @@ impl CommsManager {
     pub async fn send_runtime_deploy_initial(
         &self,
         connection_id: &str,
-        engine: Option<&edgelink_core::runtime::engine::Engine>,
+        engine: Option<&pnex_flow_core::runtime::engine::Engine>,
     ) {
         let revision = if let Some(engine) = engine { Some(engine.flows_rev().await) } else { None };
 
@@ -631,7 +631,7 @@ async fn handle_websocket_message(
     tx: &broadcast::Sender<String>,
     connection_id: &str,
     comms_manager: &CommsManager,
-    engine: Option<&edgelink_core::runtime::engine::Engine>,
+    engine: Option<&pnex_flow_core::runtime::engine::Engine>,
 ) {
     log::debug!("Handling WebSocket message: {message:?}");
 

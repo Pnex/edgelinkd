@@ -3,8 +3,8 @@
 // Based on Node-RED 80-template.js
 
 use async_trait::async_trait;
-use edgelink_macro::*;
 use mustache::{Data, MapBuilder};
+use pnex_flow_macro::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -169,7 +169,7 @@ impl TemplateNode {
                     _ => {
                         // For complex types, serialize them and use serde_json directly
                         context_map = context_map.insert(key, value).map_err(|e| {
-                            crate::EdgelinkError::invalid_operation(&format!("Template context error: {e}"))
+                            crate::PnexFlowError::invalid_operation(&format!("Template context error: {e}"))
                         })?;
                         if is_json_output {
                             let json_escaped = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
@@ -184,7 +184,7 @@ impl TemplateNode {
         let env_vars: std::collections::HashMap<String, String> = std::env::vars().collect();
         context_map = context_map
             .insert("env", &env_vars)
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Template context error: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Template context error: {e}")))?;
 
         Ok(context_map.build())
     }
@@ -200,11 +200,11 @@ impl TemplateNode {
 
         // Use mustache::compile and render
         let template = mustache::compile_str(template_str)
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Template compilation error: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Template compilation error: {e}")))?;
 
         let result = template
             .render_data_to_string(&context)
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Template rendering error: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Template rendering error: {e}")))?;
         Ok(result)
     }
 
@@ -213,19 +213,19 @@ impl TemplateNode {
         match self.config.output {
             TemplateOutputType::Json => {
                 let json_value: serde_json::Value = serde_json::from_str(&rendered)
-                    .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("JSON parsing error: {e}")))?;
+                    .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("JSON parsing error: {e}")))?;
                 Ok(Variant::from(json_value))
             }
             TemplateOutputType::Yaml => {
                 #[cfg(feature = "nodes_yaml")]
                 {
                     let yaml_value: serde_json::Value = serde_yaml_ng::from_str(&rendered)
-                        .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("YAML parsing error: {e}")))?;
+                        .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("YAML parsing error: {e}")))?;
                     Ok(Variant::from(yaml_value))
                 }
                 #[cfg(not(feature = "nodes_yaml"))]
                 {
-                    Err(crate::EdgelinkError::invalid_operation(
+                    Err(crate::PnexFlowError::invalid_operation(
                         "YAML format requires 'nodes_yaml' feature to be enabled",
                     ))
                 }
@@ -393,7 +393,7 @@ mod tests {
             {"id": "2", "z": "100", "type": "test-once"},
         ]);
         let msgs_to_inject_json = json!([
-            ["1", {"name": "EdgeLink", "count": 42}],
+            ["1", {"name": "PNeX Flow", "count": 42}],
         ]);
 
         let engine = crate::runtime::engine::build_test_engine(flows_json).unwrap();
@@ -407,7 +407,7 @@ mod tests {
         // Check the result field contains parsed JSON
         if let Some(result) = msg.get("result") {
             if let Variant::Object(obj) = result {
-                assert_eq!(obj.get("greeting"), Some(&Variant::String("Hello EdgeLink".to_string())));
+                assert_eq!(obj.get("greeting"), Some(&Variant::String("Hello PNeX Flow".to_string())));
                 assert_eq!(obj.get("value"), Some(&Variant::Number(serde_json::Number::from(42))));
             } else {
                 panic!("Expected result to be an object variant");
@@ -427,7 +427,7 @@ mod tests {
             {"id": "2", "z": "100", "type": "test-once"},
         ]);
         let msgs_to_inject_json = json!([
-            ["1", {"name": "EdgeLink", "status": "active"}],
+            ["1", {"name": "PNeX Flow", "status": "active"}],
         ]);
 
         let engine = crate::runtime::engine::build_test_engine(flows_json).unwrap();
@@ -441,7 +441,7 @@ mod tests {
         // Check the config field contains parsed YAML
         if let Some(config) = msg.get("config") {
             if let Variant::Object(obj) = config {
-                assert_eq!(obj.get("greeting"), Some(&Variant::String("Hello EdgeLink".to_string())));
+                assert_eq!(obj.get("greeting"), Some(&Variant::String("Hello PNeX Flow".to_string())));
                 assert_eq!(obj.get("status"), Some(&Variant::String("active".to_string())));
             } else {
                 panic!("Expected config to be an object variant");

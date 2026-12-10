@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use ciborium::value::Value as CborValue;
-use edgelink_core::runtime::model::Variant;
+use pnex_flow_core::runtime::model::Variant;
 use serde_json::{Number, Value};
 
 fn write_head<W: Write>(writer: &mut W, major: u8, value: u64) -> io::Result<()> {
@@ -120,7 +120,7 @@ fn into_variant(value: CborValue) -> Result<Variant, String> {
             values.into_iter().map(into_variant).collect::<Result<Vec<_>, _>>().map(Variant::Array)
         }
         CborValue::Map(values) => {
-            let mut object = edgelink_core::runtime::model::VariantObjectMap::new();
+            let mut object = pnex_flow_core::runtime::model::VariantObjectMap::new();
             for (key, value) in values {
                 let CborValue::Text(key) = key else {
                     return Err("CBOR object keys must be strings".into());

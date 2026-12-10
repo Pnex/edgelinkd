@@ -14,7 +14,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use rumqttc::{AsyncClient, EventLoop, LastWill, MqttOptions, QoS, Transport};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -359,7 +359,7 @@ impl MqttBrokerNode {
         if let Some(topic) = &self.config.birth_topic
             && !is_valid_publish_topic(topic)
         {
-            return Err(crate::EdgelinkError::invalid_operation("Invalid MQTT birth topic"));
+            return Err(crate::PnexFlowError::invalid_operation("Invalid MQTT birth topic"));
         }
         if self.is_connected().await || *self.connecting.lock().await {
             return Ok(());
@@ -843,7 +843,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                     },
                 )
                 .await
-                .map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))?;
+                .map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))?;
         } else if let Some(client) = self.v5_clients.lock().await.values().next().cloned() {
             let mut filter = rumqttc::v5::mqttbytes::v5::Filter::new(
                 topic,
@@ -869,7 +869,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                     },
                 )
                 .await
-                .map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))?;
+                .map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))?;
         }
         Ok(())
     }
@@ -888,9 +888,9 @@ impl GlobalNodeBehavior for MqttBrokerNode {
             return Ok(());
         }
         if let Some(client) = self.clients.lock().await.values().next().cloned() {
-            client.unsubscribe(topic).await.map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))?;
+            client.unsubscribe(topic).await.map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))?;
         } else if let Some(client) = self.v5_clients.lock().await.values().next().cloned() {
-            client.unsubscribe(topic).await.map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))?;
+            client.unsubscribe(topic).await.map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))?;
         }
         Ok(())
     }
@@ -917,7 +917,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             if !self.is_connected().await {
-                return Err(crate::EdgelinkError::invalid_operation("MQTT broker is not connected"));
+                return Err(crate::PnexFlowError::invalid_operation("MQTT broker is not connected"));
             }
         }
         if self.config.protocol_version == 5 {
@@ -928,7 +928,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                 .values()
                 .next()
                 .cloned()
-                .ok_or_else(|| crate::EdgelinkError::invalid_operation("MQTT broker is not connected"))?;
+                .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker is not connected"))?;
             let properties = properties
                 .map(|properties| rumqttc::v5::mqttbytes::v5::PublishProperties {
                     payload_format_indicator: properties.payload_format_indicator,
@@ -954,7 +954,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                     properties,
                 )
                 .await
-                .map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))
+                .map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))
         } else {
             let client = self
                 .clients
@@ -963,7 +963,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                 .values()
                 .next()
                 .cloned()
-                .ok_or_else(|| crate::EdgelinkError::invalid_operation("MQTT broker is not connected"))?;
+                .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker is not connected"))?;
             client
                 .publish(
                     topic,
@@ -976,7 +976,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                     payload,
                 )
                 .await
-                .map_err(|e| crate::EdgelinkError::invalid_operation(&e.to_string()))
+                .map_err(|e| crate::PnexFlowError::invalid_operation(&e.to_string()))
         }
     }
 

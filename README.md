@@ -1,4 +1,4 @@
-# EdgeLinkd: Node-RED Reimplemented in Rust
+# PNeX Flow: Node-RED Reimplemented in Rust
 
 [![Build Status]][actions]
 [![GitHub Release]][releases]
@@ -15,9 +15,9 @@ English | [简中](README.zh-cn.md)
 
 ## Overview
 
-**EdgeLinkd** is a high-performance, memory-efficient Node-RED compatible runtime engine built from the ground up in Rust, now featuring an integrated web UI for complete standalone operation.
+**PNeX Flow** is a high-performance, memory-efficient Node-RED compatible runtime engine built from the ground up in Rust, now featuring an integrated web UI for complete standalone operation.
 
-**Why EdgeLinkd?**
+**Why PNeX Flow?**
 - **10x less memory usage** than Node-RED (only 10% of Node-RED's memory footprint)
 - **Native performance** with Rust's zero-cost abstractions
 - **Integrated web interface** - full Node-RED UI built-in for flow design and management
@@ -26,7 +26,7 @@ English | [简中](README.zh-cn.md)
 - **Perfect for edge devices** with limited resources
 - **Node-RED compatibility** - design, deploy, and run flows all in one application
 
-EdgeLinkd now includes the complete Node-RED web editor, allowing you to design flows directly in the browser while executing them with native Rust performance. You can also run it headless for production deployments on resource-constrained devices.
+PNeX Flow now includes the complete Node-RED web editor, allowing you to design flows directly in the browser while executing them with native Rust performance. You can also run it headless for production deployments on resource-constrained devices.
 
 Only the `function` node uses the lightweight QuickJS JS interpreter to run JavaScript code; all other functionalities are implemented in native Rust code for maximum performance.
 
@@ -62,7 +62,7 @@ Or if you've already cloned without submodules:
 
 ```bash
 git clone https://github.com/oldrev/edgelinkd.git
-cd edgelinkd
+cd pnex-flow
 git submodule update --init --recursive
 ```
 
@@ -90,41 +90,41 @@ cargo build --release
 
 ### 2. Run
 
-**Start EdgeLinkd with integrated web UI (recommended):**
+**Start PNeX Flow with integrated web UI (recommended):**
 
 ```bash
 cargo run --release --
 # or after build
-./target/release/edgelinkd
+./target/release/pnex-flow
 ```
 
 By default, your browser will open the Node-RED frontend at [http://127.0.0.1:1888](http://127.0.0.1:1888).
 
 **Main command-line options:**
 
-- `[FLOWS_PATH]`: Optional, specify the flow file (default: `~/.edgelinkd/flows.json`)
+- `[FLOWS_PATH]`: Optional, specify the flow file (default: `~/.pnex-flow/flows.json`)
 - `--headless`: Headless mode (no Web UI, suitable for production)
 - `--bind <BIND>`: Custom web server bind address (default: `127.0.0.1:1888`)
-- `-u, --user-dir <USER_DIR>`: Specify user directory (default: `~/.edgelink`)
+- `-u, --user-dir <USER_DIR>`: Specify user directory (default: `~/.pnex-flow`)
 - See more options with `--help`
 
 **Examples:**
 
 ```bash
 # Run in headless mode
-./target/release/edgelinkd run --headless
+./target/release/pnex-flow run --headless
 
 # Specify flow file and port
-./target/release/edgelinkd run ./myflows.json --bind 0.0.0.0:8080
+./target/release/pnex-flow run ./myflows.json --bind 0.0.0.0:8080
 ```
 
-> All data and configuration are stored in the `~/.edgelink` directory by default.
+> All data and configuration are stored in the `~/.pnex-flow` directory by default.
 
 Use `--help` to see all commands and options:
 
 ```bash
-./target/release/edgelinkd --help
-./target/release/edgelinkd run --help
+./target/release/pnex-flow --help
+./target/release/pnex-flow run --help
 ```
 
 #### Run Unit Tests
@@ -151,7 +151,7 @@ py.test
 
 ## Configuration
 
-EdgeLinkd can be configured through command-line arguments and configuration files.
+PNeX Flow can be configured through command-line arguments and configuration files.
 
 ### Web UI Configuration
 
@@ -161,7 +161,7 @@ EdgeLinkd can be configured through command-line arguments and configuration fil
 - `--user-dir <path>`: Specify custom user directory for flows and settings
 
 **Configuration file:**
-You can also configure the web UI through the configuration file (`edgelinkd.toml`):
+You can also configure the web UI through the configuration file (`pnex-flow.toml`):
 
 ```toml
 [ui-host]
@@ -186,13 +186,13 @@ For additional single-byte code pages, enable `file_encodings_legacy` (included 
 with the MIT attribution retained. Regenerate using
 `node scripts/generate_file_encodings.cjs`; no Node.js library is needed at runtime.
 To run the optional encoding oracle tests, build the Python extension with
-`cargo build -p edgelink-pymod --features edgelink-core/file_encodings_legacy`, set
-`EDGELINK_FILE_ENCODINGS_LEGACY=1`, and run the file-node pytest suites. Use the same
+`cargo build -p pnex-flow-pymod --features pnex-flow-core/file_encodings_legacy`, set
+`PNEX_FLOW_FILE_ENCODINGS_LEGACY=1`, and run the file-node pytest suites. Use the same
 environment variable when generating the spec report for a build with this feature.
 
 **Release 5.0.9**: This branch is based on Node-RED v5.0.9 and includes the integrated editor and Rust runtime.
 
-**New: Integrated Web UI**: EdgeLinkd now includes a complete Node-RED web interface for flow design and management. The web UI is fully compatible with Node-RED's editor and provides the same user experience while running on the high-performance Rust runtime.
+**New: Integrated Web UI**: PNeX Flow now includes a complete Node-RED web interface for flow design and management. The web UI is fully compatible with Node-RED's editor and provides the same user experience while running on the high-performance Rust runtime.
 
 **Web UI Features**:
 - ✅ Complete Node-RED editor interface
@@ -254,7 +254,7 @@ Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) for details.
 
 ### Support the Project
 
-If EdgeLinkd saves you memory and improves your edge deployments, consider supporting development:
+If PNeX Flow saves you memory and improves your edge deployments, consider supporting development:
 
 <a href='https://ko-fi.com/O5O2U4W4E' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi3.png?v=3' border='0' alt='Buy Me a Coffee at ko-fi.com' /></a>
 

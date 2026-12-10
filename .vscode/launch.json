@@ -7,15 +7,15 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug executable 'edgelink-app'",
+            "name": "Debug executable 'pnex-flow-app'",
             "cargo": {
                 "args": [
                     "build",
-                    "--bin=edgelinkd",
-                    "--package=edgelink-app"
+                    "--bin=pnex-flow",
+                    "--package=pnex-flow-app"
                 ],
                 "filter": {
-                    "name": "edgelinkd",
+                    "name": "pnex-flow",
                     "kind": "bin"
                 }
             },
@@ -24,7 +24,7 @@
                 "4"
             ],
             "env": {
-                "EDGELINK_HOME": "${workspaceFolder}"
+                "PNEX_FLOW_HOME": "${workspaceFolder}"
             },
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
@@ -33,16 +33,16 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in executable 'edgelink-app'",
+            "name": "Debug unit tests in executable 'pnex-flow-app'",
             "cargo": {
                 "args": [
                     "test",
                     "--no-run",
-                    "--bin=edgelinkd",
-                    "--package=edgelink-app"
+                    "--bin=pnex-flow",
+                    "--package=pnex-flow-app"
                 ],
                 "filter": {
-                    "name": "edgelinkd",
+                    "name": "pnex-flow",
                     "kind": "bin"
                 }
             },
@@ -53,17 +53,17 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in library 'edgelink'",
+            "name": "Debug unit tests in library 'pnex_flow'",
             "cargo": {
                 "args": [
                     "test",
                     "--no-run",
                     "--lib",
                     "--color always",
-                    "--package=edgelink"
+                    "--package=pnex_flow"
                 ],
                 "filter": {
-                    "name": "edgelink",
+                    "name": "pnex_flow",
                     "kind": "lib"
                 }
             },

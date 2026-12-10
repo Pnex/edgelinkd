@@ -1,12 +1,12 @@
 [package]
-name = "edgelink-core"
+name = "pnex-flow-core"
 version.workspace = true
 edition = "2024"
 readme = "README.md"
-authors = ["Li Wei <oldrev@gmail.com>"]
+authors = ["PNeX contributors", "Li Wei <oldrev@gmail.com> (EdgeLinkd, upstream)"]
 
 [lib]
-name = "edgelink_core"
+name = "pnex_flow_core"
 
 [dependencies]
 anyhow.workspace = true
@@ -61,7 +61,7 @@ quick-xml = { workspace = true, optional = true, features = ["serialize"] }
 scraper = { workspace = true, optional = true }
 serde-xml-rs = { workspace = true, optional = true }
 # Crates in this project
-edgelink-macro = { path = "../macro" }
+pnex-flow-macro = { path = "../macro" }
 dashmap.workspace = true
 itertools.workspace = true
 smallvec.workspace = true

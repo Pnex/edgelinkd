@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug)]
 enum UdpMulticast {
@@ -111,13 +111,13 @@ impl UdpOutNode {
         });
 
         let target_ip = target_ip
-            .ok_or_else(|| crate::EdgelinkError::InvalidOperation("No target IP address specified".to_string()))?;
+            .ok_or_else(|| crate::PnexFlowError::InvalidOperation("No target IP address specified".to_string()))?;
 
         let target_port = target_port
-            .ok_or_else(|| crate::EdgelinkError::InvalidOperation("No target port specified".to_string()))?;
+            .ok_or_else(|| crate::PnexFlowError::InvalidOperation("No target port specified".to_string()))?;
 
         if target_port == 0 {
-            return Err(crate::EdgelinkError::InvalidOperation("Invalid port number".to_string()).into());
+            return Err(crate::PnexFlowError::InvalidOperation("Invalid port number".to_string()).into());
         }
 
         let remote_addr = std::net::SocketAddr::new(target_ip, target_port);
@@ -127,10 +127,10 @@ impl UdpOutNode {
             // Decode base64 data for sending
             if let Some(payload_str) = payload.as_str() {
                 base64::Engine::decode(&base64::engine::general_purpose::STANDARD, payload_str)
-                    .map_err(|e| crate::EdgelinkError::InvalidOperation(format!("Invalid base64 payload: {e}")))?
+                    .map_err(|e| crate::PnexFlowError::InvalidOperation(format!("Invalid base64 payload: {e}")))?
             } else {
                 return Err(
-                    crate::EdgelinkError::InvalidOperation("Base64 mode requires string payload".to_string()).into()
+                    crate::PnexFlowError::InvalidOperation("Base64 mode requires string payload".to_string()).into()
                 );
             }
         } else {
@@ -150,7 +150,7 @@ impl UdpOutNode {
             Err(e) => {
                 self.report_error(format!("Failed to send UDP packet: {e}"), msg.clone(), CancellationToken::new())
                     .await;
-                Err(crate::EdgelinkError::InvalidOperation(format!("Failed to send UDP packet: {e}")).into())
+                Err(crate::PnexFlowError::InvalidOperation(format!("Failed to send UDP packet: {e}")).into())
             }
         }
     }

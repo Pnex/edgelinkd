@@ -27,7 +27,7 @@ pub fn create_default_flows_json() -> serde_json::Value {
         "once": false,
         "onceDelay": 0.1,
         "topic": "",
-        "payload": "Hello, EdgeLinkd!",
+        "payload": "Hello, PNeX Flow!",
         "payloadType": "date",
         "x": 410,
         "y": 280,
@@ -57,12 +57,12 @@ pub fn create_default_flows_json() -> serde_json::Value {
     ])
 }
 
-/// Creates a default edgelinkd.toml configuration file
+/// Creates a default pnex-flow.toml configuration file
 pub fn create_default_config_file(config_dir: &str) -> Result<()> {
     use std::fs;
     use std::path::Path;
 
-    let config_path = Path::new(config_dir).join("edgelinkd.toml");
+    let config_path = Path::new(config_dir).join("pnex-flow.toml");
 
     // If config file already exists, nothing to do
     if config_path.exists() {

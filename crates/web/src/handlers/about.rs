@@ -1,23 +1,28 @@
 use axum::response::IntoResponse;
 
-const ABOUT_HEADER: &str = r#"# EdgeLinkd
+const ABOUT_HEADER: &str = r#"# PNeX Flow
 
-EdgeLinkd is a Rust-based Node-RED compatible runtime.
+PNeX Flow is a Rust runtime compatible with Node-RED, by PNeX (https://pnex.io).
 
-Copyright (c) 2023-present Wei Li and other contributors.
-
-- Website: https://oldrev.github.io/edgelinkd
-- Contact: oldrev@gmail.com
+- Source: https://github.com/Pnex/pnex-flow
 
 Licensed under the Apache License, Version 2.0.
+
+## Origin
+
+PNeX Flow is a hard fork of EdgeLinkd.
+Copyright (c) 2023-present Wei Li and other contributors.
+
+- EdgeLinkd: https://github.com/oldrev/edgelinkd
+- Contact: oldrev@gmail.com
 
 ## Included software
 
 This distribution includes software developed by the OpenJS Foundation and other
 contributors. Node-RED is developed by the OpenJS Foundation and is licensed
-under the Apache License, Version 2.0.
+under the Apache License, Version 2.0. Node-RED is a trademark of the OpenJS
+Foundation. PNeX Flow is not affiliated with or endorsed by the OpenJS Foundation.
 
-- EdgeLinkd: https://github.com/oldrev/edgelinkd
 - Node-RED: https://nodered.org/
 - OpenJS Foundation: https://openjsf.org/
 - Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

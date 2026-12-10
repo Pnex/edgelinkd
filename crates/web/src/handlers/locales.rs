@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     response::Json,
 };
-use edgelink_core::web::StaticNodeLocale;
+use pnex_flow_core::web::StaticNodeLocale;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;

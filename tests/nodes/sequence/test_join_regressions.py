@@ -121,10 +121,10 @@ async def test_join_reduce_failure_completes_remaining_messages_once():
 
 @pytest.mark.asyncio
 async def test_join_reduce_overflow_releases_all_groups():
-    config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+    config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
     config["runtime"]["flow"] = {"node_message_buffer_max_length": 2}
     flows = _flow(mode="reduce", reduceExp="$A+payload", reduceInit="0", reduceInitType="num")
-    out = await edgelink.run_flows_for_once(0.05, flows,
+    out = await pnex_flow.run_flows_for_once(0.05, flows,
         [("1", _part(value, gid, 0), 0) for value, gid in [(1, "A"), (2, "B"), (3, "C")]], config)
     assert len(out) == 3
     assert [msg["payload"] for msg in out if "error" in msg] == [3]

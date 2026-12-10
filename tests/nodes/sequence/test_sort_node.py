@@ -49,10 +49,10 @@ def _observed_flow(target_type="seq", **settings):
 
 
 async def _done(target_type, entries, times):
-    config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+    config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
     config["runtime"]["flow"] = {"node_message_buffer_max_length": 2}
     injections = [("1", msg, delay) for msg, delay in entries]
-    out = await edgelink.run_flows_for_once(max(times) / 1000 + 0.2,
+    out = await pnex_flow.run_flows_for_once(max(times) / 1000 + 0.2,
                                           _observed_flow(target_type), injections, config)
     assert len(out) == len(entries)
     assert sorted(msg["seq"] for msg in out) == list(range(len(entries)))
@@ -211,10 +211,10 @@ class TestSortNode:
     @pytest.mark.asyncio
     @pytest.mark.it('should handle too many pending messages')
     async def test_0028(self):
-        config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+        config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
         config["runtime"]["flow"] = {"node_message_buffer_max_length": 2}
         flows = _observed_flow()
-        out = await edgelink.run_flows_for_once(0.15, flows,
+        out = await pnex_flow.run_flows_for_once(0.15, flows,
             [("1", _part(i, f"V{i}", "X", i, 4), 0) for i in range(4)], config)
         assert len(out) == 3
         errors = [msg for msg in out if "error" in msg]
@@ -228,7 +228,7 @@ class TestSortNode:
         with pytest.raises(RuntimeError, match="Timed out"):
             await run_single_node_with_msgs_ntimes({"type": "sort", "targetType": "seq"},
                                                    [_part(0, 0, "X", 0, 2)], 1, timeout=0.15)
-        logs = edgelink.take_node_logs()
+        logs = pnex_flow.take_node_logs()
         assert any(evt["type"] == "sort" and evt["id"] == "0000000000000001"
                    and evt["msg"] == "clear pending message in sort node" for evt in logs)
 

@@ -17,7 +17,7 @@ use super::engine::{Engine, WeakEngine};
 use super::group::{Group, GroupParent};
 use super::registry::RegistryHandle;
 use super::subflow::SubflowState;
-use crate::EdgelinkError;
+use crate::PnexFlowError;
 use crate::runtime::model::json::*;
 use crate::runtime::model::*;
 use crate::runtime::nodes::*;
@@ -68,7 +68,7 @@ impl FlowSettings {
         // configuration here instead of aborting a node task later.
         if flow_settings.node_msg_queue_capacity == 0 {
             use anyhow::Context;
-            return Err(EdgelinkError::Configuration)
+            return Err(PnexFlowError::Configuration)
                 .with_context(|| "`runtime.flow.node_msg_queue_capacity` must be greater than zero");
         }
 
@@ -109,13 +109,13 @@ pub enum FlowKind {
 }
 
 impl std::str::FromStr for FlowKind {
-    type Err = EdgelinkError;
+    type Err = PnexFlowError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "tab" => Ok(FlowKind::GlobalFlow),
             "subflow" => Ok(FlowKind::Subflow),
-            _ => Err(EdgelinkError::BadArgument("s")),
+            _ => Err(PnexFlowError::BadArgument("s")),
         }
     }
 }
@@ -268,7 +268,7 @@ impl Flow {
             FlowKind::Subflow => {
                 if subflow_instance.is_none() {
                     return Err(
-                        EdgelinkError::BadFlowsJson("The ID of Sub-flow instance node is None".to_owned()).into()
+                        PnexFlowError::BadFlowsJson("The ID of Sub-flow instance node is None".to_owned()).into()
                     );
                 }
                 let subflow_instance = subflow_instance.as_ref().unwrap().clone();
@@ -340,7 +340,7 @@ impl Flow {
                 Some(parent_id) => Group::new_subgroup(
                     gc,
                     &self.inner.groups.get(parent_id).map(|x| x.value().clone()).ok_or(
-                        EdgelinkError::InvalidOperation(format!("cannot found parent group id `{parent_id}`")),
+                        PnexFlowError::InvalidOperation(format!("cannot found parent group id `{parent_id}`")),
                     )?,
                 )?,
 
@@ -400,7 +400,7 @@ impl Flow {
                                     let node_wire = PortWire { msg_sender: subflow_tx_port.msg_tx.clone() };
                                     node_port.wires.push(node_wire)
                                 } else {
-                                    return Err(EdgelinkError::BadFlowsJson(format!(
+                                    return Err(PnexFlowError::BadFlowsJson(format!(
                                         "Invalid port '{}' for subflow: {:?}",
                                         red_wire.port, subflow_state
                                     ))
@@ -426,7 +426,7 @@ impl Flow {
                     }
                 }
                 NodeFactory::Global(_) => {
-                    return Err(EdgelinkError::NotSupported(format!(
+                    return Err(PnexFlowError::NotSupported(format!(
                         "Must be a flow node: Node(id={0}, type='{1}')",
                         flow_config.id, flow_config.type_name
                     ))
@@ -517,7 +517,7 @@ impl Flow {
                         if !complete_nodes.iter().any(|x| x.id() == node.id()) {
                             complete_nodes.push(node.clone());
                         } else {
-                            return Err(EdgelinkError::InvalidOperation(format!(
+                            return Err(PnexFlowError::InvalidOperation(format!(
                                 "The connection of the {node} to the `complete` node already existed!"
                             ))
                             .into());
@@ -529,7 +529,7 @@ impl Flow {
             }
             Ok(())
         } else {
-            Err(EdgelinkError::BadFlowsJson(format!("CompleteNode has no 'scope' property: {node}")).into())
+            Err(PnexFlowError::BadFlowsJson(format!("CompleteNode has no 'scope' property: {node}")).into())
         }
     }
 
@@ -553,7 +553,7 @@ impl Flow {
         } else if nfound == 0 {
             Ok(None)
         } else {
-            Err(EdgelinkError::InvalidOperation(format!("There are multiple node with name '{name}'")).into())
+            Err(PnexFlowError::InvalidOperation(format!("There are multiple node with name '{name}'")).into())
         }
     }
 
@@ -641,7 +641,7 @@ impl Flow {
 
             _ = cancel.cancelled() => {
                 // The token was cancelled
-                Err(EdgelinkError::TaskCancelled.into())
+                Err(PnexFlowError::TaskCancelled.into())
             }
         }
     }
@@ -655,7 +655,7 @@ impl Flow {
             }
             Ok(())
         } else {
-            Err(EdgelinkError::InvalidOperation("This is not a subflow!".into()).into())
+            Err(PnexFlowError::InvalidOperation("This is not a subflow!".into()).into())
         }
     }
 
@@ -675,7 +675,7 @@ impl Flow {
                 let node_in_flow = self.inner.nodes.get(nid).map(|x| x.value().clone());
                 // Next we find the node in the entire engine, otherwise there is an error
                 let node_in_engine = engine.find_flow_node_by_id(nid);
-                let node_entry = node_in_flow.or(node_in_engine).ok_or(EdgelinkError::InvalidOperation(format!(
+                let node_entry = node_in_flow.or(node_in_engine).ok_or(PnexFlowError::InvalidOperation(format!(
                     "[flow:{}] Referenced node not found [this_node.id='{}' this_node.name='{}', referenced_node.id='{}']",
                     self.name(), node_config.id, node_config.name, nid
                 )))?;
@@ -695,7 +695,7 @@ impl Flow {
             Some(gid) => match self.inner.groups.get(gid) {
                 Some(g) => Some(g.value().clone()),
                 None => {
-                    return Err(EdgelinkError::InvalidOperation(format!(
+                    return Err(PnexFlowError::InvalidOperation(format!(
                         "Can not found the group id in groups: id='{gid}'"
                     ))
                     .into());

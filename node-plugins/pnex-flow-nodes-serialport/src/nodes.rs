@@ -1,11 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use edgelink_core::{
-    EdgelinkError, Result,
+use pnex_flow_core::{
+    PnexFlowError, Result,
     runtime::{context::*, engine::Engine, flow::*, model::json::*, model::*, nodes::*},
 };
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +34,7 @@ impl SerialPortNode {
         config: &RedGlobalNodeConfig,
         _: Option<&config::Config>,
     ) -> Result<Box<dyn GlobalNodeBehavior>> {
-        let settings = Settings::parse(&config.rest).map_err(|error| EdgelinkError::invalid_operation(&error))?;
+        let settings = Settings::parse(&config.rest).map_err(|error| PnexFlowError::invalid_operation(&error))?;
         let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
         let (commands, receiver) = mpsc::channel(64);
         let (events, _) = broadcast::channel(256);
@@ -160,7 +160,7 @@ impl SerialPortNode {
                 target.insert(key.clone(), next.clone());
             }
         }
-        let next = Settings::parse(&value).map_err(|error| EdgelinkError::invalid_operation(&error))?;
+        let next = Settings::parse(&value).map_err(|error| PnexFlowError::invalid_operation(&error))?;
         let (tx, rx) = oneshot::channel();
         self.commands.lock().await.send(Command::Reconfigure(next.clone(), tx)).await?;
         rx.await??;
@@ -237,12 +237,12 @@ type SerialHandle = Arc<dyn GlobalNodeBehavior>;
 
 fn config_node(flow: &Flow, id: &str) -> Result<SerialHandle> {
     let id = id.parse::<ElementId>()?;
-    let engine = flow.engine().ok_or_else(|| EdgelinkError::invalid_operation("serial flow has no engine"))?;
+    let engine = flow.engine().ok_or_else(|| PnexFlowError::invalid_operation("serial flow has no engine"))?;
     let node = engine
         .find_global_node_by_id(&id)
-        .ok_or_else(|| EdgelinkError::invalid_operation("serial.errors.missing-conf"))?;
+        .ok_or_else(|| PnexFlowError::invalid_operation("serial.errors.missing-conf"))?;
     if node.as_any().downcast_ref::<SerialPortNode>().is_none() {
-        return Err(EdgelinkError::invalid_operation("Referenced configuration is not serial-port"));
+        return Err(PnexFlowError::invalid_operation("Referenced configuration is not serial-port"));
     }
     Ok(node)
 }
@@ -260,7 +260,7 @@ fn build_parts(flow: &Flow, config: &RedFlowNodeConfig) -> Result<SerialHandle> 
         .rest
         .get("serial")
         .and_then(Value::as_str)
-        .ok_or_else(|| EdgelinkError::invalid_operation("serial.errors.missing-conf"))?;
+        .ok_or_else(|| PnexFlowError::invalid_operation("serial.errors.missing-conf"))?;
     config_node(flow, serial_id)
 }
 
@@ -320,7 +320,7 @@ fn payload_bytes(payload: &Variant) -> Result<Vec<u8>> {
         Variant::Bytes(bytes) => Ok(bytes.clone()),
         Variant::String(text) => Ok(text.as_bytes().to_vec()),
         Variant::Object(_) | Variant::Array(_) => Ok(serde_json::to_vec(payload)?),
-        Variant::Null => Err(EdgelinkError::invalid_operation("serial payload cannot be null")),
+        Variant::Null => Err(PnexFlowError::invalid_operation("serial payload cannot be null")),
         other => Ok(other.to_string()?.into_bytes()),
     }
 }
@@ -360,7 +360,7 @@ macro_rules! output_impl {
                             )
                         };
                         if let Some(baud) = baud {
-                            let baud = baud.to_string()?.parse::<u32>().map_err(|_| EdgelinkError::invalid_operation("serial.errors.badbaudrate"))?;
+                            let baud = baud.to_string()?.parse::<u32>().map_err(|_| PnexFlowError::invalid_operation("serial.errors.badbaudrate"))?;
                             serial.set_baud(baud).await?;
                         }
                         if let Some(payload) = payload {
@@ -381,7 +381,7 @@ macro_rules! output_impl {
                                 let deadline = tokio::time::Instant::now() + timeout;
                                 loop {
                                     tokio::select! {
-                                        _ = cancel.cancelled() => return Err(EdgelinkError::TaskCancelled.into()),
+                                        _ = cancel.cancelled() => return Err(PnexFlowError::TaskCancelled.into()),
                                         _ = tokio::time::sleep_until(deadline) => {
                                             let partial = serial.drain_partial().await?;
                                             serial.clear_request(node.id().to_string()).await?;
@@ -457,7 +457,7 @@ impl FlowNodeBehavior for ControlNode {
                 let value: Value = serde_json::to_value(&payload)?;
                 let object = value
                     .as_object()
-                    .ok_or_else(|| EdgelinkError::invalid_operation("serial control payload must be an object"))?;
+                    .ok_or_else(|| PnexFlowError::invalid_operation("serial control payload must be an object"))?;
                 let serial = serial_from(&node.serial);
                 let requested_enabled = object.get("enabled").and_then(|value| match value {
                     Value::Bool(value) => Some(*value),
@@ -510,8 +510,8 @@ impl FlowNodeBehavior for ControlNode {
 
 #[cfg(test)]
 mod tests {
-    use edgelink_core::runtime::model::{Msg, Variant};
-    use edgelink_core::runtime::{engine::Engine, registry::RegistryBuilder};
+    use pnex_flow_core::runtime::model::{Msg, Variant};
+    use pnex_flow_core::runtime::{engine::Engine, registry::RegistryBuilder};
     use serde_json::json;
     use std::time::Duration;
 

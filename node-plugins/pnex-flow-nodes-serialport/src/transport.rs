@@ -360,7 +360,7 @@ mod tests {
     #[tokio::test]
     async fn unavailable_port_reports_error_and_cancellation_interrupts_retry() {
         let settings =
-            Settings::parse(&serde_json::json!({"serialport":"__edgelink_nonexistent_serial_device__"})).unwrap();
+            Settings::parse(&serde_json::json!({"serialport":"__pnex_flow_nonexistent_serial_device__"})).unwrap();
         let (commands, receiver) = mpsc::channel(1);
         let (events, mut output) = mpsc::channel(1);
         let cancel = CancellationToken::new();

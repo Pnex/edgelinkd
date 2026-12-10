@@ -269,7 +269,7 @@ class TestTemplateNode:
         
         assert msgs[0]['topic'] == 'bar'
 
-    @pytest.mark.skip(reason="Flow nodes without z are rejected at deploy: EdgeLinkd requires a parent flow")
+    @pytest.mark.skip(reason="Flow nodes without z are rejected at deploy: PNeX Flow requires a parent flow")
     @pytest.mark.asyncio
     @pytest.mark.it('should handle missing node context')
     async def test_0015(self):

@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 enum TcpGetMode {
@@ -210,19 +210,19 @@ impl TcpGetNode {
                             if b <= 255 {
                                 bytes.push(b as u8);
                             } else {
-                                return Err(crate::EdgelinkError::InvalidOperation(
+                                return Err(crate::PnexFlowError::InvalidOperation(
                                     "Array contains numbers > 255".to_string(),
                                 )
                                 .into());
                             }
                         } else {
-                            return Err(crate::EdgelinkError::InvalidOperation(
+                            return Err(crate::PnexFlowError::InvalidOperation(
                                 "Array contains non-integer numbers".to_string(),
                             )
                             .into());
                         }
                     } else {
-                        return Err(crate::EdgelinkError::InvalidOperation(
+                        return Err(crate::PnexFlowError::InvalidOperation(
                             "Array contains non-numeric items".to_string(),
                         )
                         .into());
@@ -367,9 +367,9 @@ impl TcpGetNode {
         match timeout(timeout_duration, stream.read_exact(&mut buffer)).await {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => {
-                return Err(crate::EdgelinkError::InvalidOperation(format!("Read error: {e}")).into());
+                return Err(crate::PnexFlowError::InvalidOperation(format!("Read error: {e}")).into());
             }
-            Err(_) => return Err(crate::EdgelinkError::InvalidOperation("Read timeout".to_string()).into()),
+            Err(_) => return Err(crate::PnexFlowError::InvalidOperation("Read timeout".to_string()).into()),
         }
         Ok(buffer)
     }
@@ -389,7 +389,7 @@ impl TcpGetNode {
                     }
                 }
                 Ok(Err(_)) => break, // Read error
-                Err(_) => return Err(crate::EdgelinkError::InvalidOperation("Read timeout".to_string()).into()),
+                Err(_) => return Err(crate::PnexFlowError::InvalidOperation("Read timeout".to_string()).into()),
             }
             // If splitc == 0, break after reading one byte
             if split_char == 0 {
@@ -413,9 +413,9 @@ impl TcpGetNode {
                     }
                 }
                 Ok(Err(e)) => {
-                    return Err(crate::EdgelinkError::InvalidOperation(format!("Read error: {e}")).into());
+                    return Err(crate::PnexFlowError::InvalidOperation(format!("Read error: {e}")).into());
                 }
-                Err(_) => return Err(crate::EdgelinkError::InvalidOperation("Read timeout".to_string()).into()),
+                Err(_) => return Err(crate::PnexFlowError::InvalidOperation("Read timeout".to_string()).into()),
             }
         }
         Ok(buffer)
@@ -456,7 +456,7 @@ impl TcpGetNode {
             .unwrap_or(0);
 
         if port == 0 {
-            return Err(crate::EdgelinkError::InvalidOperation("Port must be specified".to_string()).into());
+            return Err(crate::PnexFlowError::InvalidOperation("Port must be specified".to_string()).into());
         }
 
         let connection_key = format!("{host}:{port}");
@@ -655,14 +655,14 @@ impl TcpGetNode {
                             .await;
                     });
                     self.clients.get(&connection_key).ok_or_else(|| {
-                        crate::EdgelinkError::InvalidOperation(format!(
+                        crate::PnexFlowError::InvalidOperation(format!(
                             "TCP sit connection not found for {connection_key}"
                         ))
                     })?
                 }
                 Err(e) => {
                     self.report_error(format!("Failed to connect: {e}"), stop_token.clone()).await;
-                    return Err(crate::EdgelinkError::InvalidOperation(format!(
+                    return Err(crate::PnexFlowError::InvalidOperation(format!(
                         "Failed to connect to {connection_key}: {e}"
                     ))
                     .into());

@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::runtime::engine::Engine;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 type ClientWebSocketStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -270,7 +270,7 @@ impl WebSocketClientNode {
                                 log::debug!("WebSocket client: Received raw frame");
                             }
                             Some(Err(e)) => {
-                                return Err(crate::EdgelinkError::InvalidOperation(format!("WebSocket error: {e}")).into());
+                                return Err(crate::PnexFlowError::InvalidOperation(format!("WebSocket error: {e}")).into());
                             }
                             None => {
                                 log::info!("WebSocket client: Connection stream ended");
@@ -285,7 +285,7 @@ impl WebSocketClientNode {
                                     continue;
                                 }
                                 if let Err(error) = stream.send(message.message).await {
-                                    return Err(crate::EdgelinkError::InvalidOperation(format!("WebSocket send error: {error}")).into());
+                                    return Err(crate::PnexFlowError::InvalidOperation(format!("WebSocket send error: {error}")).into());
                                 }
                             }
                             Err(_) => break,
@@ -314,13 +314,13 @@ impl WebSocketClientNode {
                     stream
                         .send(message)
                         .await
-                        .map_err(|e| crate::EdgelinkError::InvalidOperation(format!("Failed to send message: {e}")))?;
+                        .map_err(|e| crate::PnexFlowError::InvalidOperation(format!("Failed to send message: {e}")))?;
                     return Ok(());
                 }
             }
         }
 
-        Err(crate::EdgelinkError::InvalidOperation("WebSocket client not connected".to_string()).into())
+        Err(crate::PnexFlowError::InvalidOperation("WebSocket client not connected".to_string()).into())
     }
 
     pub async fn is_connected(&self) -> bool {

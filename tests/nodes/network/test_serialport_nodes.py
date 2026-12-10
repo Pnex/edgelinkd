@@ -38,7 +38,7 @@ async def test_serial_out_rejects_a_missing_config():
 async def test_serial_control_echoes_settings_and_stops_worker():
     tab, config_id, control_id, end_id = map(red_id, ["tab", "config", "control", "end"])
     flows = base_flow([
-        {"id": config_id, "type": "serial-port", "serialport": "__edgelink_missing_serial__", "wires": []},
+        {"id": config_id, "type": "serial-port", "serialport": "__pnex_flow_missing_serial__", "wires": []},
         {"id": control_id, "type": "serial control", "z": tab, "serial": config_id, "wires": [[end_id]]},
         {"id": end_id, "type": "test-once", "z": tab},
     ])
@@ -48,7 +48,7 @@ async def test_serial_control_echoes_settings_and_stops_worker():
         2,
         injectee_node_id=control_id,
     )
-    assert out[0]["payload"]["serialport"] == "__edgelink_missing_serial__"
+    assert out[0]["payload"]["serialport"] == "__pnex_flow_missing_serial__"
     assert out[0]["payload"]["enabled"] is False
     assert out[1]["payload"]["enabled"] is True
 
@@ -59,7 +59,7 @@ async def test_serial_control_echoes_settings_and_stops_worker():
 async def test_serial_out_reports_disconnected_device_to_catch():
     tab, config_id, out_id, catch_id, end_id = map(red_id, ["tab", "config", "out", "catch", "end"])
     flows = base_flow([
-        {"id": config_id, "type": "serial-port", "serialport": "__edgelink_missing_serial__", "wires": []},
+        {"id": config_id, "type": "serial-port", "serialport": "__pnex_flow_missing_serial__", "wires": []},
         {"id": out_id, "type": "serial out", "z": tab, "serial": config_id, "wires": [[]]},
         {"id": catch_id, "type": "catch", "z": tab, "scope": [out_id], "wires": [[end_id]]},
         {"id": end_id, "type": "test-once", "z": tab},

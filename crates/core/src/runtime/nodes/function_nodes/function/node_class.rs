@@ -140,7 +140,7 @@ impl<'js> NodeClass {
         let returned = returned.read().await.clone().into_js(&ctx)?;
         if !clone_message {
             // Retain the caller's JavaScript object identity when cloning is disabled.
-            let assign: rquickjs::Function = ctx.globals().get("__edgelink_reconcileLinkReturn")?;
+            let assign: rquickjs::Function = ctx.globals().get("__pnex_flow_reconcileLinkReturn")?;
             return assign.call((message, returned));
         }
         Ok(returned)
@@ -240,7 +240,7 @@ impl<'js> NodeClass {
             }
 
             _ => {
-                return Err(EdgelinkError::InvalidOperation(format!("Unsupported: {:?}", msgs.type_of())).into());
+                return Err(PnexFlowError::InvalidOperation(format!("Unsupported: {:?}", msgs.type_of())).into());
             }
         }
         Ok(())

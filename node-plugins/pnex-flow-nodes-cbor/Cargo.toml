@@ -1,5 +1,5 @@
 [package]
-name = "edgelink-nodes-cbor"
+name = "pnex-flow-nodes-cbor"
 version.workspace = true
 edition = "2024"
 license = "Apache-2.0"
@@ -7,8 +7,8 @@ license = "Apache-2.0"
 [dependencies]
 ciborium.workspace = true
 serde_json.workspace = true
-edgelink-core = { path = "../../crates/core", default-features = false, features = ["core"] }
-edgelink-macro = { path = "../../crates/macro" }
+pnex-flow-core = { path = "../../crates/core", default-features = false, features = ["core"] }
+pnex-flow-macro = { path = "../../crates/macro" }
 async-trait.workspace = true
 config.workspace = true
 inventory.workspace = true

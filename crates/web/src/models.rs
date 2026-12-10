@@ -346,8 +346,8 @@ impl Default for EditorTheme {
         Self {
             schemes: vec![ThemeScheme::Light, ThemeScheme::Dark],
             code_editor: CodeEditor::default(),
-            page: ThemePage { title: "EdgeLinkd".to_string(), favicon: None, css: None, scripts: None },
-            header: ThemeHeader { title: "EdgeLinkd".to_string(), url: None, image: None },
+            page: ThemePage { title: "PNeX Flow".to_string(), favicon: None, css: None, scripts: None },
+            header: ThemeHeader { title: "PNeX Flow".to_string(), url: None, image: None },
             deploy_button: ThemeDeployButton { button_type: "simple".to_string(), label: None, icon: None },
             menu: ThemeMenu {
                 menu_item_import_library: true,
@@ -376,7 +376,7 @@ impl Default for LoggingConfig {
 
 // Load WebServerArgs from config, fallback to default if not found
 impl RedSystemSettings {
-    pub fn load(cfg: &config::Config) -> edgelink_core::Result<Self> {
+    pub fn load(cfg: &config::Config) -> pnex_flow_core::Result<Self> {
         match cfg.get::<Self>("web") {
             Ok(res) => Ok(res),
             Err(config::ConfigError::NotFound(_)) => Ok(Self::default()),

@@ -23,7 +23,7 @@ use crate::runtime::flow::Flow;
 use crate::runtime::model::Variant;
 use crate::runtime::model::json::RedFlowNodeConfig;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Deserialize, Debug, Clone)]
 struct DebugNodeConfig {
@@ -187,7 +187,7 @@ impl DebugNode {
         if debug_config.target_type == DebugTargetType::Jsonata {
             let source = json.get("complete").and_then(|v| v.as_str()).unwrap_or_default();
             if source.is_empty() {
-                return Err(EdgelinkError::InvalidOperation(
+                return Err(PnexFlowError::InvalidOperation(
                     "the debug node has 'targetType': 'jsonata' but no JSONata expression in 'complete'".to_string(),
                 )
                 .into());
@@ -200,7 +200,7 @@ impl DebugNode {
                 Err(_) => jsonata_error = Some(format!("Invalid JSONata expression: {source}")),
             }
             #[cfg(not(feature = "jsonata"))]
-            return Err(EdgelinkError::NotSupported(
+            return Err(PnexFlowError::NotSupported(
                 "the debug node's JSONata output expression ('targetType': 'jsonata') is not supported in this build"
                     .to_string(),
             )
@@ -215,7 +215,7 @@ impl DebugNode {
             "jsonata" => {
                 let source = json.get("statusVal").and_then(|v| v.as_str()).unwrap_or_default();
                 if source.is_empty() {
-                    return Err(EdgelinkError::InvalidOperation(
+                    return Err(PnexFlowError::InvalidOperation(
                         "the debug node has 'statusType': 'jsonata' but no JSONata expression in 'statusVal'"
                             .to_string(),
                     )
@@ -232,7 +232,7 @@ impl DebugNode {
                     DebugStatusType::Jsonata
                 }
                 #[cfg(not(feature = "jsonata"))]
-                return Err(EdgelinkError::NotSupported(
+                return Err(PnexFlowError::NotSupported(
                     "the debug node's JSONata status expression ('statusType': 'jsonata') is not supported in this build"
                         .to_string(),
                 )
@@ -512,8 +512,8 @@ impl FlowNodeBehavior for DebugNode {
                             }
                         }
                     }
-                    Err(ref err) => match err.downcast_ref::<crate::EdgelinkError>() {
-                        Some(crate::EdgelinkError::TaskCancelled) => {
+                    Err(ref err) => match err.downcast_ref::<crate::PnexFlowError>() {
+                        Some(crate::PnexFlowError::TaskCancelled) => {
                             log::info!("[debug:{}] Task cancelled", self.name());
                             break;
                         }

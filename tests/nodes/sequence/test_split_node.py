@@ -731,7 +731,7 @@ class TestJoinNode:
             ],
             1,
         )
-        # though parts.count is 4 and only 3 messages arrived. EdgeLinkd ignores msg.complete
+        # though parts.count is 4 and only 3 messages arrived. PNeX Flow ignores msg.complete
         # whenever a count is known, so nothing is ever emitted and this call times out.
         assert isinstance(msgs[0]["payload"], list)
         assert msgs[0]["payload"][0] is None
@@ -880,7 +880,7 @@ class TestJoinNode:
                   {"payload": "B", "parts": {"type": "string", "ch": ",", "index": 1, "count": 2}}]
         msgs = await run_flow_for_seconds(_mapi_flow(node), inputs, 0.05)
         assert len(msgs) == 2 and [msg["payload"] for msg in msgs] == ["A", "B"]
-        assert all(msg["type"] == "join" and msg["level"] == "WARN" for msg in edgelink.take_node_logs())
+        assert all(msg["type"] == "join" and msg["level"] == "WARN" for msg in pnex_flow.take_node_logs())
 
     @pytest.mark.asyncio
     @pytest.mark.it('should handle join an array when mode is auto and duplicate indexed parts arrive')
@@ -1026,16 +1026,16 @@ class TestJoinNode:
     @pytest.mark.asyncio
     @pytest.mark.it('should handle too many pending messages for reduce mode')
     async def test_0050(self):
-        config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+        config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
         config["runtime"]["flow"] = {"node_message_buffer_max_length": 2}
         node = {"id": "1", "z": "0", "type": "join", "mode": "reduce", "reduceExp": "$A+payload",
                 "reduceInit": "0", "reduceInitType": "num", "wires": [[]]}
-        msgs = await edgelink.run_flows_for_once(0.05, _mapi_flow(node),
+        msgs = await pnex_flow.run_flows_for_once(0.05, _mapi_flow(node),
             [("1", msg, 0) for msg in _reduce_inputs()], config)
         assert len(msgs) == 3
         assert [msg["payload"] for msg in msgs if "error" in msg] == [4]
         assert any(msg["type"] == "join" and msg["msg"] == "Too many pending messages in join node"
-                   for msg in edgelink.take_node_logs())
+                   for msg in pnex_flow.take_node_logs())
 
     @pytest.mark.asyncio
     @pytest.mark.it('should reduce messages with flow context')
@@ -1118,10 +1118,10 @@ class TestJoinNode:
 
 
 async def _join_done(settings, entries, timings):
-    config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+    config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
     config["runtime"]["flow"] = {"node_message_buffer_max_length": 3}
     node = {"id": "1", "z": "0", "type": "join", "wires": [[]], **settings}
-    msgs = await edgelink.run_flows_for_once(0.15, _mapi_flow(node),
+    msgs = await pnex_flow.run_flows_for_once(0.15, _mapi_flow(node),
         [("1", msg, delay) for msg, delay in entries], config)
     assert len(msgs) == len(entries)
     assert sorted(msg["seq"] for msg in msgs) == list(range(len(entries)))

@@ -35,7 +35,7 @@ async def _run_inject_with_context(setup_js: str, payload: str, payload_type: st
 
     Upstream seeds the context from the test itself (`n1.context().flow.set(...)`) and then fires
     the node with `n1.receive({})`. The pytest bridge can do neither: it cannot reach a deployed
-    node's context, and EdgeLinkd's inject node has no input handler. The value is therefore seeded
+    node's context, and PNeX Flow's inject node has no input handler. The value is therefore seeded
     by a function node's `initialize` (Setup) script instead, and the node fires from its own
     `once` timer, which starts after the deploy-time scripts have run. The property evaluation
     under test - `payloadType` `flow`/`global` with an optional `#:(store)::` prefix - is the same
@@ -387,7 +387,7 @@ class TestInjectNode:
         assert by_topic == {"t0": "foo", "t1": "bar"}
 
     @pytest.mark.skip(reason="the `__user_inject_props__` message override is not implemented: "
-                             "EdgeLinkd's inject node has no input handler, so a message can neither "
+                             "PNeX Flow's inject node has no input handler, so a message can neither "
                              "trigger it nor replace its configured properties")
     @pytest.mark.asyncio
     @pytest.mark.it('should inject custom properties in message')
@@ -542,7 +542,7 @@ class TestInjectNode:
         assert msg["y"] == 12
 
     """
-    # EdgeLink doesn't support the msg injection for `inject` node
+    # PNeX Flow doesn't support the msg injection for `inject` node
     @pytest.mark.asyncio
     async def test_0209():
         '''should inject custom properties in message'''
@@ -637,7 +637,7 @@ class TestInjectNode:
     class TestInjectPost:
         """Upstream drives these through the admin API (`helper.request().post('/inject/:id')`).
 
-        EdgeLinkd does expose that route (`inject.rs`, `POST /inject/{node_id_str}`), but the pytest
+        PNeX Flow does expose that route (`inject.rs`, `POST /inject/{node_id_str}`), but the pytest
         bridge runs the engine in-process and has no admin server, so the route cannot be reached
         from here; a harness that starts the real binary over HTTP is the missing piece.
         """

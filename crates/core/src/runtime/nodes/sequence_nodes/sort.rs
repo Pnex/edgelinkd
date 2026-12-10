@@ -2,7 +2,7 @@
 // Based on Node-RED 4.0.9's 18-sort.js.
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ impl SortNode {
                 || (config.target_type == "msg" && key_type == "elem")
                 || (config.target_type == "seq" && key_type == "msg"))
         {
-            return Err(EdgelinkError::NotSupported("Unsupported sort configuration".into()).into());
+            return Err(PnexFlowError::NotSupported("Unsupported sort configuration".into()).into());
         }
         #[cfg(feature = "jsonata")]
         let expression = if key_type == "jsonata" {
@@ -99,7 +99,7 @@ impl SortNode {
         };
         #[cfg(not(feature = "jsonata"))]
         if key_type == "jsonata" {
-            return Err(EdgelinkError::NotSupported("Sort JSONata keys require the jsonata feature".into()).into());
+            return Err(PnexFlowError::NotSupported("Sort JSONata keys require the jsonata feature".into()).into());
         }
         Ok(Box::new(Self {
             base,
@@ -116,7 +116,7 @@ impl SortNode {
             let host = crate::runtime::jsonata::JsonataHost::new(self.flow().as_ref(), Some(self));
             return expression
                 .evaluate_variant(Some(value), &host)
-                .map_err(|err| EdgelinkError::invalid_operation(&format!("Invalid sort expression: {err}")));
+                .map_err(|err| PnexFlowError::invalid_operation(&format!("Invalid sort expression: {err}")));
         }
         Ok(if self.config.target_type == "msg" {
             Some(value.clone())

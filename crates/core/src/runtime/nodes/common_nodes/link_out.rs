@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 enum LinkOutMode {
@@ -56,7 +56,7 @@ impl LinkOutNode {
                 } else {
                     log::error!("LinkOutNode: Cannot found the required `link in` node(id={link_in_id})!");
                     return Err(
-                        EdgelinkError::BadFlowsJson("Cannot found the required `link in` node".to_owned()).into()
+                        PnexFlowError::BadFlowsJson("Cannot found the required `link in` node".to_owned()).into()
                     );
                 }
             }
@@ -76,7 +76,7 @@ impl LinkOutNode {
                     } else {
                         let err_msg =
                             format!("The required `link in` was unavailable in `link out` node(id={})!", self.id());
-                        return Err(EdgelinkError::InvalidOperation(err_msg).into());
+                        return Err(PnexFlowError::InvalidOperation(err_msg).into());
                     }
                 }
             }
@@ -102,21 +102,21 @@ impl LinkOutNode {
                                 function.return_link_msg(source_link.id, msg.clone());
                                 return Ok(());
                             }
-                            return Err(EdgelinkError::InvalidOperation(format!(
+                            return Err(PnexFlowError::InvalidOperation(format!(
                                 "The node(id='{}') is not a `link call` node!",
                                 source_link.link_call_node_id
                             ))
                             .into());
                         }
                     } else {
-                        return Err(EdgelinkError::InvalidOperation(format!(
+                        return Err(PnexFlowError::InvalidOperation(format!(
                             "Cannot found the `link call` node by id='{}'",
                             source_link.link_call_node_id
                         ))
                         .into());
                     }
                 } else {
-                    return Err(EdgelinkError::InvalidOperation(format!(
+                    return Err(PnexFlowError::InvalidOperation(format!(
                         "The `link call stack` is empty for msg: {msg:?}"
                     ))
                     .into());

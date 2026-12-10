@@ -4,23 +4,23 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=EDGELINK_VERSION");
+    println!("cargo:rerun-if-env-changed=PNEX_FLOW_VERSION");
     println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
     println!("cargo:rerun-if-env-changed=GITHUB_RUN_ATTEMPT");
     let build_time = chrono::Utc::now().to_rfc3339();
-    println!("cargo:rustc-env=EDGELINK_BUILD_TIME={build_time}");
+    println!("cargo:rustc-env=PNEX_FLOW_BUILD_TIME={build_time}");
     let mut build_number = env::var("GITHUB_RUN_NUMBER").unwrap_or_else(|_| "local".to_string());
     if let Ok(attempt) = env::var("GITHUB_RUN_ATTEMPT") {
         build_number.push('.');
         build_number.push_str(&attempt);
     }
-    println!("cargo:rustc-env=EDGELINK_BUILD_NUMBER={build_number}");
-    let version = match env::var("EDGELINK_VERSION") {
+    println!("cargo:rustc-env=PNEX_FLOW_BUILD_NUMBER={build_number}");
+    let version = match env::var("PNEX_FLOW_VERSION") {
         Ok(value) if value.starts_with('v') => format!("{}+{}", value.trim_start_matches('v'), build_number),
         Ok(value) => value,
         Err(_) => format!("{}+{}", env!("CARGO_PKG_VERSION"), build_number),
     };
-    println!("cargo:rustc-env=EDGELINK_VERSION={version}");
+    println!("cargo:rustc-env=PNEX_FLOW_VERSION={version}");
 
     set_git_revision_hash();
     check_patch();
@@ -46,10 +46,10 @@ fn gen_use_plugins_file() {
 
     let mut file_content = String::new();
     for plugin_name in plugin_names {
-        if plugin_name == "edgelink_nodes_serialport" {
+        if plugin_name == "pnex_flow_nodes_serialport" {
             file_content.push_str("#[cfg(feature = \"nodes_serialport\")]\n");
         }
-        if plugin_name == "edgelink_nodes_cbor" {
+        if plugin_name == "pnex_flow_nodes_cbor" {
             file_content.push_str("#[cfg(feature = \"nodes_cbor\")]\n");
         }
         file_content.push_str(&format!("extern crate {plugin_name};\n"));
@@ -61,7 +61,7 @@ fn gen_use_plugins_file() {
 }
 
 /// Make the current git hash available to the build as the environment
-/// variable `EDGELINK_BUILD_GIT_HASH`.
+/// variable `PNEX_FLOW_BUILD_GIT_HASH`.
 fn set_git_revision_hash() {
     let args = &["rev-parse", "--short=10", "HEAD"];
     let Ok(output) = Command::new("git").args(args).output() else {
@@ -71,7 +71,7 @@ fn set_git_revision_hash() {
     if rev.is_empty() {
         return;
     }
-    println!("cargo:rustc-env=EDGELINK_BUILD_GIT_HASH={rev}");
+    println!("cargo:rustc-env=PNEX_FLOW_BUILD_GIT_HASH={rev}");
 }
 
 fn check_patch() {
@@ -104,7 +104,7 @@ fn build_static_files() {
     println!("cargo:rerun-if-changed=3rd-party/node-red/package.json");
     println!("cargo:rerun-if-changed=3rd-party/node-red/package-lock.json");
     println!("cargo:rerun-if-changed=3rd-party/node-red-nodes/io/serialport");
-    println!("cargo:rerun-if-env-changed=EDGELINK_NODE_RED_PREBUILT");
+    println!("cargo:rerun-if-env-changed=PNEX_FLOW_NODE_RED_PREBUILT");
 
     let static_dir = PathBuf::from("target/ui_static");
     let public_dir = PathBuf::from("crates/web/public");
@@ -113,7 +113,7 @@ fn build_static_files() {
     let node_red_root = PathBuf::from("3rd-party/node-red");
 
     // Build Node-RED if needed
-    if env::var("EDGELINK_NODE_RED_PREBUILT").as_deref() == Ok("1") {
+    if env::var("PNEX_FLOW_NODE_RED_PREBUILT").as_deref() == Ok("1") {
         // index.html comes from crates/web/public, not the Node-RED build.
         // Validate it below after merging both sources into static_dir.
         for resource in ["red/red.min.js", "red/main.min.js", "red/style.min.css", "vendor/vendor.js"] {

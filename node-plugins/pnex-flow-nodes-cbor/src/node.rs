@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use edgelink_core::{
+use pnex_flow_core::{
     Result,
     runtime::{context::*, flow::*, model::json::*, model::*, nodes::*},
 };
-use edgelink_macro::flow_node;
+use pnex_flow_macro::flow_node;
 use tokio_util::sync::CancellationToken;
 
 use crate::codec;
@@ -25,7 +25,7 @@ impl CborNode {
     ) -> Result<Box<dyn FlowNodeBehavior>> {
         let property = config.rest.get("property").and_then(serde_json::Value::as_str).unwrap_or("payload");
         if property.trim().is_empty() {
-            return Err(edgelink_core::EdgelinkError::invalid_operation("cbor property must not be empty"));
+            return Err(pnex_flow_core::PnexFlowError::invalid_operation("cbor property must not be empty"));
         }
         Ok(Box::new(Self { base: state, property: property.to_owned() }))
     }
@@ -110,7 +110,7 @@ fn json_length(value: &Variant) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use edgelink_core::runtime::{engine::Engine, registry::RegistryBuilder};
+    use pnex_flow_core::runtime::{engine::Engine, registry::RegistryBuilder};
     use serde_json::json;
 
     #[test]

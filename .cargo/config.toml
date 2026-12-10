@@ -1,6 +1,6 @@
 [env]
-EDGELINK_HOME = "./"
-EDGELINK_RUN_ENV = "dev"
+PNEX_FLOW_HOME = "./"
+PNEX_FLOW_RUN_ENV = "dev"
 CLICOLOR_FORCE="1"
 
 [build]

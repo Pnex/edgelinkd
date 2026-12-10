@@ -1,20 +1,20 @@
 // REMOVED: clone_for_update. All mutation must use interior mutability (Mutex/RwLock) on fields.
 use axum::Router;
-use edgelink_core::runtime::paths;
+use pnex_flow_core::runtime::paths;
 
 use crate::handlers::CommsManager;
 use crate::models::RedSystemSettings;
-use edgelink_core::runtime::engine::Engine;
-use edgelink_core::runtime::engine_events::EngineEvent;
-use edgelink_core::runtime::registry::RegistryHandle;
-use edgelink_core::web::WebHandlerRegistry;
+use pnex_flow_core::runtime::engine::Engine;
+use pnex_flow_core::runtime::engine_events::EngineEvent;
+use pnex_flow_core::runtime::registry::RegistryHandle;
+use pnex_flow_core::web::WebHandlerRegistry;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 // --- WebStateCore trait implementation ---
-use edgelink_core::web::web_state_trait::WebStateCore;
+use pnex_flow_core::web::web_state_trait::WebStateCore;
 
 /// Callback type for restarting the flow engine
 pub type FlowEngineRestartCallback = Arc<dyn Fn(PathBuf) -> tokio::task::JoinHandle<()> + Send + Sync>;
@@ -241,7 +241,7 @@ impl WebState {
     /// Start debug message listener (connect to Engine's debug channel)
     pub async fn start_debug_listener(
         &self,
-        engine: &edgelink_core::runtime::engine::Engine,
+        engine: &pnex_flow_core::runtime::engine::Engine,
         cancel_token: tokio_util::sync::CancellationToken,
     ) {
         let debug_rx = engine.debug_channel().subscribe();

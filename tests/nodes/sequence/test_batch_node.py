@@ -52,10 +52,10 @@ async def _completion_messages(mode, inputs, expected, *, count=2, interval=2, m
          "wires": [[collector]]},
         {"id": collector, "z": tab, "type": "test-once"},
     ]
-    config = copy.deepcopy(TEST_EDGELINLKD_CONFIG)
+    config = copy.deepcopy(TEST_PNEX_FLOW_CONFIG)
     if max_pending:
         config["runtime"]["flow"] = {"node_message_buffer_max_length": max_pending}
-    return await edgelink.run_flows_once(expected, max(3.0, interval + 1), flows,
+    return await pnex_flow.run_flows_once(expected, max(3.0, interval + 1), flows,
                                          [(batch, msg) for msg in inputs], config)
 
 
@@ -517,7 +517,7 @@ class TestBatchNode:
         emitted, when the message is dropped as `too-many`, or on reset - the specs assert the
         *timing* of the resulting `complete` events.
 
-        The EdgeLinkd batch node uses `with_uow`, which completes each input message as soon as it
+        The PNeX Flow batch node uses `with_uow`, which completes each input message as soon as it
         has been buffered, so the deferred `done` contract (and therefore these timings) is not
         implemented; see `batch.rs::run`.
         """

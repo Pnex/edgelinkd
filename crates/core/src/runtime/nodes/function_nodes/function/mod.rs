@@ -16,12 +16,12 @@ use js::IntoJs;
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
 use crate::runtime::usage;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 mod context_class;
-mod edgelink_class;
 mod env_class;
 mod node_class;
+mod pnex_flow_class;
 
 const OUTPUT_MSGS_CAP: usize = 4;
 
@@ -325,7 +325,7 @@ impl FunctionNode {
             if let Err(e) = finalized {
                 log::error!("[function:{}] Fatal error! Failed to finalize JavaScript environment: {:?}", cloned_this.name(), e);
             }
-            if let Ok(cleanup) = ctx.globals().get::<_, js::Function>("__edgelink_clearTimers") {
+            if let Ok(cleanup) = ctx.globals().get::<_, js::Function>("__pnex_flow_clearTimers") {
                 let _ = cleanup.call::<_, ()>(());
             }
             while ctx.execute_pending_job() {}
@@ -349,18 +349,18 @@ impl FunctionNode {
         let user_script = format!(
             "
             async function __el_init_func() {{ 
-                let global = __edgelinkGlobalContext; 
-                let flow = __edgelinkFlowContext; 
-                let context = __edgelinkNodeContext; 
+                let global = __pnex_flowGlobalContext; 
+                let flow = __pnex_flowFlowContext; 
+                let context = __pnex_flowNodeContext; 
                 context.flow = flow;
                 context.global = global;
                 \n{}\n
             }}
 
             async function __el_user_func(msg) {{ 
-                let global = __edgelinkGlobalContext; 
-                let flow = __edgelinkFlowContext; 
-                let context = __edgelinkNodeContext; 
+                let global = __pnex_flowGlobalContext; 
+                let flow = __pnex_flowFlowContext; 
+                let context = __pnex_flowNodeContext; 
                 let __msgid__ = msg._msgid; 
                 context.flow = flow;
                 context.global = global;
@@ -368,9 +368,9 @@ impl FunctionNode {
             }}
                 
             async function __el_finalize_func() {{ 
-                let global = __edgelinkGlobalContext; 
-                let flow = __edgelinkFlowContext; 
-                let context = __edgelinkNodeContext; 
+                let global = __pnex_flowGlobalContext; 
+                let flow = __pnex_flowFlowContext; 
+                let context = __pnex_flowNodeContext; 
                 context.flow = flow;
                 context.global = global;
                 \n{}\n
@@ -431,7 +431,7 @@ impl FunctionNode {
                 };
                 log::error!("[function:{}] {text}", self.name());
                 self.publish_node_log("ERROR", text.clone());
-                return Err(EdgelinkError::InvalidOperation(text).into());
+                return Err(PnexFlowError::InvalidOperation(text).into());
             }
         };
         let msgs = self.convert_return_value(&ctx, js_result, origin_msg_id)?;
@@ -528,7 +528,7 @@ impl FunctionNode {
             Ok(()) => (),
             Err(e) => {
                 log::error!("Failed to invoke the initialization script code: {e}");
-                return Err(EdgelinkError::InvalidOperation(e.to_string()).into());
+                return Err(PnexFlowError::InvalidOperation(e.to_string()).into());
             }
         }
         while ctx.execute_pending_job() {}
@@ -542,7 +542,7 @@ impl FunctionNode {
             Ok(()) => Ok(()),
             Err(e) => {
                 log::error!("[function:{}] Failed to invoke the `finialize` script code: {e}", self.name());
-                Err(EdgelinkError::InvalidOperation(e.to_string()).into())
+                Err(PnexFlowError::InvalidOperation(e.to_string()).into())
             }
         }
     }
@@ -551,10 +551,10 @@ impl FunctionNode {
         // crate::runtime::red::js::red::register_red_object(&ctx).unwrap();
         // js::Class::<node_class::NodeClass>::register(&ctx)?;
         // js::Class::<env_class::EnvClass>::register(&ctx)?;
-        // js::Class::<edgelink_class::EdgelinkClass>::register(&ctx)?;
+        // js::Class::<pnex_flow_class::PnexFlowClass>::register(&ctx)?;
 
         ::rquickjs_extra::console::init(ctx)?;
-        ctx.globals().set("__edgelink", edgelink_class::EdgelinkClass::default())?;
+        ctx.globals().set("__pnex_flow", pnex_flow_class::PnexFlowClass::default())?;
 
         /*
         {
@@ -570,27 +570,27 @@ impl FunctionNode {
 
         // Register the global-scoped context
         if let Some(global_context) = self.engine().map(|x| x.context().clone()) {
-            ctx.globals().set("__edgelinkGlobalContext", context_class::ContextClass::new(global_context))?;
+            ctx.globals().set("__pnex_flowGlobalContext", context_class::ContextClass::new(global_context))?;
         } else {
-            return Err(EdgelinkError::InvalidOperation("Failed to get global context".into()))
+            return Err(PnexFlowError::InvalidOperation("Failed to get global context".into()))
                 .with_context(|| "The engine cannot be released!");
         }
 
         // Register the flow-scoped context
         if let Some(flow_context) = self.flow().map(|x| x.context().clone()) {
-            ctx.globals().set("__edgelinkFlowContext", context_class::ContextClass::new(flow_context.clone()))?;
+            ctx.globals().set("__pnex_flowFlowContext", context_class::ContextClass::new(flow_context.clone()))?;
         } else {
-            return Err(EdgelinkError::InvalidOperation("Failed to get flow context".into()).into());
+            return Err(PnexFlowError::InvalidOperation("Failed to get flow context".into()).into());
         }
 
         // Register the node-scoped context
-        ctx.globals().set("__edgelinkNodeContext", context_class::ContextClass::new(self.context().clone()))?;
+        ctx.globals().set("__pnex_flowNodeContext", context_class::ContextClass::new(self.context().clone()))?;
 
         let mut eval_options = EvalOptions::default();
         eval_options.promise = true;
         eval_options.strict = true;
         if let Err(e) = ctx.eval_with_options::<(), _>(JS_PRELUDE_SCRIPT, eval_options).catch(ctx) {
-            return Err(EdgelinkError::InvalidOperation(e.to_string()))
+            return Err(PnexFlowError::InvalidOperation(e.to_string()))
                 .with_context(|| format!("Failed to evaluate the prelude script: {e:?}"));
         }
 

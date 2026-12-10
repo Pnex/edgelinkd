@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 type ClientWebSocketStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -104,13 +104,13 @@ impl WebSocketOutNode {
             .config
             .url
             .as_ref()
-            .ok_or_else(|| crate::EdgelinkError::InvalidOperation("WebSocket URL not specified".to_string()))?;
+            .ok_or_else(|| crate::PnexFlowError::InvalidOperation("WebSocket URL not specified".to_string()))?;
 
         log::debug!("WebSocket out: Connecting to {url}");
 
         let (ws_stream, _) = connect_async(url)
             .await
-            .map_err(|e| crate::EdgelinkError::InvalidOperation(format!("Failed to connect to WebSocket: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::InvalidOperation(format!("Failed to connect to WebSocket: {e}")))?;
 
         log::info!("WebSocket out: Connected to {url}");
         *conn_guard = Some(ws_stream);
@@ -164,7 +164,7 @@ impl WebSocketOutNode {
             }
         }
 
-        Err(crate::EdgelinkError::InvalidOperation("Failed to send WebSocket message".to_string()).into())
+        Err(crate::PnexFlowError::InvalidOperation("Failed to send WebSocket message".to_string()).into())
     }
 
     async fn handle_input_message(&self, msg: MsgHandle, _stop_token: CancellationToken) -> crate::Result<()> {
@@ -173,7 +173,7 @@ impl WebSocketOutNode {
         if let Some(endpoint_id) = &self.endpoint_id {
             let endpoint =
                 self.engine().and_then(|engine| engine.request_sessions().get_endpoint(endpoint_id)).ok_or_else(
-                    || crate::EdgelinkError::InvalidOperation(format!("websocket.errors.missing-conf: {endpoint_id}")),
+                    || crate::PnexFlowError::InvalidOperation(format!("websocket.errors.missing-conf: {endpoint_id}")),
                 )?;
             if !endpoint.wholemsg() && msg_guard.get("payload").is_none() {
                 return Ok(());

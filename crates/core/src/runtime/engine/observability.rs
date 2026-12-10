@@ -54,7 +54,7 @@ impl Engine {
             match entry.value().get_node_by_name(name) {
                 Ok(Some(node)) => {
                     if found.is_some() {
-                        return Err(EdgelinkError::InvalidOperation(format!(
+                        return Err(PnexFlowError::InvalidOperation(format!(
                             "There are multiple node with name '{name}'"
                         ))
                         .into());
@@ -80,7 +80,7 @@ impl Engine {
         } else if nfound == 0 {
             Ok(None)
         } else {
-            Err(EdgelinkError::InvalidOperation(format!("There are multiple global nodes with name '{name}'")).into())
+            Err(PnexFlowError::InvalidOperation(format!("There are multiple global nodes with name '{name}'")).into())
         }
     }
 

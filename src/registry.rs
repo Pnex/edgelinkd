@@ -1,5 +1,5 @@
-use edgelink_core::runtime::nodes::MetaNode;
-use edgelink_core::runtime::registry::{RegistryBuilder, RegistryHandle};
+use pnex_flow_core::runtime::nodes::MetaNode;
+use pnex_flow_core::runtime::registry::{RegistryBuilder, RegistryHandle};
 use std::collections::BTreeMap;
 
 // Type aliases to simplify complex nested types
@@ -8,9 +8,9 @@ type NodeList<'a> = Vec<NodeEntry<'a>>;
 type RedNameMap<'a> = BTreeMap<&'a str, NodeList<'a>>;
 type ModuleMap<'a> = BTreeMap<&'a str, RedNameMap<'a>>;
 
-pub fn create_registry() -> edgelink_core::Result<RegistryHandle> {
+pub fn create_registry() -> pnex_flow_core::Result<RegistryHandle> {
     log::info!("Discovering all nodes...");
-    // edgelink_core::runtime::registry::collect_nodes();
+    // pnex_flow_core::runtime::registry::collect_nodes();
     log::info!("Loading node registry...");
     RegistryBuilder::default().build()
 }
@@ -20,7 +20,7 @@ pub async fn list_available_nodes() -> anyhow::Result<()> {
     let registry = RegistryBuilder::default().build()?;
     let all_nodes = registry.all();
 
-    println!("Available Node Types in EdgeLink:");
+    println!("Available Node Types in PNeX Flow:");
     println!("==================================");
 
     // Group nodes by module first, then by red_name

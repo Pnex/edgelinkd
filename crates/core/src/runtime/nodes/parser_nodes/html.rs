@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::runtime::flow::Flow;
 use crate::runtime::model::Variant;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -91,7 +91,7 @@ impl HtmlNode {
             return self.fan_out_one(Envelope { port: 0, msg }, CancellationToken::new()).await;
         };
         let Some(source) = input.as_str() else {
-            return Err(crate::EdgelinkError::BadArgument("html input must be a string").into());
+            return Err(crate::PnexFlowError::BadArgument("html input must be a string").into());
         };
         let selector_text = guard
             .get("select")
@@ -99,7 +99,7 @@ impl HtmlNode {
             .filter(|_| self.config.tag.is_empty())
             .unwrap_or(&self.config.tag);
         let selector =
-            Selector::parse(selector_text).map_err(|_| crate::EdgelinkError::BadArgument("invalid CSS selector"))?;
+            Selector::parse(selector_text).map_err(|_| crate::PnexFlowError::BadArgument("invalid CSS selector"))?;
         let values: Vec<Variant> = {
             let document = Html::parse_document(source);
             document.select(&selector).map(|el| Self::value(el, self.config.ret, &self.config.chr)).collect()

@@ -38,7 +38,7 @@ use tokio::sync::Mutex;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 enum MqttQoS {
@@ -173,7 +173,7 @@ impl MqttOutNode {
         let broker = self
             .engine()
             .and_then(|engine| self.config.broker.parse().ok().and_then(|id| engine.find_global_node_by_id(&id)))
-            .ok_or_else(|| crate::EdgelinkError::invalid_operation("MQTT broker config not found"))?;
+            .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker config not found"))?;
         broker.mqtt_connect().await?;
         connection.client = Some(MqttClient(broker));
         connection.connected = true;
@@ -187,7 +187,7 @@ impl MqttOutNode {
         let client = connection
             .client
             .as_ref()
-            .ok_or_else(|| crate::EdgelinkError::invalid_operation("MQTT client not available"))?;
+            .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT client not available"))?;
 
         // Get topic from message or config (message overrides config)
         let topic = if let Some(topic_from_msg) = msg.get("topic").and_then(|v| v.as_str()) {
@@ -197,12 +197,12 @@ impl MqttOutNode {
         };
 
         if topic.is_empty() {
-            return Err(crate::EdgelinkError::invalid_operation("No topic specified for MQTT publish"));
+            return Err(crate::PnexFlowError::invalid_operation("No topic specified for MQTT publish"));
         }
 
         // Validate topic for publishing (no wildcards allowed, no control characters)
         if !Self::is_valid_publish_topic(&topic) {
-            return Err(crate::EdgelinkError::invalid_operation(&format!("Invalid topic for publishing: '{topic}'")));
+            return Err(crate::PnexFlowError::invalid_operation(&format!("Invalid topic for publishing: '{topic}'")));
         }
 
         // Get QoS from message or config (message overrides config)
@@ -271,7 +271,7 @@ impl MqttOutNode {
             )
             .await
             .map_err(|e| e.to_string())
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("MQTT publish failed: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("MQTT publish failed: {e}")))?;
 
         Ok(())
     }
@@ -280,7 +280,7 @@ impl MqttOutNode {
         match value {
             Variant::Bytes(bytes) => Ok(bytes.clone()),
             Variant::String(value) => Ok(value.as_bytes().to_vec()),
-            _ => Err(crate::EdgelinkError::invalid_operation("MQTT v5 correlationData must be a string or buffer")),
+            _ => Err(crate::PnexFlowError::invalid_operation("MQTT v5 correlationData must be a string or buffer")),
         }
     }
 
@@ -327,14 +327,14 @@ impl MqttOutNode {
     fn user_properties(msg: &Msg) -> crate::Result<Option<Vec<(String, String)>>> {
         let Some(value) = msg.get("userProperties") else { return Ok(None) };
         let Variant::Object(properties) = value else {
-            return Err(crate::EdgelinkError::invalid_operation("MQTT v5 userProperties must be an object"));
+            return Err(crate::PnexFlowError::invalid_operation("MQTT v5 userProperties must be an object"));
         };
         Ok(Some(
             properties
                 .iter()
                 .map(|(key, value)| {
                     value.as_str().map(|value| (key.clone(), value.to_owned())).ok_or_else(|| {
-                        crate::EdgelinkError::invalid_operation("MQTT v5 userProperties values must be strings")
+                        crate::PnexFlowError::invalid_operation("MQTT v5 userProperties values must be strings")
                     })
                 })
                 .collect::<crate::Result<Vec<_>>>()?,
@@ -346,7 +346,7 @@ impl MqttOutNode {
             return Ok(Vec::new());
         }
         let properties: std::collections::BTreeMap<String, String> = serde_json::from_str(value).map_err(|error| {
-            crate::EdgelinkError::invalid_operation(&format!("Invalid MQTT v5 userProps configuration: {error}"))
+            crate::PnexFlowError::invalid_operation(&format!("Invalid MQTT v5 userProps configuration: {error}"))
         })?;
         Ok(properties.into_iter().collect())
     }
@@ -410,7 +410,7 @@ impl MqttOutNode {
             Variant::Object(_) | Variant::Array(_) => {
                 // For objects and arrays, stringify to JSON
                 serde_json::to_vec(payload)
-                    .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Failed to serialize payload: {e}")))
+                    .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Failed to serialize payload: {e}")))
             }
             Variant::Date(d) => {
                 // Convert SystemTime to ISO 8601 string
@@ -432,7 +432,7 @@ impl MqttOutNode {
                 "connect" => {
                     // Handle connect action - similar to Node-RED handleConnectAction
                     if msg.get("broker").is_some() {
-                        return Err(crate::EdgelinkError::NotSupported(
+                        return Err(crate::PnexFlowError::NotSupported(
                             "MQTT dynamic broker configuration via msg.broker".to_owned(),
                         )
                         .into());
@@ -479,7 +479,7 @@ impl MqttOutNode {
                     connection.connected = false;
                 }
                 _ => {
-                    return Err(crate::EdgelinkError::invalid_operation(&format!(
+                    return Err(crate::PnexFlowError::invalid_operation(&format!(
                         "Invalid MQTT action: '{action}'. Valid actions are 'connect' and 'disconnect'"
                     )));
                 }

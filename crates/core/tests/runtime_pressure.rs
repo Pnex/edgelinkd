@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use edgelink_core::runtime::model::{MsgHandle, Variant};
+use pnex_flow_core::runtime::model::{MsgHandle, Variant};
 use tokio::sync::mpsc;
 
 /// These tests intentionally stay short. They are smoke pressure tests for regressions in the

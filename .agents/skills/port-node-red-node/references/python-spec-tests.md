@@ -8,7 +8,7 @@ because `scripts/specs_diff.py` compares titles.
 
 ```
 tests/
-  __init__.py          # harness helpers + the edgelink_pymod loader
+  __init__.py          # harness helpers + the pnex_flow_pymod loader
   conftest.py          # makes pytest-json-report emit "fullTitle" from the describe/it markers
   nodes/
     common/test_inject_node.py
@@ -27,7 +27,7 @@ File naming: `test_<node>_node.py` in the category directory matching the Rust c
 
 ```python
 import pytest
-from tests import *                 # brings in the helpers, pytest, TEST_EDGELINLKD_CONFIG
+from tests import *                 # brings in the helpers, pytest, TEST_PNEX_FLOW_CONFIG
 
 @pytest.mark.describe('range Node')          # == describe('range Node', ...) in the JS spec
 class TestRangeNode:
@@ -106,7 +106,7 @@ async def test_invalid_xml_string(self):
 
 ## 3. The harness helpers (`tests/__init__.py`)
 
-All of them build a flow, run it through `edgelink_pymod.run_flows_once(expected, timeout,
+All of them build a flow, run it through `pnex_flow_pymod.run_flows_once(expected, timeout,
 flows, msgs_to_inject, config)` (which maps to `Engine::run_once_with_inject`) and return
 the list of messages that reached a `test-once` node.
 
@@ -173,7 +173,7 @@ Notes:
   into several Python tests (keep the titles identical to the ones you split).
 - `timeout` defaults to 3 s and `pytest.ini` sets `pytest-timeout` to 5 s — keep every
   test comfortably inside that, and prefer event-driven assertions over `sleep`.
-- `TEST_EDGELINLKD_CONFIG` (defined in `tests/__init__.py`) is passed to every run; it
+- `TEST_PNEX_FLOW_CONFIG` (defined in `tests/__init__.py`) is passed to every run; it
   declares the memory context stores `memory`, `memory0`, `memory1`, `memory2` so
   `context.get('#:(memory1)::x')` style tests work.
 - The node JSON you pass is deep-copied and gets `id`/`z`/`wires` filled in, so upstream
@@ -181,20 +181,20 @@ Notes:
 
 ## 4. Running the tests
 
-The suite imports the compiled extension, it does not launch `edgelinkd`:
+The suite imports the compiled extension, it does not launch `pnex-flow`:
 
 ```bash
-cargo build --all                       # produces edgelink_pymod next to the binary
+cargo build --all                       # produces pnex_flow_pymod next to the binary
 
 # target dir defaults to target/debug; CI sets these for other profiles/targets:
-export EDGELINK_BUILD_TARGET=""         # e.g. x86_64-unknown-linux-gnu
-export EDGELINK_BUILD_PROFILE="debug"   # ci / release
+export PNEX_FLOW_BUILD_TARGET=""         # e.g. x86_64-unknown-linux-gnu
+export PNEX_FLOW_BUILD_PROFILE="debug"   # ci / release
 
 pytest ./tests/nodes/function/test_range_node.py -v
 pytest ./tests -v                       # whole suite (this is what CI runs)
 ```
 
-On Windows the loader copies `edgelink_pymod.dll` to `edgelink_pymod.pyd` when the DLL is
+On Windows the loader copies `pnex_flow_pymod.dll` to `pnex_flow_pymod.pyd` when the DLL is
 newer, so **rebuild before running** or you will silently test the previous binary.
 
 ## 5. Workflow when porting a spec

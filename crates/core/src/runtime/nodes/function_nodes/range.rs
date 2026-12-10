@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, Default)]
@@ -84,7 +84,7 @@ impl RangeNode {
             let mut n: f64 = match value {
                 Variant::Number(num_value) => num_value
                     .as_f64()
-                    .ok_or(EdgelinkError::OutOfRange)
+                    .ok_or(PnexFlowError::OutOfRange)
                     .with_context(|| format!("Cannot convert the number `{num_value}` to float"))?,
                 Variant::Bool(value) => {
                     if *value {

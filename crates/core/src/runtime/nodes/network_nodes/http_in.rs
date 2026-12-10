@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::runtime::flow::Flow;
 use crate::runtime::http_registry::HttpResponse;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]

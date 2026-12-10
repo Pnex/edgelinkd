@@ -1,7 +1,7 @@
 use super::websocket_session::{Message, WebSocketEndpoint};
 use crate::runtime::engine::Engine;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde::Deserialize;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -23,7 +23,7 @@ impl WebSocketListenerNode {
         let ws_config = WebSocketListenerConfig::deserialize(&config.rest)?;
         if !ws_config.path.starts_with('/') {
             return Err(
-                crate::EdgelinkError::InvalidOperation("WebSocket listener path must start with /".into()).into()
+                crate::PnexFlowError::InvalidOperation("WebSocket listener path must start with /".into()).into()
             );
         }
         let endpoint = engine.request_sessions().register_endpoint(config.id.to_string())?;

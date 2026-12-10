@@ -9,7 +9,7 @@ use crate::runtime::eval;
 use crate::runtime::flow::Flow;
 use crate::runtime::model::RedPropertyType;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 /// The `file` nodes' runtime settings.
 #[derive(Debug, Clone, Default)]
@@ -161,7 +161,7 @@ pub(crate) fn validate_encoding(label: &str) -> crate::Result<()> {
     if encoding_rs::Encoding::for_label(encoding_rs_label(label).as_bytes()).is_some() {
         return Ok(());
     }
-    Err(crate::EdgelinkError::NotSupported(format!("File encoding '{label}' is not supported")).into())
+    Err(crate::PnexFlowError::NotSupported(format!("File encoding '{label}' is not supported")).into())
 }
 
 pub(crate) fn encode_file_text(data: &str, label: &str) -> crate::Result<Vec<u8>> {
@@ -173,11 +173,11 @@ pub(crate) fn encode_file_text(data: &str, label: &str) -> crate::Result<Vec<u8>
     match label.to_ascii_lowercase().as_str() {
         "none" | "utf8" | "utf-8" | "setbymsg" => Ok(data.as_bytes().to_vec()),
         "base64" => general_purpose::STANDARD.decode(data).map_err(|error| {
-            crate::EdgelinkError::InvalidOperation(format!("Invalid base64 file content: {error}")).into()
+            crate::PnexFlowError::InvalidOperation(format!("Invalid base64 file content: {error}")).into()
         }),
         "binary" => Ok(data.chars().map(|character| character as u8).collect()),
         "hex" => hex::decode(data).map_err(|error| {
-            crate::EdgelinkError::InvalidOperation(format!("Invalid hex file content: {error}")).into()
+            crate::PnexFlowError::InvalidOperation(format!("Invalid hex file content: {error}")).into()
         }),
         "ucs2" | "utf16le" | "utf-16le" => Ok(data.encode_utf16().flat_map(u16::to_le_bytes).collect()),
         "utf-16be" => Ok(data.encode_utf16().flat_map(u16::to_be_bytes).collect()),
@@ -186,7 +186,7 @@ pub(crate) fn encode_file_text(data: &str, label: &str) -> crate::Result<Vec<u8>
             if let Some(encoding) = encoding_rs::Encoding::for_label(encoding_rs_label(label).as_bytes()) {
                 return Ok(encoding.encode(data).0.into_owned());
             }
-            Err(crate::EdgelinkError::NotSupported(format!("File encoding '{label}' is not supported")).into())
+            Err(crate::PnexFlowError::NotSupported(format!("File encoding '{label}' is not supported")).into())
         }
     }
 }
@@ -215,7 +215,7 @@ pub(crate) fn decode_file_bytes(data: &[u8], label: &str) -> crate::Result<Strin
             if let Some(encoding) = encoding_rs::Encoding::for_label(encoding_rs_label(label).as_bytes()) {
                 return Ok(encoding.decode(data).0.into_owned());
             }
-            Err(crate::EdgelinkError::NotSupported(format!("File encoding '{label}' is not supported")).into())
+            Err(crate::PnexFlowError::NotSupported(format!("File encoding '{label}' is not supported")).into())
         }
     }
 }

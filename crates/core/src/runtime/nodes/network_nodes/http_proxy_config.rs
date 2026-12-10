@@ -34,7 +34,7 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Deserialize)]
 #[allow(dead_code)]
@@ -120,13 +120,13 @@ impl HttpProxyConfigNode {
 
         // Parse proxy URL
         let proxy_url = Url::parse(&self.config.url)
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Invalid proxy URL: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Invalid proxy URL: {e}")))?;
 
         // Validate proxy scheme
         match proxy_url.scheme() {
             "http" | "https" | "socks5" => {}
             scheme => {
-                return Err(crate::EdgelinkError::invalid_operation(&format!(
+                return Err(crate::PnexFlowError::invalid_operation(&format!(
                     "Unsupported proxy scheme: {scheme}. Supported schemes: http, https, socks5"
                 )));
             }
@@ -238,7 +238,7 @@ impl HttpProxyConfigNode {
         target_url: &str,
     ) -> crate::Result<()> {
         if !self.valid {
-            return Err(crate::EdgelinkError::invalid_operation("Proxy configuration is invalid"));
+            return Err(crate::PnexFlowError::invalid_operation("Proxy configuration is invalid"));
         }
 
         if let Some(proxy_url) = self.get_proxy_url_for(target_url) {

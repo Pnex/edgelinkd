@@ -15,11 +15,11 @@ class RuntimeUrl(str):
 @asynccontextmanager
 async def websocket_runtime(flow):
     root = Path(__file__).resolve().parents[3]
-    binary = root / 'target' / os.getenv('EDGELINK_BUILD_TARGET', '') / os.getenv('EDGELINK_BUILD_PROFILE', 'debug') / ('edgelinkd.exe' if os.name == 'nt' else 'edgelinkd')
+    binary = root / 'target' / os.getenv('PNEX_FLOW_BUILD_TARGET', '') / os.getenv('PNEX_FLOW_BUILD_PROFILE', 'debug') / ('pnex-flow.exe' if os.name == 'nt' else 'pnex-flow')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix='edgelink-ws-') as folder:
+    with tempfile.TemporaryDirectory(prefix='pnex-flow-ws-') as folder:
         path = Path(folder) / 'flows.json'
         path.write_text(json.dumps(flow).replace("$WS_BASE", f"ws://127.0.0.1:{port}"), encoding='utf-8')
         process = await asyncio.create_subprocess_exec(str(binary), 'run', str(path), '--bind', f'127.0.0.1:{port}', '--home', folder, '-v', '2', stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
@@ -43,7 +43,7 @@ async def websocket_runtime(flow):
                 except OSError:
                     await asyncio.sleep(.02)
             else:
-                raise TimeoutError('EdgeLinkd web server did not become ready')
+                raise TimeoutError('PNeX Flow web server did not become ready')
             yield runtime
         finally:
             if process.returncode is None:

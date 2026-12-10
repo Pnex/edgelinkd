@@ -1,18 +1,18 @@
 [package]
-name = "edgelink-app"
+name = "pnex-flow-app"
 version.workspace = true
 edition = "2021"
 rust-version = "1.88"
 readme = "README.md"
-homepage = "https://github.com/oldrev/edgelinkd"
-description = "EdgeLinkd is a Node-RED compatible run-time engine in Rust."
+homepage = "https://github.com/Pnex/pnex-flow"
+description = "PNeX Flow is a Node-RED compatible run-time engine in Rust."
 build = "build.rs"
 license = "Apache 2.0"
-authors = ["Li Wei <oldrev@gmail.com>"]
+authors = ["PNeX contributors", "Li Wei <oldrev@gmail.com> (EdgeLinkd, upstream)"]
 
 
 [[bin]]
-name = "edgelinkd"
+name = "pnex-flow"
 path = "src/main.rs"
 
 
@@ -148,14 +148,14 @@ log4rs.workspace = true
 async-trait.workspace = true
 once_cell.workspace = true
 
-edgelink-core = { path = "crates/core", default-features = false }
+pnex-flow-core = { path = "crates/core", default-features = false }
 
 # Node plug-ins:
-edgelink-nodes-dummy = { path = "node-plugins/edgelink-nodes-dummy" }
-edgelink-nodes-serialport = { path = "node-plugins/edgelink-nodes-serialport", optional = true }
-edgelink-nodes-cbor = { path = "node-plugins/edgelink-nodes-cbor", optional = true }
+pnex-flow-nodes-dummy = { path = "node-plugins/pnex-flow-nodes-dummy" }
+pnex-flow-nodes-serialport = { path = "node-plugins/pnex-flow-nodes-serialport", optional = true }
+pnex-flow-nodes-cbor = { path = "node-plugins/pnex-flow-nodes-cbor", optional = true }
 
-edgelink-web = { path = "crates/web", default-features = true }
+pnex-flow-web = { path = "crates/web", default-features = true }
 
 [dev-dependencies]
 
@@ -170,20 +170,20 @@ resolver = "2"
 version = "5.0.9"
 
 [package.metadata.bundle]
-identifier = "com.github.oldrev.edgelink"
+identifier = "io.pnex.flow"
 
 [features]
 full = ["default", "rqjs_bindgen", "file_encodings_legacy"]
 default = ["core", "metrics", "js", "jsonata", "nodes_network", "nodes_storage", "nodes_parser", "nodes_file_encodings", "nodes_serialport", "nodes_cbor"]
-nodes_serialport = ["dep:edgelink-nodes-serialport"]
-nodes_cbor = ["dep:edgelink-nodes-cbor"]
-core = ["edgelink-core/core"]
-metrics = ["edgelink-core/metrics"]
-js = ["edgelink-core/js"]
-jsonata = ["edgelink-core/jsonata"]
-nodes_network = ["edgelink-core/nodes_network"]
-nodes_storage = ["edgelink-core/nodes_storage"]
-nodes_file_encodings = ["edgelink-core/nodes_file_encodings"]
-file_encodings_legacy = ["edgelink-core/file_encodings_legacy"]
-nodes_parser = ["edgelink-core/nodes_parser"]
-rqjs_bindgen = ["js", "edgelink-core/rqjs_bindgen"]
+nodes_serialport = ["dep:pnex-flow-nodes-serialport"]
+nodes_cbor = ["dep:pnex-flow-nodes-cbor"]
+core = ["pnex-flow-core/core"]
+metrics = ["pnex-flow-core/metrics"]
+js = ["pnex-flow-core/js"]
+jsonata = ["pnex-flow-core/jsonata"]
+nodes_network = ["pnex-flow-core/nodes_network"]
+nodes_storage = ["pnex-flow-core/nodes_storage"]
+nodes_file_encodings = ["pnex-flow-core/nodes_file_encodings"]
+file_encodings_legacy = ["pnex-flow-core/file_encodings_legacy"]
+nodes_parser = ["pnex-flow-core/nodes_parser"]
+rqjs_bindgen = ["js", "pnex-flow-core/rqjs_bindgen"]

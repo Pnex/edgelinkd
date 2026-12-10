@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[cfg(feature = "nodes_yaml")]
 use serde_yaml_ng as yaml;
@@ -133,7 +133,7 @@ impl YamlNode {
     async fn parse_yaml_to_object(&self, yaml_string: &str) -> crate::Result<Variant> {
         match yaml::from_str::<yaml::Value>(yaml_string) {
             Ok(yaml_value) => Ok(yaml_value_to_variant(yaml_value)),
-            Err(e) => Err(crate::EdgelinkError::InvalidOperation(format!("YAML parse error: {e}")).into()),
+            Err(e) => Err(crate::PnexFlowError::InvalidOperation(format!("YAML parse error: {e}")).into()),
         }
     }
 
@@ -141,7 +141,7 @@ impl YamlNode {
         let yaml_value = variant_to_yaml_value(value);
         match yaml::to_string(&yaml_value) {
             Ok(yaml_string) => Ok(Variant::String(indent_mapping_sequences(&yaml_string))),
-            Err(e) => Err(crate::EdgelinkError::InvalidOperation(format!("YAML stringify error: {e}")).into()),
+            Err(e) => Err(crate::PnexFlowError::InvalidOperation(format!("YAML stringify error: {e}")).into()),
         }
     }
 }
@@ -150,7 +150,7 @@ impl YamlNode {
 impl YamlNode {
     async fn process_yaml(&self, _msg: MsgHandle) -> crate::Result<()> {
         log::error!("YAML node is not available. Please enable the 'nodes_yaml' feature.");
-        Err(crate::EdgelinkError::InvalidOperation("YAML node requires 'nodes_yaml' feature to be enabled".to_string())
+        Err(crate::PnexFlowError::InvalidOperation("YAML node requires 'nodes_yaml' feature to be enabled".to_string())
             .into())
     }
 }

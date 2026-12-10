@@ -2,7 +2,7 @@
 // Based on Node-RED 4.0.9's 17-split.js (JoinNode).
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -135,7 +135,7 @@ fn bytes(value: &Variant) -> crate::Result<Vec<u8>> {
                 n.trunc().rem_euclid(256.0) as u8
             })
             .collect()),
-        _ => Err(EdgelinkError::invalid_operation("Cannot join this value to buffer")),
+        _ => Err(PnexFlowError::invalid_operation("Cannot join this value to buffer")),
     }
 }
 impl JoinNode {
@@ -162,17 +162,17 @@ impl JoinNode {
             || !matches!(config.property_type.as_str(), "msg" | "full")
             || !matches!(config.build.as_str(), "array" | "object" | "merged" | "string" | "buffer")
         {
-            return Err(EdgelinkError::NotSupported("Unsupported join configuration".into()).into());
+            return Err(PnexFlowError::NotSupported("Unsupported join configuration".into()).into());
         }
         let seconds = if config.mode == "auto" { 0.0 } else { number(&config.timeout) };
         if !seconds.is_finite() || seconds < 0.0 {
-            return Err(EdgelinkError::invalid_operation("Invalid join timeout"));
+            return Err(PnexFlowError::invalid_operation("Invalid join timeout"));
         }
         let timer = Duration::try_from_secs_f64(seconds)
-            .map_err(|_| EdgelinkError::invalid_operation("Invalid join timeout"))?;
+            .map_err(|_| PnexFlowError::invalid_operation("Invalid join timeout"))?;
         let count = number(&config.count);
         if !count.is_finite() || count < 0.0 {
-            return Err(EdgelinkError::invalid_operation("Invalid join count"));
+            return Err(PnexFlowError::invalid_operation("Invalid join count"));
         }
         let joiner = match config.joiner_type.as_str() {
             "str" => Variant::from(
@@ -189,11 +189,11 @@ impl JoinNode {
                 let raw: serde_json::Value =
                     serde_json::from_str(if config.joiner.is_empty() { "[]" } else { &config.joiner })?;
                 if !raw.is_array() {
-                    return Err(EdgelinkError::invalid_operation("Join delimiter is not an array"));
+                    return Err(PnexFlowError::invalid_operation("Join delimiter is not an array"));
                 }
                 Variant::Bytes(bytes(&Variant::deserialize(raw)?)?)
             }
-            _ => return Err(EdgelinkError::NotSupported("Unsupported join delimiter type".into()).into()),
+            _ => return Err(PnexFlowError::NotSupported("Unsupported join delimiter type".into()).into()),
         };
         #[cfg(feature = "jsonata")]
         let (reduce, fixup) = if config.mode == "reduce" {
@@ -211,7 +211,7 @@ impl JoinNode {
         };
         #[cfg(not(feature = "jsonata"))]
         if config.mode == "reduce" {
-            return Err(EdgelinkError::NotSupported("Join reduce requires the jsonata feature".into()).into());
+            return Err(PnexFlowError::NotSupported("Join reduce requires the jsonata feature".into()).into());
         }
         Ok(Box::new(Self {
             base,
@@ -236,7 +236,7 @@ impl JoinNode {
                     .as_ref()
                     .filter(|v| !matches!(v, Variant::Null))
                     .map(js_string)
-                    .ok_or_else(|| EdgelinkError::invalid_operation("Missing string join delimiter"))?;
+                    .ok_or_else(|| PnexFlowError::invalid_operation("Missing string join delimiter"))?;
                 Variant::from(
                     group
                         .slots
@@ -258,7 +258,7 @@ impl JoinNode {
                     }
                     let value = slot
                         .as_ref()
-                        .ok_or_else(|| EdgelinkError::invalid_operation("Cannot join missing buffer part"))?;
+                        .ok_or_else(|| PnexFlowError::invalid_operation("Cannot join missing buffer part"))?;
                     result.extend(bytes(value)?);
                 }
                 Variant::Bytes(result)
@@ -393,7 +393,7 @@ impl JoinNode {
             let result = self.reduce_group(&group).await;
             #[cfg(not(feature = "jsonata"))]
             let result: crate::Result<Msg> =
-                Err(EdgelinkError::NotSupported("Join reduce requires JSONata".into()).into());
+                Err(PnexFlowError::NotSupported("Join reduce requires JSONata".into()).into());
             return Ok(match result {
                 Ok(output) => JoinWork { output: Some(output), completed: group.messages, failed: None },
                 Err(err) => {
@@ -479,7 +479,7 @@ impl JoinNode {
             &self.config.build
         };
         if !matches!(kind, "array" | "object" | "merged" | "string" | "buffer") {
-            return Err(EdgelinkError::NotSupported(format!("Unsupported join parts type: {kind}")).into());
+            return Err(PnexFlowError::NotSupported(format!("Unsupported join parts type: {kind}")).into());
         }
         let key = if auto { parts.and_then(|p| p.get("key")).cloned() } else { msg.get_nav(&self.config.key).cloned() };
         if kind == "object"
@@ -559,11 +559,11 @@ impl JoinNode {
                     if index >= group.slots.len() {
                         let length = index
                             .checked_add(1)
-                            .ok_or_else(|| EdgelinkError::invalid_operation("Join index is too large"))?;
+                            .ok_or_else(|| PnexFlowError::invalid_operation("Join index is too large"))?;
                         group
                             .slots
                             .try_reserve(length - group.slots.len())
-                            .map_err(|_| EdgelinkError::invalid_operation("Cannot allocate join sequence"))?;
+                            .map_err(|_| PnexFlowError::invalid_operation("Cannot allocate join sequence"))?;
                         group.slots.resize(length, None);
                     }
                     // Upstream uses `slot == undefined`, which also matches null.

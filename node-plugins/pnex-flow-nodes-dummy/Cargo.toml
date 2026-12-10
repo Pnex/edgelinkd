@@ -1,5 +1,5 @@
 [package]
-name = "edgelink-nodes-dummy"
+name = "pnex-flow-nodes-dummy"
 version.workspace = true
 edition = "2024"
 
@@ -9,7 +9,7 @@ tokio-util.workspace = true
 log.workspace = true
 config.workspace = true
 inventory.workspace = true
-edgelink-core = { path = "../../crates/core", default-features = false, features = [
+pnex-flow-core = { path = "../../crates/core", default-features = false, features = [
     "core",
 ] }
-edgelink-macro = { path = "../../crates/macro" }
+pnex-flow-macro = { path = "../../crates/macro" }

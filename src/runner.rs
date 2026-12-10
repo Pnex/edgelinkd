@@ -4,18 +4,18 @@ use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use edgelink_core::runtime::paths;
-use edgelink_web::server::WebServer;
+use pnex_flow_core::runtime::paths;
+use pnex_flow_web::server::WebServer;
 
 use crate::app::App;
 use crate::cliargs::{CliArgs, Commands};
 use crate::config::load_config;
 use crate::consts;
-use crate::env::EdgelinkEnv;
+use crate::env::PnexFlowEnv;
 use crate::logging;
 use crate::registry::list_available_nodes;
 
-pub async fn run_app(cli_args: Arc<CliArgs>) -> edgelink_core::Result<()> {
+pub async fn run_app(cli_args: Arc<CliArgs>) -> pnex_flow_core::Result<()> {
     match &cli_args.command {
         Some(Commands::Run { flows_path: _, headless: _, bind: _ }) => run_app_internal(cli_args.clone()).await,
         Some(Commands::List) => list_available_nodes().await,
@@ -24,9 +24,9 @@ pub async fn run_app(cli_args: Arc<CliArgs>) -> edgelink_core::Result<()> {
     }
 }
 
-pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> edgelink_core::Result<()> {
+pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> pnex_flow_core::Result<()> {
     if cli_args.verbose > 0 {
-        eprintln!("EdgeLinkd v{} - #{}\n", consts::APP_VERSION, consts::GIT_HASH);
+        eprintln!("PNeX Flow v{} - #{}\n", consts::APP_VERSION, consts::GIT_HASH);
         eprintln!("Loading configuration...");
     }
 
@@ -37,11 +37,11 @@ pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> edgelink_core::Result<(
         eprintln!("Logging sub-system initialized.\n");
     }
 
-    log::info!("EdgeLinkd Version={}-#{}", consts::APP_VERSION, consts::GIT_HASH);
+    log::info!("PNeX Flow Version={}-#{}", consts::APP_VERSION, consts::GIT_HASH);
     log::info!("==========================================================\n");
 
     // Prepare the runtime environment (ensure flows file exists, etc.)
-    let env = Arc::new(EdgelinkEnv::new(cfg));
+    let env = Arc::new(PnexFlowEnv::new(cfg));
     env.prepare()?;
 
     // Create cancellation token for graceful shutdown
@@ -54,7 +54,7 @@ pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> edgelink_core::Result<(
         ctrl_c_token.cancel();
     });
 
-    log::info!("Starting EdgeLinkd run-time engine...");
+    log::info!("Starting PNeX Flow run-time engine...");
     log::info!("Press CTRL+C to terminate.");
 
     // Create the App first to get flows data
@@ -86,7 +86,7 @@ async fn start_web_server(
     app: Arc<App>,
     cfg: &config::Config,
     cancel: CancellationToken,
-) -> edgelink_core::Result<JoinHandle<()>> {
+) -> pnex_flow_core::Result<JoinHandle<()>> {
     // Determine static directory at runtime
     let static_dir = paths::ui_static_dir();
     log::info!("Using static directory: {}", static_dir.display());

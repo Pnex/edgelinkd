@@ -40,7 +40,7 @@ def _log_events(node_type: str) -> list[dict]:
 
 def _with_working_directory(directory) -> dict:
     """The harness config with `fileWorkingDirectory` set, as `RED.settings` would carry it."""
-    return {**TEST_EDGELINLKD_CONFIG, "fileWorkingDirectory": str(directory)}
+    return {**TEST_PNEX_FLOW_CONFIG, "fileWorkingDirectory": str(directory)}
 
 
 def _out_node(filename, **extra) -> dict:
@@ -631,7 +631,7 @@ _add_encoding_specs()
 def _add_legacy_encoding_specs():
     import json
     from pathlib import Path
-    if os.getenv("EDGELINK_FILE_ENCODINGS_LEGACY") != "1":
+    if os.getenv("PNEX_FLOW_FILE_ENCODINGS_LEGACY") != "1":
         return
     vectors = json.loads((Path(__file__).parents[2] / "resources/file_encodings.json").read_text(encoding="utf8"))["fixtures"]
     existing = {label for label, _, _ in _FILE_ENCODINGS}

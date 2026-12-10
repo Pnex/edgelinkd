@@ -5,11 +5,11 @@ impl Engine {
         log::info!("-- Starting engine...");
         let mut shutdown_lock = self.inner.shutdown.try_write()?;
         if !(*shutdown_lock) {
-            return Err(EdgelinkError::invalid_operation("already started."));
+            return Err(PnexFlowError::invalid_operation("already started."));
         }
 
         if self.inner.flows.is_empty() {
-            return Err(EdgelinkError::invalid_operation("no flows loaded in the engine."));
+            return Err(PnexFlowError::invalid_operation("no flows loaded in the engine."));
         }
 
         self.inner.request_sessions.reopen();
@@ -39,7 +39,7 @@ impl Engine {
     pub async fn stop(&self) -> crate::Result<()> {
         let mut shutdown_lock = self.inner.shutdown.try_write()?;
         if *shutdown_lock {
-            return Err(EdgelinkError::invalid_operation("not started."));
+            return Err(PnexFlowError::invalid_operation("not started."));
         }
         log::info!("-- Stopping engine...");
 

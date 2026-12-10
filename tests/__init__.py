@@ -10,7 +10,7 @@ import pytest
 import importlib.util
 import shutil
 
-TEST_EDGELINLKD_CONFIG = {
+TEST_PNEX_FLOW_CONFIG = {
     "runtime": {
         "context": {
             "default": "memory",
@@ -24,20 +24,20 @@ TEST_EDGELINLKD_CONFIG = {
     }
 }
 
-class EdgelinkError(Exception):
+class PnexFlowError(Exception):
     def __init__(self, message: str, output: bytes):
         self.message = message
         self.output = output
 
     def __str__(self):
-        return f'EdgeLink Error: {self.message}, output: \n{self.output}'
+        return f'PNeX Flow Error: {self.message}, output: \n{self.output}'
 
 
-def load_edgelink_mod():
+def load_pnex_flow_mod():
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    target = os.getenv('EDGELINK_BUILD_TARGET', '')
-    profile = os.getenv('EDGELINK_BUILD_PROFILE', 'debug')
+    target = os.getenv('PNEX_FLOW_BUILD_TARGET', '')
+    profile = os.getenv('PNEX_FLOW_BUILD_PROFILE', 'debug')
 
     target_directory = os.path.join(
         script_dir, '..', 'target', target, profile)
@@ -46,8 +46,8 @@ def load_edgelink_mod():
     if platform.system() == 'Windows':
         # On Windows, Python extensions must have .pyd extension
         # Copy .dll to .pyd only if .pyd is older than .dll
-        pyd_path = os.path.join(target_directory, 'edgelink_pymod.pyd')
-        dll_path = os.path.join(target_directory, 'edgelink_pymod.dll')
+        pyd_path = os.path.join(target_directory, 'pnex_flow_pymod.pyd')
+        dll_path = os.path.join(target_directory, 'pnex_flow_pymod.dll')
         
         if os.path.exists(dll_path):
             should_copy = False
@@ -78,40 +78,40 @@ def load_edgelink_mod():
             raise IOError(f"Module file not found. Tried: {dll_path}, {pyd_path}")
     else:
         # On Unix-like systems
-        module_path = os.path.join(target_directory, 'libedgelink_pymod.so')
+        module_path = os.path.join(target_directory, 'libpnex_flow_pymod.so')
         if not os.path.exists(module_path):
             raise IOError(f"Module file not found: {module_path}")
 
-    spec = importlib.util.spec_from_file_location("edgelink_pymod", module_path)
+    spec = importlib.util.spec_from_file_location("pnex_flow_pymod", module_path)
     if spec == None:
         raise RuntimeError(f"Bad Python module!")
-    edgelink = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(edgelink)
-    return edgelink
+    pnex_flow = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pnex_flow)
+    return pnex_flow
 
 
-edgelink = load_edgelink_mod()
+pnex_flow = load_pnex_flow_mod()
 
 """
-async def start_edgelink_process(el_args: list[str]):
+async def start_pnex_flow_process(el_args: list[str]):
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
     # Determine the operating system and choose the appropriate executable name
     if platform.system() == 'Windows':
         createion_flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        myprog_name = 'edgelinkd.exe'
+        myprog_name = 'pnex-flow.exe'
     else:
         createion_flags = 0
-        myprog_name = 'edgelinkd'
+        myprog_name = 'pnex-flow'
 
-    target = os.getenv('EDGELINK_BUILD_TARGET', '')
-    profile = os.getenv('EDGELINK_BUILD_PROFILE', 'debug')
+    target = os.getenv('PNEX_FLOW_BUILD_TARGET', '')
+    profile = os.getenv('PNEX_FLOW_BUILD_PROFILE', 'debug')
 
     myprog_path = os.path.join(
         script_dir, '..', 'target', target, profile, myprog_name)
 
-    qemu_cmd = os.getenv("EDGELINK_QEMU_CMD", None)
-    toolchain_triple = os.getenv("EDGELINK_TOOLCHAIN_TRIPLE", None)
+    qemu_cmd = os.getenv("PNEX_FLOW_QEMU_CMD", None)
+    toolchain_triple = os.getenv("PNEX_FLOW_TOOLCHAIN_TRIPLE", None)
 
     if qemu_cmd and toolchain_triple:
         el_args = ["-L", f"/usr/{toolchain_triple}", myprog_path] + el_args
@@ -125,7 +125,7 @@ async def start_edgelink_process(el_args: list[str]):
         creationflags=createion_flags
     )
     if not process:
-        pytest.exit("Run EdgeLink process failed!")
+        pytest.exit("Run PNeX Flow process failed!")
     return process
 
 
@@ -161,20 +161,20 @@ async def read_json_from_process(process, nexpected: int, timeout=5):
                         await process.wait()  # Wait for the process to finish
                         return
                 except json.JSONDecodeError as e:
-                    raise EdgelinkError(
+                    raise PnexFlowError(
                         f"JSON decode error: {e}", bytes(all_output))
             else:
                 break
 
 
-async def _run_edgelink_with_stdin(input_data: bytes, nexpected: int, timeout=5) -> tuple[bytes, list[dict]]:
+async def _run_pnex_flow_with_stdin(input_data: bytes, nexpected: int, timeout=5) -> tuple[bytes, list[dict]]:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     el_home_dir = os.path.join(script_dir, 'home')
     el_args = ['-v', '0', '--stdin', '--home', el_home_dir]
     msgs = []
     all_output = bytearray()
     try:
-        process = await start_edgelink_process(el_args)
+        process = await start_pnex_flow_process(el_args)
         process.stdin.write(input_data)
         process.stdin.close()
         async for msg in read_json_from_process(process, nexpected, timeout):
@@ -188,18 +188,18 @@ async def _run_edgelink_with_stdin(input_data: bytes, nexpected: int, timeout=5)
         await process.wait()
 
 
-async def run_edgelink_with_stdin(input_data: bytes, nexpected: int, timeout=5) -> list[dict]:
-    result = await asyncio.wait_for(_run_edgelink_with_stdin(input_data, nexpected, timeout), timeout)
+async def run_pnex_flow_with_stdin(input_data: bytes, nexpected: int, timeout=5) -> list[dict]:
+    result = await asyncio.wait_for(_run_pnex_flow_with_stdin(input_data, nexpected, timeout), timeout)
     return result[1]
 
 
-async def run_edgelink(flows_path: str, nexpected: int, timeout: float = 5) -> list[dict]:
+async def run_pnex_flow(flows_path: str, nexpected: int, timeout: float = 5) -> list[dict]:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     el_home_dir = os.path.join(script_dir, 'home')
     el_args = ['-v', '0', flows_path, '--home', el_home_dir]
     msgs = []
     try:
-        process = await start_edgelink_process(el_args)
+        process = await start_pnex_flow_process(el_args)
         async with asyncio.timeout(timeout):
             async for i in read_json_from_process(process, nexpected, timeout):
                 msgs.append(i)
@@ -257,7 +257,7 @@ def take_node_logs() -> list[dict]:
     is `{"id", "name", "type", "level", "msg", "path"}`. `id` is the runtime's 16-digit hex form of
     the flow JSON id, because `ElementId` is a `u64` and the original spelling is not kept.
     """
-    return edgelink.take_node_logs()
+    return pnex_flow.take_node_logs()
 
 
 def take_debug_messages() -> list[dict]:
@@ -269,7 +269,7 @@ def take_debug_messages() -> list[dict]:
     array as its JSON text, a Buffer as hex - `format` the label the editor renders it with
     (`string[4]`, `Object`, `array[3]`, ...) and `path` the flow the node logged from.
     """
-    return edgelink.take_debug_messages()
+    return pnex_flow.take_debug_messages()
 
 
 def take_status_messages() -> list[dict]:
@@ -279,7 +279,7 @@ def take_status_messages() -> list[dict]:
     `{"sender_id", "status": {"fill", "shape", "text"}}`, with `sender_id` the runtime's 16-digit hex
     form of the flow JSON id (Node-RED reports the node object instead).
     """
-    return edgelink.take_status_messages()
+    return pnex_flow.take_status_messages()
 
 
 async def run_with_single_node_ntimes(payload_type: str | None, payload, node_json: object,
@@ -311,7 +311,7 @@ async def run_with_single_node_ntimes(payload_type: str | None, payload, node_js
     console_node = {"id": "3", "type": "test-once", "z": "0"}
     final_flows_json = [{"id": "0", "type": "tab"},
                         inject, user_node, console_node]
-    msgs = await edgelink.run_flows_once(nexpected, 3.0, final_flows_json, [], TEST_EDGELINLKD_CONFIG)
+    msgs = await pnex_flow.run_flows_once(nexpected, 3.0, final_flows_json, [], TEST_PNEX_FLOW_CONFIG)
     return msgs
 
 
@@ -327,8 +327,8 @@ async def run_flow_with_msgs_ntimes(flows_obj: list[object],
         else:
             msg_injection = (injectee_node_id, msg)
         msgs_to_inject.append(msg_injection)
-    msgs = await edgelink.run_flows_once(nexpected, timeout, flows_obj, msgs_to_inject,
-                                         TEST_EDGELINLKD_CONFIG if config is None else config)
+    msgs = await pnex_flow.run_flows_once(nexpected, timeout, flows_obj, msgs_to_inject,
+                                         TEST_PNEX_FLOW_CONFIG if config is None else config)
     return msgs
 
 
@@ -379,7 +379,7 @@ async def run_flow_for_seconds_scheduled(flows_obj: list[object], msgs: list[obj
             injected = {key: value for key, value in msg.items() if key != 'delay_ms'}
             msg_injection = (injectee_node_id, injected, msg.get('delay_ms', 0.0))
         msgs_to_inject.append(msg_injection)
-    return await edgelink.run_flows_for_once(seconds, flows_obj, msgs_to_inject, TEST_EDGELINLKD_CONFIG)
+    return await pnex_flow.run_flows_for_once(seconds, flows_obj, msgs_to_inject, TEST_PNEX_FLOW_CONFIG)
 
 
 async def run_single_node_for_seconds(node_json: object, msgs: list[object] | None,

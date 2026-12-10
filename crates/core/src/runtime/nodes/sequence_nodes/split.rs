@@ -2,7 +2,7 @@
 // Based on Node-RED 4.0.9's 17-split.js.
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -68,7 +68,7 @@ fn parse_length(value: &serde_json::Value) -> crate::Result<usize> {
         .parse::<usize>()
         .ok()
         .filter(|n| *n > 0)
-        .ok_or_else(|| EdgelinkError::invalid_operation("Invalid split property: length must be positive"))
+        .ok_or_else(|| PnexFlowError::invalid_operation("Invalid split property: length must be positive"))
 }
 impl SplitNode {
     fn build(
@@ -88,11 +88,11 @@ impl SplitNode {
             "len" => SplitDelimiter::Length(parse_length(&config.split)?),
             "bin" => {
                 let parsed: serde_json::Value = serde_json::from_str(config.split.as_str().ok_or_else(|| {
-                    EdgelinkError::invalid_operation("Invalid split property: expected a binary array")
+                    PnexFlowError::invalid_operation("Invalid split property: expected a binary array")
                 })?)?;
                 let array = parsed
                     .as_array()
-                    .ok_or_else(|| EdgelinkError::invalid_operation("Invalid split property: not an array"))?;
+                    .ok_or_else(|| PnexFlowError::invalid_operation("Invalid split property: not an array"))?;
                 let bytes = array
                     .iter()
                     .map(|v| {
@@ -102,7 +102,7 @@ impl SplitNode {
                     .collect::<Vec<_>>();
                 if bytes.is_empty() {
                     return Err(
-                        EdgelinkError::NotSupported("Empty binary split delimiters are not supported".into()).into()
+                        PnexFlowError::NotSupported("Empty binary split delimiters are not supported".into()).into()
                     );
                 }
                 SplitDelimiter::Binary(bytes)
@@ -119,7 +119,7 @@ impl SplitNode {
                         .replace("\\0", "\0"),
                 )
             }
-            _ => return Err(EdgelinkError::NotSupported("Unsupported split delimiter type".into()).into()),
+            _ => return Err(PnexFlowError::NotSupported("Unsupported split delimiter type".into()).into()),
         };
         let array_length = parse_length(&config.array_split)?;
         Ok(Box::new(Self { base, config, delimiter, array_length, state: Mutex::new(SplitNodeState::default()) }))
@@ -204,7 +204,7 @@ impl SplitNode {
                             .chunks(*len)
                             .map(|chunk| {
                                 String::from_utf16(chunk).map_err(|_| {
-                                    EdgelinkError::NotSupported(
+                                    PnexFlowError::NotSupported(
                                         "Splitting a UTF-16 surrogate pair is not supported by UTF-8 messages".into(),
                                     )
                                     .into()
@@ -308,7 +308,7 @@ impl SplitNode {
                     state.counter += 1;
                 }
             }
-            Variant::Null => return Err(EdgelinkError::invalid_operation("Cannot split null as an object")),
+            Variant::Null => return Err(PnexFlowError::invalid_operation("Cannot split null as an object")),
             _ => {} // Node-RED drops scalar inputs and completes their unit of work.
         }
         Ok((out, released, defer))

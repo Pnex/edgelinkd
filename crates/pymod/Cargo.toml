@@ -1,10 +1,10 @@
 [package]
-name = "edgelink-pymod"
+name = "pnex-flow-pymod"
 version.workspace = true
 edition = "2024"
 
 [lib]
-name = "edgelink_pymod"
+name = "pnex_flow_pymod"
 crate-type = ["cdylib"]
 
 [dependencies]
@@ -18,10 +18,10 @@ config.workspace = true
 log4rs.workspace = true
 log.workspace = true
 
-edgelink-core = { path = "../../crates/core", default-features = true, features = [
+pnex-flow-core = { path = "../../crates/core", default-features = true, features = [
     "pymod", "default"
 ] }
 # Node plug-ins:
-edgelink-nodes-dummy = { path = "../../node-plugins/edgelink-nodes-dummy" }
-edgelink-nodes-serialport = { path = "../../node-plugins/edgelink-nodes-serialport" }
-edgelink-nodes-cbor = { path = "../../node-plugins/edgelink-nodes-cbor" }
+pnex-flow-nodes-dummy = { path = "../../node-plugins/pnex-flow-nodes-dummy" }
+pnex-flow-nodes-serialport = { path = "../../node-plugins/pnex-flow-nodes-serialport" }
+pnex-flow-nodes-cbor = { path = "../../node-plugins/pnex-flow-nodes-cbor" }

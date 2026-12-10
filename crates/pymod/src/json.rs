@@ -1,4 +1,4 @@
-use edgelink_core::runtime::model::{Msg, Variant};
+use pnex_flow_core::runtime::model::{Msg, Variant};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};

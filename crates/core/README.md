@@ -1,3 +1,3 @@
-# `edgelink_core`
+# `pnex_flow_core`
 
-The core code for EdgeLinkd project.
+The core code for PNeX Flow project.

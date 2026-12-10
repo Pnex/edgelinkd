@@ -397,7 +397,7 @@ fn finalise_row(output: &mut Vec<Vec<Cell>>, row: &mut Vec<Cell>, cell: &mut Str
 }
 
 fn invalid(message: String) -> anyhow::Error {
-    EdgelinkError::InvalidOperation(message).into()
+    PnexFlowError::InvalidOperation(message).into()
 }
 
 #[cfg(test)]

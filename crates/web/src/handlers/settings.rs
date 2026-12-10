@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Json},
 };
-use edgelink_core::runtime::paths;
+use pnex_flow_core::runtime::paths;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ pub async fn get_icons() -> Result<Json<Value>, StatusCode> {
     // Return a simulated icon list
     let icons = serde_json::json!({
         "node-red": ["arrow-in.svg", "arrow-out.svg", "debug.svg", "inject.svg", "function.svg"],
-        "edgelink": ["edge.svg", "link.svg"]
+        "pnex_flow": ["edge.svg", "link.svg"]
     });
 
     Ok(Json(icons))
@@ -126,7 +126,7 @@ pub async fn get_theme(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
     // Return Node-RED compatible theme list
     let mut jd = serde_json::json!({
         "page": {
-            "title": "EdgeLinkd",
+            "title": "PNeX Flow",
             "favicon": "favicon.ico",
             "tabicon": {
                 "icon": "red/images/node-red-icon-black.svg",
@@ -134,7 +134,7 @@ pub async fn get_theme(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
             }
         },
         "header": {
-            "title": "EdgeLinkd",
+            "title": "PNeX Flow",
             "image": "red/images/node-red.svg"
         },
         "asset": {
@@ -153,13 +153,13 @@ pub async fn get_theme(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
     Ok(Json(jd))
 }
 
-/// Third-party login is not offered by EdgeLinkd; never fabricate an access token.
+/// Third-party login is not offered by PNeX Flow; never fabricate an access token.
 pub async fn exchange_auth_code() -> (StatusCode, Json<Value>) {
     (
         StatusCode::NOT_IMPLEMENTED,
         Json(serde_json::json!({
             "error": "not_supported",
-            "message": "Third-party authentication code exchange is not supported by EdgeLinkd"
+            "message": "Third-party authentication code exchange is not supported by PNeX Flow"
         })),
     )
 }
@@ -188,10 +188,10 @@ pub async fn get_plugin_messages(Query(params): Query<HashMap<String, String>>) 
 
     // Plugin messages exist in English only
     let messages = serde_json::json!({
-        "edgelink": {
+        "pnex_flow": {
             "plugin": {
-                "name": "EdgeLinkd Plugin",
-                "description": "EdgeLinkd core plugin",
+                "name": "PNeX Flow Plugin",
+                "description": "PNeX Flow core plugin",
                 "version": "Version"
             }
         }

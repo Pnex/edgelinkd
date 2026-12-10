@@ -1,12 +1,12 @@
 ---
 name: port-node-red-node
-description: "Port a Node-RED node into EdgeLinkd the way this repo does it: implement the node in Rust under crates/core/src/runtime/nodes, mirror Node-RED's mocha spec as pytest tests under tests/, register the pair in scripts/specs_diff.json, then prove it with scripts/specs_diff.py. Also use it to finish, extend or debug an existing node, or to report which Node-RED spec tests are still missing."
-whenToUse: "A task asks to implement, port, complete or debug a Node-RED node in EdgeLinkd; to translate a Node-RED *_spec.js into the pytest suite; or to report and triage missing spec tests (tests/REDNODES-SPECS-DIFF.md)."
+description: "Port a Node-RED node into PNeX Flow the way this repo does it: implement the node in Rust under crates/core/src/runtime/nodes, mirror Node-RED's mocha spec as pytest tests under tests/, register the pair in scripts/specs_diff.json, then prove it with scripts/specs_diff.py. Also use it to finish, extend or debug an existing node, or to report which Node-RED spec tests are still missing."
+whenToUse: "A task asks to implement, port, complete or debug a Node-RED node in PNeX Flow; to translate a Node-RED *_spec.js into the pytest suite; or to report and triage missing spec tests (tests/REDNODES-SPECS-DIFF.md)."
 ---
 
-# Port a Node-RED node into EdgeLinkd
+# Port a Node-RED node into PNeX Flow
 
-EdgeLinkd re-implements Node-RED nodes in Rust, and mirrors Node-RED's own mocha
+PNeX Flow re-implements Node-RED nodes in Rust, and mirrors Node-RED's own mocha
 spec suite as pytest tests. For the behaviour we support, a node is only **done** when all
 three artifacts exist and the coverage checker agrees:
 
@@ -16,7 +16,7 @@ three artifacts exist and the coverage checker agrees:
 | 2 | Ported spec tests (one pytest test per upstream `it()`, skipped with a reason when out of scope) | `tests/nodes/<category>/test_<name>_node.py` |
 | 3 | Audit entry mapping the two | `scripts/specs_diff.json` |
 
-EdgeLinkd is embedded-first, so a node may deliberately support only part of its upstream
+PNeX Flow is embedded-first, so a node may deliberately support only part of its upstream
 behaviour. Behaviour we support must match Node-RED exactly; out-of-scope behaviour is still
 ported as a title and marked `@pytest.mark.skip(reason=...)` (see step 4). Never ship a
 half-working option that looks supported — see the design philosophy in `AGENTS.md`.
@@ -33,20 +33,20 @@ complete.)
 git submodule update --init --recursive     # populates 3rd-party/node-red (v4.0.9)
 (cd 3rd-party/node-red && npm install)      # mocha, needed by scripts/specs_diff.py
 pip install -r ./tests/requirements.txt     # pytest, pytest-asyncio, pytest-it, pytest-json-report, ...
-cargo build --all                           # also builds the edgelink_pymod Python extension
+cargo build --all                           # also builds the pnex_flow_pymod Python extension
 ```
 
-The pytest suite does **not** run the `edgelinkd` binary: `tests/__init__.py` loads
-`target/<EDGELINK_BUILD_TARGET>/<EDGELINK_BUILD_PROFILE>/edgelink_pymod.{pyd,dll,so}`,
+The pytest suite does **not** run the `pnex-flow` binary: `tests/__init__.py` loads
+`target/<PNEX_FLOW_BUILD_TARGET>/<PNEX_FLOW_BUILD_PROFILE>/pnex_flow_pymod.{pyd,dll,so}`,
 so those two env vars must match the way you built:
 
 ```powershell
-$env:EDGELINK_BUILD_TARGET=""; $env:EDGELINK_BUILD_PROFILE="debug"   # default: target/debug
+$env:PNEX_FLOW_BUILD_TARGET=""; $env:PNEX_FLOW_BUILD_PROFILE="debug"   # default: target/debug
 pytest ./tests/nodes/<category>/test_<name>_node.py -v
 ```
 
 CI uses `cargo build --profile ci --workspace --features full` with
-`EDGELINK_BUILD_PROFILE=ci`; see `.github/workflows/CICD.yml`.
+`PNEX_FLOW_BUILD_PROFILE=ci`; see `.github/workflows/CICD.yml`.
 
 ## Step 1 — Read the two upstream files
 
@@ -150,7 +150,7 @@ python scripts/specs_diff.py "$PWD/3rd-party/node-red" -o tests/REDNODES-SPECS-D
 
 cargo fmt --check
 cargo clippy --all-features --tests --all
-cargo test -p edgelink-core           # or: cargo test --workspace --features full
+cargo test -p pnex-flow-core           # or: cargo test --workspace --features full
 ```
 
 Read the checker's output for your node: `[✓] "range" (13/13)` means complete, `[×]`
@@ -180,7 +180,7 @@ tracked — refresh it deliberately only when it is part of the change you inten
 - **Half-working behaviour that looks supported.** An option that is accepted and then
   ignored, a `todo!()`, or a fabricated value is worse than an honest gap, because the user
   cannot tell the difference. When a code path reaches something we do not support, return
-  `EdgelinkError::NotSupported` (or a node error/status) — and port the corresponding spec as
+  `PnexFlowError::NotSupported` (or a node error/status) — and port the corresponding spec as
   a `skip` carrying the reason.
 - **Never copy an upstream node id into flow JSON.** An `ElementId` is a `u64` written in hex
   (1..16 digits), so a copied id (`n1`, `splitNode1`) — and even a hex-encoded long name —

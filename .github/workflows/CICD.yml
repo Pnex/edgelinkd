@@ -90,9 +90,9 @@ jobs:
         run: cargo check --workspace
       - name: Cargo check (minimal feature sets)
         run: |
-          cargo check -p edgelink-core --no-default-features --features core
-          cargo check -p edgelink-core --no-default-features --features core,js
-          cargo check -p edgelink-core --no-default-features --features core,jsonata
+          cargo check -p pnex-flow-core --no-default-features --features core
+          cargo check -p pnex-flow-core --no-default-features --features core,js
+          cargo check -p pnex-flow-core --no-default-features --features core,jsonata
 
   build-and-test-windows:
     name: Build and Test on Windows
@@ -246,17 +246,17 @@ jobs:
 
       - name: Run Python tests
         env:
-          EDGELINK_BUILD_TARGET: ${{ matrix.target }}
-          EDGELINK_BUILD_PROFILE: ci
-          EDGELINK_FILE_ENCODINGS_LEGACY: '1'
+          PNEX_FLOW_BUILD_TARGET: ${{ matrix.target }}
+          PNEX_FLOW_BUILD_PROFILE: ci
+          PNEX_FLOW_FILE_ENCODINGS_LEGACY: '1'
         run: pytest ./tests -v
 
       - name: Generate Node-RED spec coverage JSON
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
-          EDGELINK_BUILD_TARGET: ${{ matrix.target }}
-          EDGELINK_BUILD_PROFILE: ci
-          EDGELINK_FILE_ENCODINGS_LEGACY: '1'
+          PNEX_FLOW_BUILD_TARGET: ${{ matrix.target }}
+          PNEX_FLOW_BUILD_PROFILE: ci
+          PNEX_FLOW_FILE_ENCODINGS_LEGACY: '1'
         run: |
           python ./scripts/specs_diff.py 3rd-party/node-red \
             --json-output ./specs-report.json \
@@ -339,24 +339,24 @@ jobs:
       - name: Setup cross-compilation tools for ARM 64
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: |
-          echo "EDGELINK_TOOLCHAIN_TRIPLE=aarch64-linux-gnu" >> $GITHUB_ENV
-          echo "EDGELINK_QEMU_CMD=qemu-aarch64-static" >> $GITHUB_ENV
+          echo "PNEX_FLOW_TOOLCHAIN_TRIPLE=aarch64-linux-gnu" >> $GITHUB_ENV
+          echo "PNEX_FLOW_QEMU_CMD=qemu-aarch64-static" >> $GITHUB_ENV
           echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
           sudo apt-get install -y libc6-arm64-cross
 
       - name: Setup cross-compilation tools for ARM 32 (gnueabihf)
         if: matrix.target == 'armv7-unknown-linux-gnueabihf'
         run: |
-          echo "EDGELINK_TOOLCHAIN_TRIPLE=arm-linux-gnueabihf" >> $GITHUB_ENV
-          echo "EDGELINK_QEMU_CMD=qemu-arm-static" >> $GITHUB_ENV
+          echo "PNEX_FLOW_TOOLCHAIN_TRIPLE=arm-linux-gnueabihf" >> $GITHUB_ENV
+          echo "PNEX_FLOW_QEMU_CMD=qemu-arm-static" >> $GITHUB_ENV
           echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
           sudo apt-get install -y libc6-armhf-cross
 
       - name: Setup cross-compilation tools for ARM 32 (gnueabi)
         if: matrix.target == 'armv7-unknown-linux-gnueabi'
         run: |
-          echo "EDGELINK_TOOLCHAIN_TRIPLE=arm-linux-gnueabi" >> $GITHUB_ENV
-          echo "EDGELINK_QEMU_CMD=qemu-arm-static" >> $GITHUB_ENV
+          echo "PNEX_FLOW_TOOLCHAIN_TRIPLE=arm-linux-gnueabi" >> $GITHUB_ENV
+          echo "PNEX_FLOW_QEMU_CMD=qemu-arm-static" >> $GITHUB_ENV
           echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
           sudo apt-get install -y libc6-armel-cross
 
@@ -370,20 +370,20 @@ jobs:
           npm run build
 
       - name: Cross build
-        run: cross build --workspace --profile ci --target ${{ matrix.target }} --features full --exclude edgelink-pymod
+        run: cross build --workspace --profile ci --target ${{ matrix.target }} --features full --exclude pnex-flow-pymod
         env:
-          EDGELINK_NODE_RED_PREBUILT: '1'
+          PNEX_FLOW_NODE_RED_PREBUILT: '1'
 
       - name: Cross build tests without running
-        run: cross test --workspace --profile ci --target ${{ matrix.target }} --features full --exclude edgelink-pymod --no-run --message-format=json | tee ./target/${{ matrix.target }}/ci/cargo-build-test.json
+        run: cross test --workspace --profile ci --target ${{ matrix.target }} --features full --exclude pnex-flow-pymod --no-run --message-format=json | tee ./target/${{ matrix.target }}/ci/cargo-build-test.json
         env:
-          EDGELINK_NODE_RED_PREBUILT: '1'
+          PNEX_FLOW_NODE_RED_PREBUILT: '1'
 
       - name: Run unit tests in QEMU ARM
-        run: python3 ./scripts/cross-unittest.py ${{ env.EDGELINK_QEMU_CMD }} ${{ env.EDGELINK_TOOLCHAIN_TRIPLE }} ./target/${{ matrix.target }}/ci/cargo-build-test.json --target-triple ${{ matrix.target }}
+        run: python3 ./scripts/cross-unittest.py ${{ env.PNEX_FLOW_QEMU_CMD }} ${{ env.PNEX_FLOW_TOOLCHAIN_TRIPLE }} ./target/${{ matrix.target }}/ci/cargo-build-test.json --target-triple ${{ matrix.target }}
         env:
-          EDGELINK_TOOLCHAIN_TRIPLE: ${{ env.EDGELINK_TOOLCHAIN_TRIPLE }}
-          EDGELINK_QEMU_CMD: ${{ env.EDGELINK_QEMU_CMD }}
+          PNEX_FLOW_TOOLCHAIN_TRIPLE: ${{ env.PNEX_FLOW_TOOLCHAIN_TRIPLE }}
+          PNEX_FLOW_QEMU_CMD: ${{ env.PNEX_FLOW_QEMU_CMD }}
 
   clippy:
     name: Clippy
@@ -478,7 +478,7 @@ jobs:
           body: |
             Automated nightly build for dev branch.
             Built on: ${{ steps.date.outputs.date }}
-          files: build-out/edgelinkd-dist-x86_64-pc-windows-msvc-nightly-*.zip
+          files: build-out/pnex-flow-dist-x86_64-pc-windows-msvc-nightly-*.zip
           prerelease: true
           overwrite_files: true
           fail_on_unmatched_files: true
@@ -522,7 +522,7 @@ jobs:
         run: cargo build --release --workspace --target x86_64-pc-windows-msvc
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          EDGELINK_VERSION: ${{ github.ref_name }}
+          PNEX_FLOW_VERSION: ${{ github.ref_name }}
 
       - name: Install packaging dependencies
         run: pip install tomlkit
@@ -540,12 +540,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: EdgeLinkd ${{ github.ref_name }}
+          name: PNeX Flow ${{ github.ref_name }}
           body: |
-            EdgeLinkd release ${{ github.ref_name }}.
+            PNeX Flow release ${{ github.ref_name }}.
             Built from tag ${{ github.ref_name }} at ${{ github.sha }}.
           files: |
-            build-out/edgelinkd-dist-x86_64-pc-windows-msvc-*.zip
+            build-out/pnex-flow-dist-x86_64-pc-windows-msvc-*.zip
             spec-report/specs-report.json
           prerelease: ${{ contains(github.ref_name, '-beta.') }}
           overwrite_files: true
@@ -603,14 +603,14 @@ jobs:
         run: cargo build --release --workspace --target ${{ matrix.target }} --features full
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          EDGELINK_VERSION: ${{ github.ref_name }}
+          PNEX_FLOW_VERSION: ${{ github.ref_name }}
 
       - name: Build ARM Linux release
         if: matrix.target != 'x86_64-unknown-linux-gnu'
-        run: cross build --release --workspace --target ${{ matrix.target }} --features full --exclude edgelink-pymod
+        run: cross build --release --workspace --target ${{ matrix.target }} --features full --exclude pnex-flow-pymod
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          EDGELINK_NODE_RED_PREBUILT: '1'
+          PNEX_FLOW_NODE_RED_PREBUILT: '1'
 
       - name: Install packaging dependencies
         run: pip install tomlkit
@@ -624,11 +624,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: EdgeLinkd ${{ github.ref_name }}
+          name: PNeX Flow ${{ github.ref_name }}
           body: |
-            EdgeLinkd release ${{ github.ref_name }}.
+            PNeX Flow release ${{ github.ref_name }}.
             Built from tag ${{ github.ref_name }} at ${{ github.sha }}.
-          files: build-out/edgelinkd-dist-${{ matrix.target }}-*.tar.gz
+          files: build-out/pnex-flow-dist-${{ matrix.target }}-*.tar.gz
           prerelease: ${{ contains(github.ref_name, '-beta.') }}
           overwrite_files: true
           fail_on_unmatched_files: true

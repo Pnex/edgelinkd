@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use propex::PropexSegment;
 use tokio::sync::RwLock;
 
-use super::{EdgelinkError, ElementId, GLOBAL_CONTEXT_NAME, Variant};
+use super::{ElementId, GLOBAL_CONTEXT_NAME, PnexFlowError, Variant};
 use crate::Result;
 use crate::runtime::context::*;
 
@@ -50,7 +50,7 @@ impl Usage {
 
     fn check(&self, projected: usize) -> Result<()> {
         if projected > CONTEXT_STORE_BUDGET_BYTES {
-            return Err(EdgelinkError::InvalidOperation(format!(
+            return Err(PnexFlowError::InvalidOperation(format!(
                 "Context store is full: the write would hold about {projected} bytes, over the {CONTEXT_STORE_BUDGET_BYTES} byte budget"
             ))
             .into());
@@ -77,7 +77,7 @@ fn top_key(path: &[PropexSegment]) -> Result<String> {
     match path.first() {
         Some(PropexSegment::Property(key)) => Ok(key.to_string()),
         Some(PropexSegment::Index(index)) => Ok(index.to_string()),
-        _ => Err(EdgelinkError::BadArgument("path").into()),
+        _ => Err(PnexFlowError::BadArgument("path").into()),
     }
 }
 
@@ -141,7 +141,7 @@ impl ContextStore for MemoryContextStore {
         {
             return Ok(value.clone());
         }
-        Err(EdgelinkError::OutOfRange.into())
+        Err(PnexFlowError::OutOfRange.into())
     }
 
     async fn get_many(&self, scope: &str, keys: &[&str]) -> Result<Vec<Variant>> {
@@ -155,7 +155,7 @@ impl ContextStore for MemoryContextStore {
             }
             return Ok(result);
         }
-        Err(EdgelinkError::OutOfRange.into())
+        Err(PnexFlowError::OutOfRange.into())
     }
 
     async fn get_keys(&self, scope: &str) -> Result<Vec<String>> {
@@ -163,7 +163,7 @@ impl ContextStore for MemoryContextStore {
         if let Some(scope_map) = scopes.get(scope) {
             return Ok(scope_map.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
         }
-        Err(EdgelinkError::OutOfRange.into())
+        Err(PnexFlowError::OutOfRange.into())
     }
 
     async fn set_one(&self, scope: &str, path: &[PropexSegment], value: Variant) -> Result<()> {
@@ -204,10 +204,10 @@ impl ContextStore for MemoryContextStore {
                 }
                 return Ok(value);
             } else {
-                return Err(EdgelinkError::OutOfRange.into());
+                return Err(PnexFlowError::OutOfRange.into());
             }
         }
-        Err(EdgelinkError::OutOfRange.into())
+        Err(PnexFlowError::OutOfRange.into())
     }
 
     async fn delete(&self, scope: &str) -> Result<()> {

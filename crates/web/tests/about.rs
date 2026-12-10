@@ -1,14 +1,15 @@
 use axum::response::IntoResponse;
-use edgelink_web::handlers::about::{about_markdown, get_about};
+use pnex_flow_web::handlers::about::{about_markdown, get_about};
 
 #[test]
-fn about_markdown_identifies_edgelinkd_and_preserves_attributions() {
+fn about_markdown_identifies_pnex_flow_and_preserves_attributions() {
     let about = about_markdown();
 
     for required in [
-        "EdgeLinkd",
+        "PNeX Flow",
         "Wei Li",
-        "oldrev.github.io/edgelinkd",
+        "github.com/oldrev/edgelinkd",
+        "not affiliated",
         "oldrev@gmail.com",
         "OpenJS Foundation",
         "Apache License, Version 2.0",

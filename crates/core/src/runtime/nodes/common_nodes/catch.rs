@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[flow_node("catch", red_name = "catch")]
 #[derive(Debug)]

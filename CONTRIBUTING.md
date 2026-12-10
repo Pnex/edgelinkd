@@ -1,6 +1,6 @@
-# Contributing to EdgeLink
+# Contributing to PNeX Flow
 
-Thank you for considering contributing to EdgeLink! We appreciate your interest and effort in helping to improve this project. This document outlines the guidelines and steps to follow when contributing to the project.
+Thank you for considering contributing to PNeX Flow! We appreciate your interest and effort in helping to improve this project. This document outlines the guidelines and steps to follow when contributing to the project.
 
 ## Table of Contents
 
@@ -73,7 +73,7 @@ To set up your development environment, follow these steps:
    ```
 2. **Install dependencies for Python tests (Optional)**:
    ```
-   cd edgelink
+   cd pnex_flow
    pip -U -r ./tests/requirements.txt
    ```
 3. **Run the CLI program**:
@@ -133,4 +133,4 @@ Feel free to join our community discussions on [Discord](https://discord.gg/TODO
 
 ---
 
-Thank you for contributing to EdgeLink! Your efforts help make this project better for everyone.
+Thank you for contributing to PNeX Flow! Your efforts help make this project better for everyone.

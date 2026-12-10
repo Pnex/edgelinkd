@@ -1304,13 +1304,13 @@ class TestEncodeObjectOfObject:
             "type": "Buffer", "data": [7] * 10, "__enc__": True, "length": 100,
         }
 
-    @pytest.mark.skip(reason="EdgeLinkd's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
+    @pytest.mark.skip(reason="PNeX Flow's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
     @pytest.mark.asyncio
     @pytest.mark.it('restores Buffer toJSON after encoding')
     async def test_buffer_to_json_restored_after_encoding(self):
         pass
 
-    @pytest.mark.skip(reason="EdgeLinkd's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
+    @pytest.mark.skip(reason="PNeX Flow's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
     @pytest.mark.asyncio
     @pytest.mark.it('restores Buffer toJSON when encoding is terminated')
     async def test_buffer_to_json_restored_after_termination(self):
@@ -1691,7 +1691,7 @@ class TestAdditional1:
 
 @pytest.mark.describe('@node-red/util/util evaluateJSONataExpression null prototype results')
 class TestAdditional2:
-    @pytest.mark.skip(reason="Node.js Buffer identity cannot cross the Msg/Variant bridge; EdgeLinkd uses Uint8Array bytes")
+    @pytest.mark.skip(reason="Node.js Buffer identity cannot cross the Msg/Variant bridge; PNeX Flow uses Uint8Array bytes")
     @pytest.mark.asyncio
     @pytest.mark.it('leaves a Buffer in the result untouched')
     async def test_additional_0002(self):

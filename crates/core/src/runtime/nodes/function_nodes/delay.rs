@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 // Helper function to deserialize string or number as f64
 fn deserialize_string_or_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
@@ -1146,7 +1146,7 @@ impl FlowNodeBehavior for DelayNode {
             let msg = match self.recv_msg(cancel.clone()).await {
                 Ok(msg) => msg,
                 Err(ref err) => {
-                    if let Some(EdgelinkError::TaskCancelled) = err.downcast_ref::<EdgelinkError>() {
+                    if let Some(PnexFlowError::TaskCancelled) = err.downcast_ref::<PnexFlowError>() {
                         break;
                     }
                     log::warn!("[{}:{}] {}", self.type_str(), self.name(), err);

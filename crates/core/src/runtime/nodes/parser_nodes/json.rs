@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 enum JsonAction {
@@ -99,7 +99,7 @@ impl JsonNode {
                     .with_draft(draft)
                     .should_validate_formats(true)
                     .build(&variant_to_json_value(schema))
-                    .map_err(|_| crate::EdgelinkError::InvalidOperation("json.errors.schema-error-compile".into()))
+                    .map_err(|_| crate::PnexFlowError::InvalidOperation("json.errors.schema-error-compile".into()))
             })
             .transpose()?;
 
@@ -117,7 +117,7 @@ impl JsonNode {
                 let instance = match &value {
                     Variant::String(text) => variant_to_json_value(&self.parse_json_string(text)?),
                     Variant::Bytes(bytes) => serde_json::from_slice(bytes).map_err(|error| {
-                        crate::EdgelinkError::InvalidOperation(format!("JSON parse error: {error}"))
+                        crate::PnexFlowError::InvalidOperation(format!("JSON parse error: {error}"))
                     })?,
                     _ => variant_to_json_value(&value),
                 };
@@ -144,7 +144,7 @@ impl JsonNode {
                         .join(", ");
                     msg_guard.set("schemaError".into(), json_value_to_variant(JsonValue::Array(errors)));
                     return Err(
-                        crate::EdgelinkError::InvalidOperation(format!("json.errors.schema-error: {details}")).into()
+                        crate::PnexFlowError::InvalidOperation(format!("json.errors.schema-error: {details}")).into()
                     );
                 }
                 msg_guard.remove("schema");
@@ -166,7 +166,7 @@ impl JsonNode {
                             // Handle byte arrays (like Node.js Buffer)
                             match String::from_utf8(bytes.clone()) {
                                 Ok(utf8_string) => self.parse_json_string(&utf8_string),
-                                Err(_) => Err(crate::EdgelinkError::InvalidOperation(
+                                Err(_) => Err(crate::PnexFlowError::InvalidOperation(
                                     "Buffer contains invalid UTF-8".to_string(),
                                 )
                                 .into()),
@@ -190,7 +190,7 @@ impl JsonNode {
                             // Handle byte arrays
                             match String::from_utf8(bytes.clone()) {
                                 Ok(utf8_string) => self.parse_json_string(&utf8_string),
-                                Err(_) => Err(crate::EdgelinkError::InvalidOperation(
+                                Err(_) => Err(crate::PnexFlowError::InvalidOperation(
                                     "Buffer contains invalid UTF-8".to_string(),
                                 )
                                 .into()),
@@ -203,10 +203,10 @@ impl JsonNode {
                                 .map(|v| match v {
                                     Variant::Number(n) => {
                                         n.as_u64().and_then(|n| if n <= 255 { Some(n as u8) } else { None }).ok_or_else(
-                                            || crate::EdgelinkError::InvalidOperation("Invalid byte value".to_string()),
+                                            || crate::PnexFlowError::InvalidOperation("Invalid byte value".to_string()),
                                         )
                                     }
-                                    _ => Err(crate::EdgelinkError::InvalidOperation(
+                                    _ => Err(crate::PnexFlowError::InvalidOperation(
                                         "Buffer array must contain only numbers".to_string(),
                                     )),
                                 })
@@ -215,7 +215,7 @@ impl JsonNode {
                             match bytes {
                                 Ok(byte_vec) => match String::from_utf8(byte_vec) {
                                     Ok(utf8_string) => self.parse_json_string(&utf8_string),
-                                    Err(_) => Err(crate::EdgelinkError::InvalidOperation(
+                                    Err(_) => Err(crate::PnexFlowError::InvalidOperation(
                                         "Buffer contains invalid UTF-8".to_string(),
                                     )
                                     .into()),
@@ -259,7 +259,7 @@ impl JsonNode {
     fn parse_json_string(&self, s: &str) -> crate::Result<Variant> {
         match serde_json::from_str::<JsonValue>(s) {
             Ok(parsed_json) => Ok(json_value_to_variant(parsed_json)),
-            Err(e) => Err(crate::EdgelinkError::InvalidOperation(format!("JSON parse error: {e}")).into()),
+            Err(e) => Err(crate::PnexFlowError::InvalidOperation(format!("JSON parse error: {e}")).into()),
         }
     }
 
@@ -270,10 +270,10 @@ impl JsonNode {
         let json_value = variant_to_json_value(value);
         let json_string = if self.config.pretty {
             serde_json::to_string_pretty(&json_value)
-                .map_err(|e| crate::EdgelinkError::InvalidOperation(format!("JSON stringify error: {e}")))?
+                .map_err(|e| crate::PnexFlowError::InvalidOperation(format!("JSON stringify error: {e}")))?
         } else {
             serde_json::to_string(&json_value)
-                .map_err(|e| crate::EdgelinkError::InvalidOperation(format!("JSON stringify error: {e}")))?
+                .map_err(|e| crate::PnexFlowError::InvalidOperation(format!("JSON stringify error: {e}")))?
         };
         Ok(Variant::String(json_string))
     }
@@ -317,7 +317,7 @@ impl JsonNode {
 }
 
 /// Local Draft 6/7 schemas fit the embedded runtime; external resolution does not.
-fn check_schema_scope(schema: &JsonValue) -> Result<(), crate::EdgelinkError> {
+fn check_schema_scope(schema: &JsonValue) -> Result<(), crate::PnexFlowError> {
     if let JsonValue::Object(properties) = schema {
         if let Some(JsonValue::String(uri)) = properties.get("$schema")
             && !matches!(
@@ -325,12 +325,12 @@ fn check_schema_scope(schema: &JsonValue) -> Result<(), crate::EdgelinkError> {
                 "http://json-schema.org/draft-06/schema" | "http://json-schema.org/draft-07/schema"
             )
         {
-            return Err(crate::EdgelinkError::NotSupported(format!("JSON schema draft: {uri}")));
+            return Err(crate::PnexFlowError::NotSupported(format!("JSON schema draft: {uri}")));
         }
         if let Some(JsonValue::String(reference)) = properties.get("$ref")
             && !reference.starts_with('#')
         {
-            return Err(crate::EdgelinkError::NotSupported(
+            return Err(crate::PnexFlowError::NotSupported(
                 "External JSON schema references require an unavailable resolver".into(),
             ));
         }

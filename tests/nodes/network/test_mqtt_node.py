@@ -30,7 +30,7 @@ def _v5_flow():
     return flow
 
 
-async def _roundtrip(payload, datatype, expected, topic="edgelinkd/spec"):
+async def _roundtrip(payload, datatype, expected, topic="pnex-flow/spec"):
     async with mqtt_broker(port=0) as (host, port):
         tab, broker = red_id("spec.tab"), red_id("spec.broker")
         out, incoming, collector = red_id("spec.out"), red_id("spec.in"), red_id("spec.collector")
@@ -50,7 +50,7 @@ async def _roundtrip(payload, datatype, expected, topic="edgelinkd/spec"):
         await asyncio.sleep(0.5)
 
 
-async def _buffer_roundtrip(payload, datatype, expected, topic="edgelinkd/buffer"):
+async def _buffer_roundtrip(payload, datatype, expected, topic="pnex-flow/buffer"):
     async with mqtt_broker(port=0) as (host, port):
         tab, broker = red_id("buffer.tab"), red_id("buffer.broker")
         fn, out, incoming, collector = (red_id(name) for name in
@@ -76,7 +76,7 @@ async def _v5_roundtrip(payload, datatype, content_type, expected, *, buffer_pay
     async with mqtt5_broker() as (host, port, _broker):
         tab, broker = red_id("v5.tab"), red_id("v5.broker")
         out, incoming, collector = (red_id(name) for name in ("v5.out", "v5.in", "v5.collector"))
-        topic = "edgelinkd/v5/" + red_id("topic")
+        topic = "pnex-flow/v5/" + red_id("topic")
         start, wires = out, [[]]
         flows = [
             {"id": broker, "type": "mqtt-broker", "broker": host, "port": port, "protocolVersion": 5},
@@ -120,10 +120,10 @@ async def _action_flow(host, port, dynamic=False):
         {"id": broker, "type": "mqtt-broker", "broker": host, "port": port, "autoConnect": True},
         {"id": tab, "type": "tab"},
         {"id": incoming, "z": tab, "type": "mqtt in", "broker": broker,
-         "topic": "edgelinkd/action", "inputs": 1 if dynamic else 0,
+         "topic": "pnex-flow/action", "inputs": 1 if dynamic else 0,
          "datatype": "utf8", "wires": [[collector]]},
         {"id": outgoing, "z": tab, "type": "mqtt out", "broker": broker,
-         "topic": "edgelinkd/action", "wires": [[]]},
+         "topic": "pnex-flow/action", "wires": [[]]},
         {"id": collector, "z": tab, "type": "test-once"},
     ]
     return flows, incoming, outgoing
@@ -134,7 +134,7 @@ async def _action_flow(host, port, dynamic=False):
 @pytest.mark.describe("MQTT Nodes")
 @pytest.mark.timeout(20)
 class TestMqttNodes:
-    @pytest.mark.skip(reason="The upstream test invokes broker-config setOptions directly; EdgeLinkd broker config is immutable after deploy and dynamic broker reconfiguration is not implemented")
+    @pytest.mark.skip(reason="The upstream test invokes broker-config setOptions directly; PNeX Flow broker config is immutable after deploy and dynamic broker reconfiguration is not implemented")
     @pytest.mark.asyncio
     @pytest.mark.it('should use the url from a repeated "connect" action')
     async def test_repeated_connect_preserves_url(self):
@@ -349,17 +349,17 @@ class TestMqttNodes:
                  "port": port, "autoConnect": True, "protocolVersion": 4},
                 {"id": tab, "type": "tab"},
                 {"id": out, "z": tab, "type": "mqtt out", "name": "out", "broker": broker,
-                 "topic": "edgelinkd/test", "qos": "0", "wires": [[]]},
+                 "topic": "pnex-flow/test", "qos": "0", "wires": [[]]},
                 {"id": incoming, "z": tab, "type": "mqtt in", "name": "in", "broker": broker,
-                 "topic": "edgelinkd/test", "datatype": "utf8", "wires": [[collector]]},
+                 "topic": "pnex-flow/test", "datatype": "utf8", "wires": [[collector]]},
                 {"id": collector, "z": tab, "type": "test-once"},
             ]
             messages = await run_flow_for_seconds_scheduled(
-                flows, [{"nid": out, "msg": {"payload": "hello", "topic": "edgelinkd/test"}, "delay_ms": 500}], 3
+                flows, [{"nid": out, "msg": {"payload": "hello", "topic": "pnex-flow/test"}, "delay_ms": 500}], 3
             )
             assert len(messages) == 1
             assert messages[0]["payload"] == "hello"
-            assert messages[0]["topic"] == "edgelinkd/test"
+            assert messages[0]["topic"] == "pnex-flow/test"
 
     @pytest.mark.asyncio
     @pytest.mark.timeout(20)
@@ -432,14 +432,14 @@ class TestMqttNodes:
                 {"id": broker, "type": "mqtt-broker", "broker": host, "port": port},
                 {"id": tab, "type": "tab"},
                 {"id": out, "z": tab, "type": "mqtt out", "broker": broker,
-                 "topic": "edgelinkd/invalid-json", "wires": [[]]},
+                 "topic": "pnex-flow/invalid-json", "wires": [[]]},
                 {"id": incoming, "z": tab, "type": "mqtt in", "broker": broker, "qos": "2",
-                 "topic": "edgelinkd/invalid-json", "datatype": "json", "wires": [[]]},
+                 "topic": "pnex-flow/invalid-json", "datatype": "json", "wires": [[]]},
                 {"id": catcher, "z": tab, "type": "catch", "wires": [[collector]]},
                 {"id": collector, "z": tab, "type": "test-once"},
             ]
             messages = await run_flow_for_seconds_scheduled(
-                flows, [{"nid": out, "msg": {"payload": "{bad json", "topic": "edgelinkd/invalid-json"},
+                flows, [{"nid": out, "msg": {"payload": "{bad json", "topic": "pnex-flow/invalid-json"},
                            "delay_ms": 500}], 2)
             assert len(messages) == 1
             assert messages[0]["error"]["source"]["type"] == "mqtt in"
@@ -522,13 +522,13 @@ class TestMqttNodes:
                 {"id": filter_node, "z": tab, "type": "function",
                  "func": "if (msg.subscriptions) return null; return msg;", "wires": [[collector]]},
                 {"id": outgoing, "z": tab, "type": "mqtt out", "broker": broker,
-                 "topic": "edgelinkd/dynamic", "wires": [[]]},
+                 "topic": "pnex-flow/dynamic", "wires": [[]]},
                 {"id": collector, "z": tab, "type": "test-once"},
             ]
             scheduled = [
                 {"nid": incoming, "msg": {"action": "connect"}, "delay_ms": 0},
-                {"nid": incoming, "msg": {"action": "subscribe", "topic": "edgelinkd/dynamic"}, "delay_ms": 200},
-                {"nid": outgoing, "msg": {"payload": "dynamic", "topic": "edgelinkd/dynamic"}, "delay_ms": 600},
+                {"nid": incoming, "msg": {"action": "subscribe", "topic": "pnex-flow/dynamic"}, "delay_ms": 200},
+                {"nid": outgoing, "msg": {"payload": "dynamic", "topic": "pnex-flow/dynamic"}, "delay_ms": 600},
             ]
             messages = await run_flow_for_seconds_scheduled(flows, scheduled, 2)
             assert len(messages) == 1 and messages[0]["payload"] == "dynamic"
@@ -559,7 +559,7 @@ class TestMqttNodes:
         async with mqtt_broker(port=0) as (host, port):
             tab, broker = red_id("birth.tab"), red_id("birth.broker")
             incoming, collector = red_id("birth.in"), red_id("birth.collector")
-            topic = "edgelinkd/lifecycle/birth"
+            topic = "pnex-flow/lifecycle/birth"
             flows = [
                 {"id": broker, "type": "mqtt-broker", "broker": host, "port": port,
                  "birthTopic": topic, "birthPayload": "broker birth", "birthQos": 2},
@@ -581,13 +581,13 @@ class TestMqttNodes:
             tab, broker = red_id("bad-birth.tab"), red_id("bad-birth.broker")
             incoming, catcher, collector = (red_id(name) for name in
                 ("bad-birth.in", "bad-birth.catch", "bad-birth.collector"))
-            topic = "edgelinkd/lifecycle/bad-birth#"
+            topic = "pnex-flow/lifecycle/bad-birth#"
             flows = [
                 {"id": broker, "type": "mqtt-broker", "broker": host, "port": port,
                  "autoConnect": False, "birthTopic": topic, "birthPayload": "broker connected", "birthQos": 2},
                 {"id": tab, "type": "tab"},
                 {"id": incoming, "z": tab, "type": "mqtt in", "broker": broker,
-                 "topic": "edgelinkd/lifecycle/unused", "datatype": "utf8", "wires": [[]]},
+                 "topic": "pnex-flow/lifecycle/unused", "datatype": "utf8", "wires": [[]]},
                 {"id": catcher, "z": tab, "type": "catch", "scope": [incoming], "wires": [[collector]]},
                 {"id": collector, "z": tab, "type": "test-once"},
             ]
@@ -605,7 +605,7 @@ class TestMqttNodes:
             listener_broker, sender_broker = red_id("close.listener.broker"), red_id("close.sender.broker")
             incoming, outgoing, collector = (red_id(name) for name in
                 ("close.in", "close.out", "close.collector"))
-            topic = "edgelinkd/lifecycle/close"
+            topic = "pnex-flow/lifecycle/close"
             flows = [
                 {"id": listener_broker, "type": "mqtt-broker", "broker": host, "port": port},
                 {"id": sender_broker, "type": "mqtt-broker", "broker": host, "port": port,
@@ -635,7 +635,7 @@ class TestMqttNodes:
             listener_broker, sender_broker = red_id("will.listener"), red_id("will.sender")
             incoming, outgoing, collector = (red_id(name) for name in
                 ("will.in", "will.out", "will.collector"))
-            topic = "edgelinkd/lifecycle/will"
+            topic = "pnex-flow/lifecycle/will"
             flows = [
                 {"id": listener_broker, "type": "mqtt-broker", "broker": host, "port": port},
                 {"id": sender_broker, "type": "mqtt-broker", "broker": host, "port": port,
@@ -672,7 +672,7 @@ class TestMqttNodes:
             listener_broker, sender_broker = red_id("v5-will.listener"), red_id("v5-will.sender")
             incoming, outgoing, collector = (red_id(name) for name in
                 ("v5-will.in", "v5-will.out", "v5-will.collector"))
-            topic = "edgelinkd/lifecycle/v5-will"
+            topic = "pnex-flow/lifecycle/v5-will"
             flows = [
                 {"id": listener_broker, "type": "mqtt-broker", "broker": host, "port": port, "protocolVersion": 5},
                 {"id": sender_broker, "type": "mqtt-broker", "broker": host, "port": port,

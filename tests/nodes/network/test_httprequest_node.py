@@ -111,7 +111,7 @@ class TestHttpRequestNode:
         @pytest.mark.it('should send the payload as the body of a POST as application/json')
         async def test_0003(self):
                 server, port, requests = await _start_http_server()
-                payload = {"name": "edgelink", "count": 2}
+                payload = {"name": "pnex_flow", "count": 2}
                 try:
                     msgs = await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "POST", "ret": "txt"}, msgs=[{"payload": payload}])
                     assert json.loads(requests[0]["body"].decode()) == payload

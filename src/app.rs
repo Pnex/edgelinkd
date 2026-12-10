@@ -5,11 +5,11 @@ use runtime::registry::RegistryHandle;
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 
-use edgelink_core::runtime::model::*;
-use edgelink_core::*;
+use pnex_flow_core::runtime::model::*;
+use pnex_flow_core::*;
 
 use crate::cliargs::CliArgs;
-use crate::env::EdgelinkEnv;
+use crate::env::PnexFlowEnv;
 use crate::flows::ensure_flows_file_exists;
 use crate::registry::create_registry;
 
@@ -26,15 +26,15 @@ pub struct App {
     engine: Arc<RwLock<Engine>>,
     msgs_to_inject: Mutex<Vec<MsgInjectionEntry>>,
     flows_path: String, // Store the resolved flows path
-    env: Arc<EdgelinkEnv>,
+    env: Arc<PnexFlowEnv>,
 }
 
 impl App {
     pub async fn new(
         _elargs: Arc<CliArgs>,
-        env: Arc<EdgelinkEnv>,
+        env: Arc<PnexFlowEnv>,
         _flows_path: Option<String>,
-    ) -> edgelink_core::Result<Self> {
+    ) -> pnex_flow_core::Result<Self> {
         let reg = create_registry()?;
 
         let msgs_to_inject = Vec::new();
@@ -117,7 +117,7 @@ impl App {
         &self.engine
     }
 
-    pub fn env(&self) -> &Arc<EdgelinkEnv> {
+    pub fn env(&self) -> &Arc<PnexFlowEnv> {
         &self.env
     }
 

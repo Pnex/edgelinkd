@@ -8,8 +8,8 @@ from tests import run_single_node_with_msgs_ntimes
 
 VECTORS = json.loads((Path(__file__).parents[2] / "resources/file_encodings.json").read_text(encoding="utf8"))["fixtures"]
 pytestmark = pytest.mark.skipif(
-    os.getenv("EDGELINK_FILE_ENCODINGS_LEGACY") != "1",
-    reason="optional file_encodings_legacy feature: build it and set EDGELINK_FILE_ENCODINGS_LEGACY=1",
+    os.getenv("PNEX_FLOW_FILE_ENCODINGS_LEGACY") != "1",
+    reason="optional file_encodings_legacy feature: build it and set PNEX_FLOW_FILE_ENCODINGS_LEGACY=1",
 )
 
 

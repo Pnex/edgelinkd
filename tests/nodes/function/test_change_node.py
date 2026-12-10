@@ -904,7 +904,7 @@ class TestChangeNode:
 # 10 reports invalid regex
 
         @pytest.mark.skip(reason="upstream asserts on a captured runtime log event (`helper.log()`), "
-                                 "which the pytest bridge cannot observe; EdgeLinkd also compiles the "
+                                 "which the pytest bridge cannot observe; PNeX Flow also compiles the "
                                  "regex while building the node, so an invalid one fails the deploy "
                                  "loudly instead of logging at runtime")
         @pytest.mark.asyncio

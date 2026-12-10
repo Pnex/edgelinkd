@@ -11,10 +11,10 @@ from pathlib import Path
 import zipfile
 
 EXCLUDE_PREFIXES = [
-    "libedgelink_pymod.so",
-    "libedgelink_macro.so",
-    "edgelink_pymod.dll",
-    "edgelink_macro.dll"
+    "libpnex_flow_pymod.so",
+    "libpnex_flow_macro.so",
+    "pnex_flow_pymod.dll",
+    "pnex_flow_macro.dll"
 ]
 
 try:
@@ -66,7 +66,7 @@ def copytree(src, dst):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Package EdgeLinkd for multiple targets")
+    parser = argparse.ArgumentParser(description="Package PNeX Flow for multiple targets")
     parser.add_argument(
         "--target",
         default="x86_64-pc-windows-msvc",
@@ -98,15 +98,15 @@ def main():
     is_windows = args.target.startswith("x86_64-pc-windows") or args.target.startswith("x86_64-pc-windows-gnu")
     is_linux = "linux" in args.target
     if is_nightly:
-        base_name = f"edgelinkd-dist-{args.target}-nightly-{dt_str}"
+        base_name = f"pnex-flow-dist-{args.target}-nightly-{dt_str}"
     elif is_beta:
         with (ROOT / "Cargo.toml").open(encoding="utf-8") as manifest:
             version = tomlkit.load(manifest)["workspace"]["package"]["version"]
         if args.version and args.version.removeprefix("v") != version:
             parser.error(f"Release version must match Cargo.toml: {version}")
-        base_name = f"edgelinkd-dist-{args.target}-{version}"
+        base_name = f"pnex-flow-dist-{args.target}-{version}"
     else:
-        base_name = f"edgelinkd-dist-{args.target}-{dt_str}"
+        base_name = f"pnex-flow-dist-{args.target}-{dt_str}"
     if is_windows:
         out_name = base_name + ".zip"
     elif is_linux:
@@ -118,8 +118,8 @@ def main():
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             # 2. Merge configuration files
-            merged_toml = tmp / "edgelinkd.toml"
-            merge_toml_files(ROOT / "edgelinkd.toml", ROOT / "edgelinkd.prod.toml", merged_toml)
+            merged_toml = tmp / "pnex-flow.toml"
+            merge_toml_files(ROOT / "pnex-flow.toml", ROOT / "pnex-flow.prod.toml", merged_toml)
 
             # 3. Copy README and LICENSE
             shutil.copy(ROOT / "README.md", tmp / "README.md")
@@ -130,7 +130,7 @@ def main():
             bin_dir.mkdir()
             # Executable and DLLs
             target_dir = ROOT / "target" / args.target / args.mode
-            executable = target_dir / ("edgelinkd.exe" if is_windows else "edgelinkd")
+            executable = target_dir / ("pnex-flow.exe" if is_windows else "pnex-flow")
             if not executable.is_file():
                 raise FileNotFoundError(f"Missing executable: {executable}")
             shutil.copy(executable, bin_dir / executable.name)

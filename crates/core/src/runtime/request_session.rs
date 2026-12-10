@@ -40,11 +40,11 @@ impl RequestSessionManager {
         let closed = self.closed.read().unwrap();
         if *closed {
             session.close();
-            return Err(crate::EdgelinkError::InvalidOperation("Request session manager is stopped".into()).into());
+            return Err(crate::PnexFlowError::InvalidOperation("Request session manager is stopped".into()).into());
         }
         match self.sessions.entry(id) {
             dashmap::mapref::entry::Entry::Occupied(_) => {
-                Err(crate::EdgelinkError::InvalidOperation("Duplicate request session ID".into()).into())
+                Err(crate::PnexFlowError::InvalidOperation("Duplicate request session ID".into()).into())
             }
             dashmap::mapref::entry::Entry::Vacant(entry) => {
                 entry.insert(session);
@@ -91,7 +91,7 @@ impl RequestSessionManager {
     pub fn bind_route(&self, route: String, id: String) -> crate::Result<()> {
         let closed = self.closed.read().unwrap();
         if *closed {
-            return Err(crate::EdgelinkError::InvalidOperation("Request session manager is stopped".into()).into());
+            return Err(crate::PnexFlowError::InvalidOperation("Request session manager is stopped".into()).into());
         }
         match self.routes.entry(route) {
             dashmap::mapref::entry::Entry::Vacant(entry) => {
@@ -99,7 +99,7 @@ impl RequestSessionManager {
                 Ok(())
             }
             dashmap::mapref::entry::Entry::Occupied(_) => {
-                Err(crate::EdgelinkError::InvalidOperation("Duplicate session route".into()).into())
+                Err(crate::PnexFlowError::InvalidOperation("Duplicate session route".into()).into())
             }
         }
     }

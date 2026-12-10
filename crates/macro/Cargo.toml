@@ -1,5 +1,5 @@
 [package]
-name = "edgelink-macro"
+name = "pnex-flow-macro"
 version.workspace = true
 edition = "2024"
 

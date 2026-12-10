@@ -1069,7 +1069,7 @@ class TestSwitchNode:
             {'id':'2','z':'100','type':'catch','scope':['1'],'wires':[['3']]},
             {'id':'3','z':'100','type':'test-once'},
         ]
-        config = dict(TEST_EDGELINLKD_CONFIG)
+        config = dict(TEST_PNEX_FLOW_CONFIG)
         config['runtime'] = dict(config['runtime'], flow={'node_message_buffer_max_length':2})
         inputs = [{'payload':i, 'parts':{'id':222,'index':index,'count':4}} for i,index in [(3,2),(2,1),(4,3),(1,0)]]
         take_node_logs()
@@ -1132,7 +1132,7 @@ async def test_switch_overflow_clears_other_groups_and_accepts_new_sequence():
         {'id':'2','z':'100','type':'catch','scope':['1'],'wires':[['3']]},
         {'id':'3','z':'100','type':'test-once'},
     ]
-    config = dict(TEST_EDGELINLKD_CONFIG)
+    config = dict(TEST_PNEX_FLOW_CONFIG)
     config['runtime'] = dict(config['runtime'], flow={'node_message_buffer_max_length':2})
     inputs = [
         {'payload':'old A','parts':{'id':'A','index':0,'count':3}},

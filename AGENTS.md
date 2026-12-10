@@ -5,16 +5,16 @@ human-facing documents; this is the short version to read before your first edit
 
 ## What this is
 
-EdgeLinkd is a Node-RED compatible flow runtime written in Rust with the Node-RED web
+PNeX Flow is a Node-RED compatible flow runtime written in Rust with the Node-RED web
 editor built in. Rust workspace layout:
 
 | Path | Contents |
 |---|---|
-| `src/` | the `edgelinkd` CLI binary (`run`, `list`, web UI / headless) |
+| `src/` | the `pnex-flow` CLI binary (`run`, `list`, web UI / headless) |
 | `crates/core/` | the runtime: engine, flows, nodes, context, message model, JS bridge |
 | `crates/web/` | admin API + web UI server (axum) |
 | `crates/macro/` | `#[flow_node]` / `#[global_node]` proc macros (self-registration) |
-| `crates/pymod/` | `edgelink_pymod`, the Python extension the test suite drives |
+| `crates/pymod/` | `pnex_flow_pymod`, the Python extension the test suite drives |
 | `node-plugins/` | statically linked node plug-ins |
 | `tests/` | pytest port of Node-RED's mocha spec suite |
 | `scripts/` | build/packaging helpers + the spec coverage audit |
@@ -22,7 +22,7 @@ editor built in. Rust workspace layout:
 
 ## Design philosophy: embedded-first, compatible where supported
 
-EdgeLinkd targets **embedded and resource-constrained deployments**, not a desktop Node.js
+PNeX Flow targets **embedded and resource-constrained deployments**, not a desktop Node.js
 runtime. It is a Node-RED *compatible* runtime, not a Node-RED clone: reproducing every
 Node-RED feature one-to-one is **not** a goal.
 
@@ -39,11 +39,11 @@ The compatibility contract is therefore conditional, and it cuts both ways:
 
 Two consequences for day-to-day work:
 
-1. **The Node-RED editor *is* the EdgeLinkd UI**, and users design their flows directly
-   against EdgeLinkd — the workflow this project optimises for is authoring in the editor and
+1. **The Node-RED editor *is* the PNeX Flow UI**, and users design their flows directly
+   against PNeX Flow — the workflow this project optimises for is authoring in the editor and
    running immediately, not "design in Node-RED, test there, then copy `flows.json` over".
    Anything the editor can produce must therefore either work, or fail loudly and at once
-   (deploy error, node error/status, `EdgelinkError::NotSupported`). It must never be silently
+   (deploy error, node error/status, `PnexFlowError::NotSupported`). It must never be silently
    ignored or silently reinterpreted.
 2. **Never fake support.** No `todo!()`, no silent no-op, no stub returning a plausible
    value, no option that is accepted and then ignored. A half-working feature that looks fine
@@ -56,14 +56,14 @@ Where scope decisions are declared:
 | `README.md` roadmap | feature-level ✅/⬜ status |
 | `tests/REDNODES-SPECS-DIFF.svg` (generated) | visual spec coverage overview; detailed results are published on the website |
 | `@pytest.mark.skip(reason=...)` in `tests/` | a spec we deliberately do not support |
-| `EdgelinkError::NotSupported` at runtime | configuration that is recognised but out of scope |
+| `PnexFlowError::NotSupported` at runtime | configuration that is recognised but out of scope |
 
 ## Commands
 
 | Task | Command |
 |---|---|
 | Build everything (including the Python extension) | `cargo build --all` |
-| Rust tests | `cargo test -p edgelink-core` while iterating, `cargo test --workspace --features full` for the full set |
+| Rust tests | `cargo test -p pnex-flow-core` while iterating, `cargo test --workspace --features full` for the full set |
 | Node-RED spec tests (pytest) | `pytest ./tests -v` — needs `cargo build --all` first |
 | Format check (CI gate) | `cargo fmt --check` |
 | Lint (CI gate) | `cargo clippy --all-features --tests --all` |
@@ -101,7 +101,7 @@ missing `it()` for an out-of-scope feature as a decision to record, not work to 
    as JSON in CI and published to the website.
 5. **Run `cargo fmt` before committing.** The tree is rustfmt-clean with the root
    `rustfmt.toml` (120 columns, `use_small_heuristics = "Max"`), and CI checks it.
-6. **Keep clippy clean.** `cargo clippy -p edgelink-core --tests` is a fast local check;
+6. **Keep clippy clean.** `cargo clippy -p pnex-flow-core --tests` is a fast local check;
    CI runs the stricter `--all-features --tests --all`.
 7. **Commits**: English, present tense, imperative, subject ≤ 72 characters. Do not mix
    unrelated changes into a commit, and do not commit local environment edits (for example
@@ -115,7 +115,7 @@ missing `it()` for an out-of-scope feature as a decision to record, not work to 
    to justify its memory and binary-size cost and be feature-gated so minimal builds can drop
    it.
 10. **Fail loudly on out-of-scope config.** A runtime path that reaches an unsupported feature
-    returns an error (`EdgelinkError::NotSupported`) or a node error/status — never a
+    returns an error (`PnexFlowError::NotSupported`) or a node error/status — never a
     `log::warn!`, a silent no-op or a fabricated value. The fallback that turns an
     unregistered node type into the `unknown` node (`crates/core/src/runtime/flow.rs`) is a
     backstop, not a pattern to extend.
@@ -143,8 +143,8 @@ and `inventory`, so there is no central node list — only the `mod` declaration
 
 - Node-RED is a git submodule: `git submodule update --init --recursive`. The audit script
   also needs `node_modules` inside it (mocha).
-- The pytest suite loads `target/<EDGELINK_BUILD_TARGET>/<EDGELINK_BUILD_PROFILE>/edgelink_pymod.*`,
-  so those two env vars must match how you built (`EDGELINK_BUILD_PROFILE` is `debug` by
+- The pytest suite loads `target/<PNEX_FLOW_BUILD_TARGET>/<PNEX_FLOW_BUILD_PROFILE>/pnex_flow_pymod.*`,
+  so those two env vars must match how you built (`PNEX_FLOW_BUILD_PROFILE` is `debug` by
   default, `ci` in CI). On Windows the loader copies the `.dll` to `.pyd`, so **rebuild
   before running tests** or you test the previous binary.
 - Python 3.13 works out of the box with PyO3 0.23; CI runs 3.12.

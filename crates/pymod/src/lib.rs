@@ -1,23 +1,23 @@
 #![allow(unsafe_op_in_unsafe_fn)] // TODO FIXME
 
-use edgelink_core::runtime::model::{ElementId, Msg};
+use pnex_flow_core::runtime::model::{ElementId, Msg};
 use pyo3::types::PyModule;
 use pyo3::{prelude::*, wrap_pyfunction};
 use serde::Deserialize;
 
 // Keep statically linked node plugins in the binary so their inventory registrations are visible.
-use edgelink_nodes_cbor as _;
-use edgelink_nodes_serialport as _;
+use pnex_flow_nodes_cbor as _;
+use pnex_flow_nodes_serialport as _;
 
-use edgelink_core::runtime::debug_channel::DebugMessage;
-use edgelink_core::runtime::engine::Engine;
-use edgelink_core::runtime::node_log_channel::NodeLogMessage;
-use edgelink_core::runtime::status_channel::StatusMessage;
+use pnex_flow_core::runtime::debug_channel::DebugMessage;
+use pnex_flow_core::runtime::engine::Engine;
+use pnex_flow_core::runtime::node_log_channel::NodeLogMessage;
+use pnex_flow_core::runtime::status_channel::StatusMessage;
 mod context;
 mod json;
 
 #[pymodule]
-fn edgelink_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rust_sleep, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_once, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_for_once, m)?)?;
@@ -64,7 +64,7 @@ fn build_engine_only<'a>(py_json: &'a Bound<'a, PyAny>, app_cfg: &'a Bound<'a, P
         }
     };
 
-    let registry = edgelink_core::runtime::registry::RegistryBuilder::default()
+    let registry = pnex_flow_core::runtime::registry::RegistryBuilder::default()
         .build()
         .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
 

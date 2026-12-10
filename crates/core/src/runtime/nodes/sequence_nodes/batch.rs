@@ -9,10 +9,10 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, interval};
 
-use crate::EdgelinkError;
+use crate::PnexFlowError;
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchNodeConfig {
@@ -124,7 +124,7 @@ impl BatchNode {
         &self,
         messages: Vec<MsgHandle>,
         clone_messages: bool,
-    ) -> Result<Vec<MsgHandle>, EdgelinkError> {
+    ) -> Result<Vec<MsgHandle>, PnexFlowError> {
         if messages.is_empty() {
             return Ok(vec![]);
         }
@@ -158,7 +158,7 @@ impl BatchNode {
     }
 
     /// Count mode: batch by count or end-of-sequence
-    async fn process_count_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, EdgelinkError> {
+    async fn process_count_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, PnexFlowError> {
         // Handle reset
         {
             let msg = msg_handle.read().await;
@@ -279,7 +279,7 @@ impl BatchNode {
     }
 
     /// Interval mode: every message joins the sequence the timer will flush.
-    async fn process_interval_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, EdgelinkError> {
+    async fn process_interval_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, PnexFlowError> {
         let mut pending = self.interval_pending.lock().await;
         pending.push(msg_handle);
         if self.max_kept_msgs > 0 && pending.len() > self.max_kept_msgs {
@@ -296,7 +296,7 @@ impl BatchNode {
     }
 
     /// Concat mode: batch by topic and group id
-    async fn process_concat_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, EdgelinkError> {
+    async fn process_concat_mode(&self, msg_handle: MsgHandle) -> Result<Vec<MsgHandle>, PnexFlowError> {
         let (topic, group_id, has_parts) = {
             let msg = msg_handle.read().await;
 

@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
@@ -107,7 +107,7 @@ impl HttpRequestNode {
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
         let http_config = HttpRequestNodeConfig::deserialize(&config.rest)?;
         if http_config.tls.as_ref().is_some_and(|tls| !tls.is_empty()) {
-            return Err(crate::EdgelinkError::NotSupported(
+            return Err(crate::PnexFlowError::NotSupported(
                 "TLS configuration for HTTP Request nodes is not supported".to_owned(),
             )
             .into());
@@ -222,11 +222,11 @@ impl HttpRequestNode {
                 url_str.to_string()
             } else {
                 log::error!("HTTP request: Invalid URL in message");
-                return Err(crate::EdgelinkError::BadArgument("url").into());
+                return Err(crate::PnexFlowError::BadArgument("url").into());
             }
         } else {
             log::error!("HTTP request: No URL provided");
-            return Err(crate::EdgelinkError::BadArgument("url").into());
+            return Err(crate::PnexFlowError::BadArgument("url").into());
         };
 
         // Validate URL
@@ -401,7 +401,7 @@ impl HttpRequestNode {
         let env_vars: std::collections::HashMap<String, String> = std::env::vars().collect();
         context_map = context_map
             .insert("env", &env_vars)
-            .map_err(|e| crate::EdgelinkError::invalid_operation(&format!("Template context error: {e}")))?;
+            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Template context error: {e}")))?;
 
         Ok(context_map.build())
     }
@@ -418,7 +418,7 @@ impl HttpRequestNode {
 
         // Validate protocol
         if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err(crate::EdgelinkError::BadArgument("invalid protocol").into());
+            return Err(crate::PnexFlowError::BadArgument("invalid protocol").into());
         }
 
         // Basic URL encoding fixes for query parameters
@@ -558,7 +558,7 @@ impl HttpRequestNode {
                 }
                 Ok(params.join("&"))
             }
-            _ => Err(crate::EdgelinkError::BadArgument("payload must be object for query string").into()),
+            _ => Err(crate::PnexFlowError::BadArgument("payload must be object for query string").into()),
         }
     }
 

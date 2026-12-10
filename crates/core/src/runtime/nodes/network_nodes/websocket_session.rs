@@ -143,7 +143,7 @@ pub(super) fn validate_options(config: &serde_json::Value, listener: bool) -> cr
             };
             if active {
                 return Err(
-                    crate::EdgelinkError::NotSupported(format!("WebSocket option '{key}' is not supported")).into()
+                    crate::PnexFlowError::NotSupported(format!("WebSocket option '{key}' is not supported")).into()
                 );
             }
         }
@@ -151,7 +151,7 @@ pub(super) fn validate_options(config: &serde_json::Value, listener: bool) -> cr
     if listener
         && config.get("subprotocol").and_then(|value| value.as_str()).is_some_and(|value| !value.trim().is_empty())
     {
-        return Err(crate::EdgelinkError::NotSupported(
+        return Err(crate::PnexFlowError::NotSupported(
             "WebSocket listener subprotocol negotiation is not supported".into(),
         )
         .into());

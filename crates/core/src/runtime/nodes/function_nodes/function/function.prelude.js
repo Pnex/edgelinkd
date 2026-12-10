@@ -836,7 +836,7 @@ const RED = (function () {
                 result = (new Date()).toISOString();
             } else {
                 // Node-RED formats with moment (`.format(value)`), which the sandbox does not have
-                throw createError("NOT_SUPPORTED", "evaluateNodeProperty('date') cannot format a date: the EdgeLinkd function node sandbox has no moment");
+                throw createError("NOT_SUPPORTED", "evaluateNodeProperty('date') cannot format a date: the PNeX Flow function node sandbox has no moment");
             }
         } else if (type === 'bin') {
             var data = JSON.parse(value);
@@ -1206,7 +1206,7 @@ const RED = (function () {
 
 // Reuse the caller's message and nested objects for node.linkcall(..., { clone: false }).
 // Install once per sandbox so returning a link call only looks up and invokes the helper.
-Object.defineProperty(globalThis, '__edgelink_reconcileLinkReturn', {
+Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
     value: function reconcile(target, source) {
         for (const key of Object.keys(target)) {
             if (!(key in source)) delete target[key];
@@ -1239,7 +1239,7 @@ Object.defineProperty(globalThis, '__edgelink_reconcileLinkReturn', {
         return id;
     };
     globalThis.clearInterval = function (id) { intervals.delete(id); return originalClear(id); };
-    Object.defineProperty(globalThis, '__edgelink_clearTimers', { value: function () {
+    Object.defineProperty(globalThis, '__pnex_flow_clearTimers', { value: function () {
         for (const id of intervals) originalClear(id);
         intervals.clear();
     }});

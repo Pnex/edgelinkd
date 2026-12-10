@@ -1,5 +1,5 @@
 use axum::{Json, http::StatusCode, routing::get};
-use edgelink_core::web::{StaticNodeLocale, StaticWebHandler};
+use pnex_flow_core::web::{StaticNodeLocale, StaticWebHandler};
 
 async fn list_serialports() -> Result<Json<Vec<String>>, StatusCode> {
     let ports = tokio::task::spawn_blocking(tokio_serial::available_ports)

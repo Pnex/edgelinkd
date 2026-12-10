@@ -7,7 +7,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tower_http::services::ServeDir;
 
-use edgelink_core::runtime::registry::RegistryHandle;
+use pnex_flow_core::runtime::registry::RegistryHandle;
 
 use crate::api::create_all_routes;
 use crate::handlers::{FlowEngineRestartCallback, WebState};
@@ -36,7 +36,7 @@ impl WebServer {
             engine: tokio::sync::RwLock::new(None),
             cancel_token: tokio::sync::RwLock::new(Some(cancel_token.clone())),
             static_dir: static_dir.into(),
-            web_handlers: edgelink_core::web::WebHandlerRegistry::new(),
+            web_handlers: pnex_flow_core::web::WebHandlerRegistry::new(),
         });
 
         // Start heartbeat task
@@ -77,7 +77,7 @@ impl WebServer {
 
     pub async fn with_engine(
         self,
-        engine: std::sync::Arc<tokio::sync::RwLock<edgelink_core::runtime::engine::Engine>>,
+        engine: std::sync::Arc<tokio::sync::RwLock<pnex_flow_core::runtime::engine::Engine>>,
         cancel_token: CancellationToken,
     ) -> Self {
         // Get the internal reference of Engine
@@ -110,7 +110,7 @@ impl WebServer {
             .layer(axum::middleware::from_fn(crate::handlers::websocket_node_handler))
             .layer(Extension(self.state.clone()))
             .layer(Extension(
-                self.state.clone() as Arc<dyn edgelink_core::web::web_state_trait::WebStateCore + Send + Sync>
+                self.state.clone() as Arc<dyn pnex_flow_core::web::web_state_trait::WebStateCore + Send + Sync>
             ))
     }
 
@@ -119,7 +119,7 @@ impl WebServer {
         self,
         addr: std::net::SocketAddr,
         cancel_token: CancellationToken,
-    ) -> edgelink_core::Result<tokio::task::JoinHandle<()>> {
+    ) -> pnex_flow_core::Result<tokio::task::JoinHandle<()>> {
         let router = self.router();
         let listener = TcpListener::bind(&addr).await?;
         Ok(tokio::spawn(async move {

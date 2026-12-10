@@ -5,7 +5,7 @@ use serde_json::Value;
 pub async fn health_check() -> Result<Json<Value>, StatusCode> {
     Ok(Json(serde_json::json!({
         "status": "healthy",
-        "service": "edgelink-web",
+        "service": "pnex-flow-web",
         "version": env!("CARGO_PKG_VERSION"),
     })))
 }
@@ -13,9 +13,9 @@ pub async fn health_check() -> Result<Json<Value>, StatusCode> {
 /// Get API information
 pub async fn api_info() -> Result<Json<Value>, StatusCode> {
     Ok(Json(serde_json::json!({
-        "name": "EdgeLinkd Web API",
+        "name": "PNeX Flow Web API",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Node-RED compatible API for EdgeLinkd",
+        "description": "Node-RED compatible API for PNeX Flow",
         "endpoints": {
             "admin": {
                 "flows": "/api/admin/flows",

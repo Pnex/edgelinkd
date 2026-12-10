@@ -1,6 +1,6 @@
 //! JSONata expression evaluation.
 //!
-//! Node-RED evaluates JSONata with the reference `jsonata-js` library; EdgeLinkd uses the
+//! Node-RED evaluates JSONata with the reference `jsonata-js` library; PNeX Flow uses the
 //! pure-Rust `jsonata-core` engine instead, which keeps the runtime free of a JavaScript
 //! dependency (see the design philosophy in `AGENTS.md`). Behaviour we support has to match
 //! Node-RED; helper functions this engine does not provide (for example `$moment`) fail with
@@ -44,14 +44,14 @@ fn parse_expression(source: &str) -> crate::Result<Arc<AstNode>> {
     if let Some(cached) = cache.get(source) {
         return match cached {
             Ok(ast) => Ok(ast.clone()),
-            Err(msg) => Err(EdgelinkError::InvalidOperation(msg.clone()).into()),
+            Err(msg) => Err(PnexFlowError::InvalidOperation(msg.clone()).into()),
         };
     }
 
     let parsed = parser::parse(source).map(Arc::new).map_err(|e| format!("Invalid JSONata expression: {e}"));
     let result = match &parsed {
         Ok(ast) => Ok(ast.clone()),
-        Err(msg) => Err(EdgelinkError::InvalidOperation(msg.clone()).into()),
+        Err(msg) => Err(PnexFlowError::InvalidOperation(msg.clone()).into()),
     };
     cache.insert(source.to_owned(), parsed);
     result
@@ -292,7 +292,7 @@ fn json_number(value: f64) -> serde_json::Number {
 }
 
 fn jsonata_error(err: EvaluatorError) -> anyhow::Error {
-    EdgelinkError::InvalidOperation(format!("JSONata: {err}")).into()
+    PnexFlowError::InvalidOperation(format!("JSONata: {err}")).into()
 }
 
 #[cfg(test)]

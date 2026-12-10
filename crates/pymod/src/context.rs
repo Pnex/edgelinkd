@@ -6,9 +6,9 @@
 
 use std::{str::FromStr, sync::Arc};
 
-use edgelink_core::EdgelinkError;
-use edgelink_core::runtime::context::{ContextStore, ContextStoreOptions, create_context_store};
-use edgelink_core::runtime::model::{ElementId, Variant, propex};
+use pnex_flow_core::PnexFlowError;
+use pnex_flow_core::runtime::context::{ContextStore, ContextStoreOptions, create_context_store};
+use pnex_flow_core::runtime::model::{ElementId, Variant, propex};
 use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
@@ -17,11 +17,11 @@ use crate::json;
 
 /// Map a core error onto the Python one that matches its meaning.
 ///
-/// The stores signal "no such value" with [`EdgelinkError::OutOfRange`] — the same thing
+/// The stores signal "no such value" with [`PnexFlowError::OutOfRange`] — the same thing
 /// Node-RED reports as `undefined` — which is a `KeyError` here. Anything else is a real
 /// failure, such as a corrupt context file, and surfaces as a `RuntimeError`.
 fn to_py_err(err: anyhow::Error) -> PyErr {
-    if matches!(err.downcast_ref::<EdgelinkError>(), Some(EdgelinkError::OutOfRange)) {
+    if matches!(err.downcast_ref::<PnexFlowError>(), Some(PnexFlowError::OutOfRange)) {
         PyKeyError::new_err("The context key is not set")
     } else {
         PyRuntimeError::new_err(err.to_string())
@@ -60,7 +60,7 @@ fn py_to_variant(obj: &Bound<'_, PyAny>) -> PyResult<Variant> {
             return serde_json::from_value(json)
                 .map_err(|error| PyTypeError::new_err(format!("Invalid tagged Buffer context value: {error}")));
         }
-        let mut map = edgelink_core::runtime::model::VariantObjectMap::new();
+        let mut map = pnex_flow_core::runtime::model::VariantObjectMap::new();
         for (key, value) in dict.iter() {
             map.insert(key.extract::<String>()?, py_to_variant(&value)?);
         }
@@ -90,7 +90,7 @@ fn variant_to_py(py: Python<'_>, value: &Variant) -> PyResult<Py<PyAny>> {
 ///
 /// Every method is a coroutine; see `tests/context/test_localfilesystem_store.py` for the
 /// behaviour each one is expected to have.
-#[pyclass(name = "ContextStore", module = "edgelink_pymod")]
+#[pyclass(name = "ContextStore", module = "pnex_flow_pymod")]
 pub struct PyContextStore {
     store: Arc<dyn ContextStore>,
 }
@@ -100,7 +100,7 @@ impl PyContextStore {
     /// `ContextStore.create(provider, name, options=None)` — build one store.
     ///
     /// `options` is the provider's own configuration object, the same keys the flat
-    /// `[runtime.context.stores]` table holds in `edgelinkd.toml`.
+    /// `[runtime.context.stores]` table holds in `pnex-flow.toml`.
     #[staticmethod]
     #[pyo3(signature = (provider, name, options=None))]
     fn create(provider: &str, name: &str, options: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {

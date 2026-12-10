@@ -77,9 +77,9 @@ impl ElementId {
 
     pub fn combine(lhs: &ElementId, rhs: &ElementId) -> crate::Result<Self> {
         if rhs.is_empty() {
-            Err(crate::EdgelinkError::BadArgument("rhs").into())
+            Err(crate::PnexFlowError::BadArgument("rhs").into())
         } else if lhs.is_empty() {
-            Err(crate::EdgelinkError::BadArgument("lhs").into())
+            Err(crate::PnexFlowError::BadArgument("lhs").into())
         } else {
             Ok(*lhs ^ *rhs)
         }

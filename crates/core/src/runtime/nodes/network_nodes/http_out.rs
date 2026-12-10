@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::runtime::flow::Flow;
 use crate::runtime::http_registry::HttpResponse;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug)]
 #[flow_node("http response", red_name = "httpin")]

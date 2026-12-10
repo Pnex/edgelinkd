@@ -1,4 +1,4 @@
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 use crate::runtime::engine::Engine;
 use crate::runtime::model::json::RedGlobalNodeConfig;
@@ -13,7 +13,7 @@ use crate::runtime::red_env::RedEnvStoreBuilder;
 /// node ... and evaluate any env properties"), which is why the values end up at the bottom of the
 /// environment stack that every node resolves through: node, then group, then flow, then engine.
 #[derive(Debug)]
-#[global_node("global-config", red_name = "global-config", module = "edgelink_core")]
+#[global_node("global-config", red_name = "global-config", module = "pnex_flow_core")]
 struct GlobalConfigNode {
     base: BaseGlobalNodeState,
 }

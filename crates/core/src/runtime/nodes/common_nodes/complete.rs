@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 #[derive(Debug, Default, Deserialize)]
 struct CompleteNodeConfig {
@@ -57,7 +57,7 @@ impl FlowNodeBehavior for CompleteNode {
                     }
                 },
                 Err(ref err) => {
-                    if let Some(crate::EdgelinkError::TaskCancelled) = err.downcast_ref::<crate::EdgelinkError>() {
+                    if let Some(crate::PnexFlowError::TaskCancelled) = err.downcast_ref::<crate::PnexFlowError>() {
                         break;
                     } else {
                         log::error!("Failed to receive msg: {err:#?}");

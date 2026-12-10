@@ -42,7 +42,7 @@ use serde_json::Number;
 
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
-use edgelink_macro::*;
+use pnex_flow_macro::*;
 
 mod rfc;
 use rfc::{OutputStyle as RfcOutputStyle, ParseOptions as RfcParseOptions};
@@ -364,7 +364,7 @@ impl CsvNode {
     /// object (`null` included).
     async fn objects_to_csv(&self, msg: &Msg) -> crate::Result<Variant> {
         let payload =
-            msg.get("payload").ok_or_else(|| crate::EdgelinkError::invalid_operation("No payload to convert"))?;
+            msg.get("payload").ok_or_else(|| crate::PnexFlowError::invalid_operation("No payload to convert"))?;
 
         let mut state = self.parse_state.lock().await;
 
@@ -510,7 +510,7 @@ impl CsvNode {
         let csv_string = msg
             .get("payload")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| crate::EdgelinkError::invalid_operation("Payload must be a string"))?;
+            .ok_or_else(|| crate::PnexFlowError::invalid_operation("Payload must be a string"))?;
 
         let mut state = self.parse_state.lock().await;
         // The configured template wins until a header line is parsed; from then on the header's
@@ -933,7 +933,7 @@ impl CsvNode {
                 )
                 .await;
                 self.publish_node_log("ERROR", CSV_ERR_CSV_JS.to_string());
-                Err(EdgelinkError::InvalidOperation(CSV_ERR_CSV_JS.to_string()).into())
+                Err(PnexFlowError::InvalidOperation(CSV_ERR_CSV_JS.to_string()).into())
             }
         }
     }
