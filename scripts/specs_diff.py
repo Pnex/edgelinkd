@@ -45,7 +45,7 @@ def load_json(json_path):
 def extract_it_strings_js(red_dir, file_path) -> list[str]:
     specs = []
     # `mocha` is invoked from inside the Node-RED checkout, so resolve both paths first: a
-    # relative checkout path (as documented in AGENTS.md) would otherwise be looked up relative
+    # relative checkout path (as documented in CLAUDE.md) would otherwise be looked up relative
     # to the checkout itself and match no test file at all.
     red_dir = os.path.abspath(red_dir)
     file_path = os.path.abspath(file_path)

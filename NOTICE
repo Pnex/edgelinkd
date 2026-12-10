@@ -1,0 +1,13 @@
+PNeX Flow
+Copyright PNeX contributors.
+
+This product is a hard fork of EdgeLinkd (https://github.com/oldrev/edgelinkd),
+Copyright 2023-present Li Wei and other contributors,
+licensed under the Apache License, Version 2.0.
+
+This product includes the Node-RED editor and nodes (https://nodered.org/),
+Copyright OpenJS Foundation and other contributors,
+licensed under the Apache License, Version 2.0.
+
+Node-RED is a trademark of the OpenJS Foundation. PNeX Flow is compatible with
+Node-RED. It is not affiliated with or endorsed by the OpenJS Foundation.

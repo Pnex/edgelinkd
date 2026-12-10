@@ -19,7 +19,7 @@ three artifacts exist and the coverage checker agrees:
 PNeX Flow is embedded-first, so a node may deliberately support only part of its upstream
 behaviour. Behaviour we support must match Node-RED exactly; out-of-scope behaviour is still
 ported as a title and marked `@pytest.mark.skip(reason=...)` (see step 4). Never ship a
-half-working option that looks supported — see the design philosophy in `AGENTS.md`.
+half-working option that looks supported — see the design philosophy in `CLAUDE.md`.
 
 Verification is the `[✓] "<name>" (n/n)` line for the node you touched in
 `python scripts/specs_diff.py <absolute path to 3rd-party/node-red>`, plus

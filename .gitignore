@@ -15,3 +15,6 @@ __pycache__
 
 # Local AI planning artifacts
 /docs/superpowers/
+
+# Vale styles (vale sync)
+.vale/

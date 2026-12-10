@@ -1,0 +1,105 @@
+# Compatibility
+
+| Topic | Doc |
+|---|---|
+| Lexicon | `overview.md` §2 |
+| Node porting procedure | `.agents/skills/port-node-red-node/SKILL.md` |
+
+## 1. Summary
+
+This doc says how PNeX Flow stays compatible with Node-RED. The reference is Upstream: the Node-RED checkout `3rd-party/node-red`, at v5.0.9. Compatibility is conditional (D1). What we ship behaves like Upstream. What we do not ship fails with an error (D8). The Spec tests prove the first part (D7).
+
+## 2. Concepts
+
+- **Supported feature**: a Node, option or property type that PNeX Flow offers. It must behave like Upstream.
+- **Out-of-scope feature**: a feature that we do not offer. Its cost in memory or binary size is too high, or it needs the Node.js ecosystem.
+- **Skip**: a Spec test with `@pytest.mark.skip(reason=...)`. The reason names the Out-of-scope feature and why.
+- **Coverage report**: the output of `scripts/specs_diff.py`. It compares the Upstream `it()` titles with the pytest titles.
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    up[Upstream it] --> port{Supported?}
+    port -->|yes| test[Spec test passes]
+    port -->|no, but recognised| skip[Skip + NotSupported]
+    port -->|no| absent[absent from report]
+    test --> report[Coverage report]
+    skip --> report
+    absent --> report
+```
+
+## 3. Operation
+
+### 3.1 Spec tests
+
+1. Implement the Node in Rust.
+2. Port the Upstream `it()` tests to pytest, with the same titles.
+3. Register the pair in `scripts/specs_diff.json`.
+4. Regenerate the Coverage report: `python scripts/specs_diff.py 3rd-party/node-red --svg-output tests/REDNODES-SPECS-DIFF.svg`.
+
+`specs_diff.py` collects with `-p no:skip`, so a Skip counts as covered. The `reason=` string is the only record of the gap. The Coverage report is an audit, not a target: 100 % is not a goal.
+
+### 3.2 Upgrade to a new Node-RED release (D12)
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    bump[Move submodule to new tag] --> build[Build Editor]
+    build --> diff[specs_diff.py]
+    diff --> port[Port new and changed it]
+    port --> fix[Fix the runtime]
+    fix --> green[CI green]
+```
+
+The `-`/`+` pairs of the Coverage report show the changed titles.
+
+### 3.3 Build features
+
+| Feature | Content | Default |
+|---|---|---|
+| `nodes_file_encodings` | legacy text encodings of `encoding_rs` for the file nodes | yes |
+| `file_encodings_legacy` | more single-byte code pages, tables generated from iconv-lite (MIT) by `scripts/generate_file_encodings.cjs` | in `full` |
+| `nodes_serialport` | `serial in`, `serial out`, `serial request`, `serial control` | yes |
+| `nodes_cbor` | `cbor` | yes |
+
+The Editor files of the Plug-ins come from `3rd-party/node-red-nodes`. Node.js is not necessary at runtime.
+
+## 4. Requirements
+
+1. A test title must be equal to its Upstream title.
+2. A Skip must never apply to a Supported feature.
+3. An Out-of-scope feature that the Editor can produce must fail at deploy or at runtime, with `PnexFlowError::NotSupported` or a Node error.
+4. Do not edit `tests/REDNODES-SPECS-DIFF.svg` by hand.
+
+## 5. Decisions
+
+- **D1 Embedded first, compatible where supported** (`overview.md`).
+- **D7 Spec tests are the contract**.
+- **D8 Fail loudly**.
+- **D12 Upgrade with Upstream**.
+
+## 6. Interfaces
+
+Known Out-of-scope features:
+
+| Feature | Behaviour |
+|---|---|
+| Third-party login (`POST /auth/token`) | HTTP 501, `error: "not_supported"` |
+| Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 501 (`palette.md`) |
+| Serial CTS/DSR output control | configuration error at deploy |
+
+Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
+
+The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":[...]}` (`tests/PYTHON-BUFFER-BRIDGE.md`).
+
+## 7. Remaining work
+
+- Upgrade to the latest Node-RED release (D12): see `roadmap.md`.
+- Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
+- Serial nodes: test on a real device.

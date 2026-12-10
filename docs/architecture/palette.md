@@ -1,4 +1,4 @@
-# Node Palette Management API: Implementation Gaps
+# Palette management
 
 ## Scope
 

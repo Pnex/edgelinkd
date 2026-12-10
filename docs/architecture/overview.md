@@ -1,0 +1,108 @@
+# Overview
+
+| Topic | Doc |
+|---|---|
+| Domains | `compatibility.md`, `ui.md`, `palette.md`, `licensing.md` |
+| Next steps | `roadmap.md` |
+| Fork and rename | `docs/journal/2026-12-10-hard-fork.md` |
+| Audit | `docs/journal/2026-12-10-audit.md` |
+
+## 1. Summary
+
+PNeX Flow is a flow runtime in Rust. It executes the Node-RED `flows.json` format, and the Node-RED editor is in the binary. The target is embedded and edge hardware with a small memory budget (D1). PNeX Flow is a hard fork of EdgeLinkd. It follows Node-RED upstream, not EdgeLinkd (D2). It is also the flow engine of pnex-rust, which vendors it as a git submodule.
+
+## 2. Concepts
+
+This section is the project lexicon. All the docs use these words with these meanings only.
+
+- **Flow**: one tab of the editor, with its Nodes and Wires. A `flows.json` file holds all the Flows.
+- **Node**: one processing unit of a Flow. In the runtime, one Node is one tokio task.
+- **Wire**: a link from one output port of a Node to the input of another Node.
+- **Msg**: the message that goes along a Wire (`Msg`, shared as `MsgHandle`).
+- **Subflow**: a Flow that the editor uses as one Node.
+- **Engine**: the runtime object that loads, starts, stops and redeploys the Flows.
+- **Context**: the key-value store of a Node, a Flow or the global scope.
+- **Editor**: the Node-RED web editor (`3rd-party/node-red`), served by the binary.
+- **Admin API**: the HTTP API that the Editor uses (`crates/web`).
+- **Upstream**: the pinned Node-RED checkout `3rd-party/node-red`. It is the behaviour reference.
+- **Spec test**: one upstream mocha `it()` test, ported to pytest in `tests/`.
+- **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    editor[Editor] -->|deploy| admin[Admin API]
+    admin --> engine[Engine]
+    file[flows.json] --> engine
+    engine --> flow[Flow]
+    flow --> node[Node]
+    node -->|Msg on Wire| node2[Node]
+    node --> ctx[Context]
+    upstream[Upstream] -.->|spec tests| node
+```
+
+## 3. Operation
+
+### 3.1 Components
+
+| Path | Component |
+|---|---|
+| `src/` | the `pnex-flow` binary: `run`, `list`, Editor or headless |
+| `crates/core/` | the runtime: Engine, Flows, Nodes, Context, Msg, JavaScript bridge |
+| `crates/web/` | Admin API and Editor server (axum) |
+| `crates/macro/` | `#[flow_node]` and `#[global_node]`: Node self-registration |
+| `crates/pymod/` | `pnex_flow_pymod`: the Python extension that the Spec tests use |
+| `node-plugins/` | Plug-ins: serial port, CBOR, dummy |
+| `tests/` | the Spec tests (pytest) |
+| `3rd-party/node-red` | Upstream, git submodule, v5.0.9 |
+
+### 3.2 Message path
+
+```mermaid
+sequenceDiagram
+    participant A as Node A task
+    participant W as Wire (bounded channel)
+    participant B as Node B task
+    A->>W: send MsgHandle
+    Note over W: full channel = back-pressure on A
+    W->>B: receive
+    B->>B: process one Msg
+    B->>W: send to its output Wires
+```
+
+Each Node is one tokio task with a bounded input channel. A Node processes one Msg at a time, in order, as Node-RED does (D4). A Msg is an `Arc<RwLock<Msg>>`. The output port of a Node clones the handle for each Wire.
+
+### 3.3 Node registration
+
+A Node type registers itself with the `#[flow_node]` macro and `inventory` (D5). There is no central list of Nodes: the `mod` declaration is sufficient. There is no dynamic loader. A Plug-in is a crate behind a cargo feature.
+
+## 4. Requirements
+
+1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
+2. A configuration that PNeX Flow does not support must fail with an error, at deploy or at runtime.
+3. Each supported Node must have its Spec tests.
+4. A new dependency must be behind a cargo feature, so that a minimal build can remove it.
+
+## 5. Decisions
+
+- **D1 Embedded first, compatible where supported**: we ship what fits the budget of edge hardware. What we ship behaves like Node-RED. What does not fit, we do not offer.
+- **D2 Hard fork of EdgeLinkd**: we follow Node-RED upstream, not EdgeLinkd. We do not merge `oldrev/edgelinkd` and we do not send changes to it. The default branch is `main`.
+- **D3 Name PNeX Flow**: the product name does not contain "Node-RED". We say "compatible with Node-RED", as the OpenJS trademark policy permits (`licensing.md`).
+- **D4 One task per Node, one Msg at a time**: bounded channels give back-pressure. Order of messages is the Node-RED order.
+- **D5 Static Node registration**: `#[flow_node]` and `inventory`. No dynamic loader, no npm palette install (`palette.md`).
+- **D6 JavaScript only in the `function` node**: QuickJS. All other Nodes are native Rust.
+- **D7 Spec tests are the contract**: test titles are the Upstream `describe()` and `it()` titles, character for character (`compatibility.md`).
+- **D8 Fail loudly**: an unsupported configuration returns `PnexFlowError::NotSupported` or a Node error. Never a warning, a silent no-op or a fabricated value.
+- **D9 Node-RED Editor for flow design**: the Editor is the user interface of PNeX Flow today (`ui.md`).
+- **D10 Dioxus shell, later**: the application UI moves to Dioxus, with the style of pnex-rust (`ui.md`).
+- **D11 Docs in English, ASD-STE100 and Mermaid**: same rules as pnex-geo (`CLAUDE.md`).
+- **D12 Upgrade with Upstream**: we move `3rd-party/node-red` to each Node-RED release, then port the new Spec tests (`compatibility.md`).
+
+Next free number: **D13**.
+
+## 6. Remaining work
+
+See `roadmap.md`.

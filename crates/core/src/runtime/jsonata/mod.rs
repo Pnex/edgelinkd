@@ -2,7 +2,7 @@
 //!
 //! Node-RED evaluates JSONata with the reference `jsonata-js` library; PNeX Flow uses the
 //! pure-Rust `jsonata-core` engine instead, which keeps the runtime free of a JavaScript
-//! dependency (see the design philosophy in `AGENTS.md`). Behaviour we support has to match
+//! dependency (see the design philosophy in `CLAUDE.md`). Behaviour we support has to match
 //! Node-RED; helper functions this engine does not provide (for example `$moment`) fail with
 //! an error instead of being silently replaced by a plausible value.
 

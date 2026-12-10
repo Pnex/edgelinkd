@@ -1,0 +1,40 @@
+# Licensing
+
+| Topic | Doc |
+|---|---|
+| Trademark check | `docs/journal/2026-12-10-hard-fork.md` |
+
+## 1. Summary
+
+PNeX Flow is under the Apache License 2.0, as EdgeLinkd and Node-RED are. We keep the copyright notices of EdgeLinkd and of Node-RED, and we give their attribution in `NOTICE`. "Node-RED" is a registered trademark of the OpenJS Foundation. So the product name does not contain it (D3). This is not legal advice.
+
+## 2. Concepts
+
+- **Attribution**: the copyright notices and the `NOTICE` file that the Apache License 2.0 §4 requires us to keep.
+- **Mark**: a trademark of the OpenJS Foundation. Node-RED® and the Node-RED logo™ are Marks.
+- **Descriptive use**: a use of a Mark that says what our product works with, for example "compatible with Node-RED".
+
+## 3. Operation
+
+| Part | Origin | License | What we keep |
+|---|---|---|---|
+| Runtime (`crates/`, `src/`) | EdgeLinkd, Li Wei and contributors | Apache-2.0 | `Copyright` lines in the source files, `LICENSE`, `NOTICE` |
+| Editor and Node HTML (`3rd-party/node-red`) | OpenJS Foundation and contributors | Apache-2.0 | the submodule as it is, `NOTICE`, About text |
+| Extra Node HTML (`3rd-party/node-red-nodes`) | OpenJS Foundation and contributors | Apache-2.0 | the submodule as it is |
+| Encoding tables | iconv-lite | MIT | the MIT notice in the generated tables |
+
+## 4. Requirements
+
+1. Do not remove or change a `Copyright` line of EdgeLinkd or Node-RED.
+2. The product name, the logo and the domain must not contain a Mark.
+3. The text says "compatible with Node-RED", and the README and the About text say that PNeX Flow is not affiliated with or endorsed by the OpenJS Foundation.
+4. The PNeX Flow logo (`assets/logo.svg`) must not use parts of the Node-RED logo.
+
+## 5. Decisions
+
+- **D3 Name PNeX Flow**: from the OpenJS trademark policy (2021-01-12): "A trademark must not be used as part of your product name". It gives as correct "<your product name> compatible with <the OpenJS Foundation mark>".
+
+## 6. Remaining work
+
+- Legal check by a lawyer, if PNeX sells PNeX Flow.
+- A written license from the OpenJS Foundation is the only path to a name with "Node-RED".
