@@ -39,7 +39,7 @@ impl App {
 
         let msgs_to_inject = Vec::new();
 
-        // flows_path 只从 config 获取，已统一默认值
+        // flows_path comes only from the config, which holds the default
         let flows_path =
             env.config.get_string("flows_path").expect("Config must provide flows_path after normalization");
         ensure_flows_file_exists(&flows_path)?;

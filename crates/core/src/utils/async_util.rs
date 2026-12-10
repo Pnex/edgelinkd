@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 pub async fn delay(dur: Duration, cancel: CancellationToken) -> crate::Result<()> {
     tokio::select! {
         _ = cancel.cancelled() => {
-            // 取消 sleep_task 任务
+            // Cancel the sleep task
             Err(EdgelinkError::TaskCancelled.into())
         }
         _ = tokio::time::sleep(dur)=> {
@@ -102,7 +102,7 @@ impl AsyncRateLimiter {
         }
     }
 
-    // 新增方法：获取当前状态用于测试
+    // Current state, for tests
     pub async fn get_stats(&self, topic: &str) -> Option<(usize, usize)> {
         let counters = self.counters.lock().await;
         counters.get(topic).map(|counter| (counter.count, counter.queue.len()))
@@ -411,14 +411,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_rate_limiter_concurrent_access() {
-        let limiter = Arc::new(AsyncRateLimiter::new(3, Duration::from_millis(100))); // 降低限制以确保有失败
+        let limiter = Arc::new(AsyncRateLimiter::new(3, Duration::from_millis(100))); // Low limit so that some requests fail
         let mut handles = vec![];
 
         for i in 0..15 {
-            // 增加请求数量
+            // More requests
             let limiter_clone = limiter.clone();
             handles.push(tokio::spawn(async move {
-                limiter_clone.acquire(&format!("topic{}", i % 2), false).await // 只用2个主题
+                limiter_clone.acquire(&format!("topic{}", i % 2), false).await // Only 2 topics
             }));
         }
 

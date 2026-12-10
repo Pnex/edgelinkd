@@ -23,7 +23,7 @@ pub async fn get_library_entries(
     Extension(state): Extension<Arc<WebState>>,
     Path(lib_type): Path<String>,
 ) -> impl IntoResponse {
-    // Node-RED expects /library/examples/flows/ to return all package names (nodes/*/examples/flows/ 存在的包)
+    // Node-RED expects /library/examples/flows/ to return all package names (packages that have nodes/*/examples/flows/)
     if lib_type == "examples/flows" {
         let mut pkgs = Vec::new();
         let nodes_dir = state.static_dir.join("nodes");
@@ -39,7 +39,7 @@ pub async fn get_library_entries(
         return Json(pkgs).into_response();
     }
 
-    // Node-RED expects /library/examples/flows/{pkg}/ to return分组/文件名
+    // Node-RED expects /library/examples/flows/{pkg}/ to return the groups and file names
     if let Some(("examples/flows", pkg)) = lib_type.rsplit_once('/') {
         let flows_dir = state.static_dir.join("nodes").join(pkg).join("examples").join("flows");
         let mut groups = Vec::new();
@@ -52,7 +52,7 @@ pub async fn get_library_entries(
         return Json(groups).into_response();
     }
 
-    // 默认兼容原有逻辑
+    // Default: previous behaviour
     let base_dir = state.static_dir.join("nodes").join(&lib_type);
     let mut entries = Vec::new();
     if let Ok(mut dir) = fs::read_dir(&base_dir).await {

@@ -281,7 +281,7 @@ impl ExecNode {
         Variant::Object(payload)
     }
 
-    /// Helper: clone并设置payload，发送到指定端口
+    /// Helper: clone the message, set its payload and send it to the given port
     async fn send_output(
         &self,
         node: &Arc<Self>,
@@ -473,7 +473,7 @@ impl ExecNode {
         let kill_rx = self.register_process(&child).await;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        // 直接等待输出并 fan-out。Upstream forwards each `data` chunk as it arrives, so the
+        // Wait for the output and fan it out.Upstream forwards each `data` chunk as it arrives, so the
         // payload keeps the chunk's bytes - its trailing newline included - instead of being
         // split into lines.
         let node_clone = node.clone();
@@ -516,7 +516,7 @@ impl ExecNode {
                 }
             }
         });
-        // 等待进程结束（`timer` 或者 `kill` 消息都可能提前终止它）
+        // Wait for the process to end (a `timer` or a `kill` message can end it early)
         let (code, signal) = self.wait_for_child(&mut child, kill_rx, &cancel).await?;
         self.unregister_process(pid).await;
         // Node-RED emits the return code from the child's `close` event, which fires only once both
@@ -529,7 +529,7 @@ impl ExecNode {
             let _ = stderr_task.await;
         })
         .await;
-        // rc 端口
+        // rc port
         let rc = self.rc_payload(code, signal.as_deref());
         match (code, signal.as_deref()) {
             (Some(0), None) => self.clear_status(&cancel).await,

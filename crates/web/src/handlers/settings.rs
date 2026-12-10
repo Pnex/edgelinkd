@@ -186,27 +186,16 @@ pub async fn get_plugin_messages(Query(params): Query<HashMap<String, String>>) 
 
     log::debug!("Getting plugin messages for language: {lang}");
 
-    // Return localized messages for plugins
-    let messages = match lang.as_str() {
-        "zh-CN" => serde_json::json!({
-            "edgelink": {
-                "plugin": {
-                    "name": "EdgeLinkd 插件",
-                    "description": "EdgeLinkd 核心插件",
-                    "version": "版本"
-                }
+    // Plugin messages exist in English only
+    let messages = serde_json::json!({
+        "edgelink": {
+            "plugin": {
+                "name": "EdgeLinkd Plugin",
+                "description": "EdgeLinkd core plugin",
+                "version": "Version"
             }
-        }),
-        _ => serde_json::json!({
-            "edgelink": {
-                "plugin": {
-                    "name": "EdgeLinkd Plugin",
-                    "description": "EdgeLinkd core plugin",
-                    "version": "Version"
-                }
-            }
-        }),
-    };
+        }
+    });
 
     Ok(Json(messages))
 }

@@ -159,7 +159,7 @@ impl VariantObject for VariantObjectMap {
                         PropexEnv::ThisRef(_) => Some(self),
                         PropexEnv::ExtRef(_, _) => None,
                     }),
-                    // 不支持递归
+                    // Recursion is not supported
                     _ => return Err(EdgelinkError::OutOfRange.into()),
                 };
                 if let Some(nested_var) = nested_var {

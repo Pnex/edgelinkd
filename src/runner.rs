@@ -74,7 +74,7 @@ pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> edgelink_core::Result<(
         try_join!(app_fut, web_fut)?;
     }
 
-    // 等待 cancel token 完成
+    // Wait for the cancel token
     tokio::time::timeout(tokio::time::Duration::from_secs(10), cancel.cancelled()).await?;
     log::info!("Bye!");
 

@@ -202,7 +202,7 @@ class TestBatchNode:
                 {"payload": 1},
                 {"payload": 2},
             ]
-            # 这里无法直接断言日志，但测试结构保留
+            # The log cannot be asserted here; the test keeps the upstream structure
             await run_single_node_with_msgs_ntimes(node, injections, 0)
 
         @pytest.mark.asyncio

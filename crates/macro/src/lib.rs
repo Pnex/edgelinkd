@@ -7,7 +7,7 @@ use syn::{
     parse_macro_input,
 };
 
-// 自定义解析结构，用于解析宏参数
+// Parser for the macro arguments
 struct NodeArgs {
     node_type: String,
     red_name: String,
@@ -19,41 +19,41 @@ struct NodeArgs {
 
 impl Parse for NodeArgs {
     fn parse(input: ParseStream) -> Result<Self> {
-        // 解析第一个参数：字符串字面量
+        // First argument: string literal
         let node_type: LitStr = input.parse()?;
 
-        // 解析逗号
+        // Comma
         input.parse::<Token![,]>()?;
 
-        // 解析 red_name 标识符
+        // `red_name` identifier
         let red_name_ident: Ident = input.parse()?;
         if red_name_ident != "red_name" {
             return Err(syn::Error::new(red_name_ident.span(), "Expected 'red_name'"));
         }
 
-        // 解析等号
+        // Equals sign
         input.parse::<Token![=]>()?;
 
-        // 解析红色名称字符串字面量
+        // red_name string literal
         let red_name: LitStr = input.parse()?;
 
-        // 初始化可选参数
+        // Optional arguments
         let mut module = None;
         let mut version = None;
         let mut local = None;
         let mut user = None;
 
-        // 解析可选的命名参数
+        // Optional named arguments
         while !input.is_empty() {
-            // 解析逗号
+            // Comma
             input.parse::<Token![,]>()?;
 
-            // 如果没有更多内容，跳出循环
+            // Stop when there is nothing left
             if input.is_empty() {
                 break;
             }
 
-            // 解析参数名
+            // Argument name
             let param_name: Ident = input.parse()?;
             input.parse::<Token![=]>()?;
 
@@ -90,7 +90,7 @@ pub fn flow_node(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let struct_name = &input.ident;
 
-    // 解析属性参数：#[flow_node("node_type", red_name = "red_name")]
+    // Attribute arguments: #[flow_node("node_type", red_name = "red_name")]
     let args = parse_macro_input!(attr as NodeArgs);
 
     let node_type = &args.node_type;
@@ -100,7 +100,7 @@ pub fn flow_node(attr: TokenStream, item: TokenStream) -> TokenStream {
     let local = args.local.unwrap_or(false);
     let user = args.user.unwrap_or(false);
 
-    // 验证参数不为空
+    // The arguments must not be empty
     if node_type.trim().is_empty() {
         panic!("node_type cannot be empty");
     }
@@ -176,7 +176,7 @@ pub fn global_node(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let struct_name = &input.ident;
 
-    // 解析属性参数：#[global_node("node_type", red_name = "red_name")]
+    // Attribute arguments: #[global_node("node_type", red_name = "red_name")]
     let args = parse_macro_input!(attr as NodeArgs);
 
     let node_type = &args.node_type;
@@ -186,7 +186,7 @@ pub fn global_node(attr: TokenStream, item: TokenStream) -> TokenStream {
     let local = args.local.unwrap_or(false);
     let user = args.user.unwrap_or(false);
 
-    // 验证参数不为空
+    // The arguments must not be empty
     if node_type.trim().is_empty() {
         panic!("node_type cannot be empty");
     }

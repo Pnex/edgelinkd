@@ -1,5 +1,5 @@
 //! Trait for core-to-web decoupling: WebStateCore
-//! Web crate 的 WebState 需实现本 trait，core handler 只依赖 trait，不依赖具体实现。
+//! The web crate's WebState implements this trait. Core handlers depend only on the trait, not on the implementation.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,16 +12,16 @@ use crate::web::WebHandlerRegistry;
 
 /// Trait for core-to-web decoupling: WebStateCore
 pub trait WebStateCore: Send + Sync {
-    /// 获取 Engine 实例
+    /// The engine
     fn engine(&self) -> &RwLock<Option<Arc<Engine>>>;
-    /// 获取节点注册表
+    /// The node registry
     fn registry(&self) -> &RwLock<Option<RegistryHandle>>;
-    /// 获取静态文件目录
+    /// The static files directory
     fn static_dir(&self) -> &PathBuf;
-    /// 获取 Web handler 注册表
+    /// The web handler registry
     fn web_handlers(&self) -> &WebHandlerRegistry;
-    /// 获取 flows.json 路径
+    /// The flows.json path
     fn flows_file_path(&self) -> &RwLock<Option<PathBuf>>;
-    /// 获取取消 token
+    /// The cancellation token
     fn cancel_token(&self) -> &RwLock<Option<CancellationToken>>;
 }

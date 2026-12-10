@@ -67,10 +67,10 @@ impl ElementId {
     }
 
     pub fn to_chars(&self) -> [char; 16] {
-        let hex_string = format!("{:016x}", self.0); // 格式化为16位十六进制字符串
-        let mut char_array = ['0'; 16]; // 初始化一个字符数组
+        let hex_string = format!("{:016x}", self.0); // 16-digit hex string
+        let mut char_array = ['0'; 16];
         for (i, c) in hex_string.chars().enumerate() {
-            char_array[i] = c; // 填充字符数组
+            char_array[i] = c;
         }
         char_array
     }

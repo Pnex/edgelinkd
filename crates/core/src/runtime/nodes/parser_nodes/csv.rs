@@ -231,7 +231,7 @@ struct CsvNode {
     base: BaseFlowNodeState,
     config: CsvNodeConfig,
     parse_state: tokio::sync::Mutex<CsvParseState>,
-    template: Vec<Option<String>>, // 只在build时解析一次，允许空列名
+    template: Vec<Option<String>>, // Parsed once at build time; empty column names are allowed
     /// The template of an RFC4180 mode node, parsed the strict way at deploy time.
     rfc_template: Vec<String>,
     /// Whether the RFC4180 strict parser rejected `temp`: the node then reports
@@ -260,7 +260,7 @@ impl CsvNode {
         }
         csv_config.ret = csv_config.ret.replace("\\n", "\n").replace("\\r", "\r");
 
-        // 只在build时解析模板。Node-RED always splits the column template on commas, whatever
+        // Parse the template at build time only.Node-RED always splits the column template on commas, whatever
         // separator the *data* uses (`clean(node.template, ',')` upstream); RFC4180 mode parses it
         // with the strict parser instead, and rejects the node when that parse fails.
         let mut rfc_template = Vec::new();
@@ -317,7 +317,7 @@ impl CsvNode {
                 i += 1;
                 continue;
             }
-            // 检查分隔符（支持多字符）
+            // Check the separator (multi-character separators are supported)
             if !in_quotes && sep_len > 0 {
                 let mut is_sep = false;
                 if sep_len == 1 {
@@ -601,7 +601,7 @@ impl CsvNode {
                             obj.insert(col_name.clone(), value);
                         }
                     }
-                    _ => { /* 跳过空列名 */ }
+                    _ => { /* skip empty column names */ }
                 }
             }
             if !obj.is_empty() {

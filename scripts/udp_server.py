@@ -14,14 +14,14 @@ async def main():
     loop = asyncio.get_running_loop()
     print("UDP Echo server started on 127.0.0.1:9981")
 
-    # 创建一个 UDP 端点并指定协议
+    # Create a UDP endpoint with the protocol
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: UDPEchoServerProtocol(),
         local_addr=('127.0.0.1', 9981)
     )
 
     try:
-        # 保持运行状态，直到接收到 Ctrl+C
+        # Keep running until Ctrl+C
         while True:
             await asyncio.sleep(3600)
     except KeyboardInterrupt:

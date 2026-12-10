@@ -4,11 +4,11 @@
 
 //! MQTT Broker Config Node
 //!
-//! 兼容 Node-RED 的 MQTT Broker 配置节点。
-//! - 支持 broker url、clientId、用户名、密码、TLS、keepalive、clean、reconnect 等参数
-//! - 支持凭据安全存储
-//! - 支持自动重连、遗嘱消息等
-//! - 行为与 Node-RED 保持一致
+//! Node-RED compatible MQTT broker configuration node.
+//! - Broker URL, clientId, user name, password, TLS, keepalive, clean session, reconnect
+//! - Credentials kept in the credential store
+//! - Automatic reconnect, will message
+//! - Same behaviour as Node-RED
 
 use serde::Deserialize;
 use std::sync::Arc;

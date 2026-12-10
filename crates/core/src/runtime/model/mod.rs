@@ -110,7 +110,7 @@ impl MsgReceiverHolder {
     }
 
     pub async fn recv_msg_forever(&self) -> crate::Result<MsgHandle> {
-        // 优先返回 peeked
+        // Return the peeked item first
         {
             let mut peeked_guard = self.peeked.lock().await;
             if let Some(msg) = peeked_guard.take() {
@@ -129,7 +129,7 @@ impl MsgReceiverHolder {
     }
 
     pub async fn recv_msg(&self, stop_token: CancellationToken) -> crate::Result<MsgHandle> {
-        // 优先返回 peeked
+        // Return the peeked item first
         {
             let mut peeked_guard = self.peeked.lock().await;
             if let Some(msg) = peeked_guard.take() {
