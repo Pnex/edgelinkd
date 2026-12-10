@@ -34,23 +34,15 @@ A list of categories, each holding `[display name, python test path, node-red sp
 
 ```bash
 # prerequisites: 3rd-party/node-red populated *with* node_modules (mocha),
-#                pip install -r ./tests/requirements.txt
+#                uv sync
 # The Node-RED path must be ABSOLUTE: the script chdir()s into that directory and then
 # resolves each spec path against it, so a relative argument makes mocha report
 # "No test files found" and the script crashes with a JSONDecodeError.
-python scripts/specs_diff.py "$PWD/3rd-party/node-red" -o tests/REDNODES-SPECS-DIFF.md
+uv run python scripts/specs_diff.py "$PWD/3rd-party/node-red" -o tests/REDNODES-SPECS-DIFF.md
 ```
 
 If `mocha` is not on `PATH`, prepend the checkout's bin directory
 (`3rd-party/node-red/node_modules/.bin`) before running.
-
-On Windows the script crashes with `UnicodeEncodeError: 'gbk' codec can't encode
-character '\u2713'` whenever the console code page is not UTF-8 (e.g. a Chinese locale),
-because it prints `✓`/`×`. Force UTF-8 for the run:
-
-```powershell
-$env:PYTHONUTF8="1"; $env:PYTHONIOENCODING="utf-8"
-```
 
 - Exits `0` only when the Python side covers every upstream title of **every registered
   node**; the repo currently has nodes with unported specs, so a non-zero exit is normal
@@ -66,10 +58,6 @@ $env:PYTHONUTF8="1"; $env:PYTHONIOENCODING="utf-8"
 - With `-o <file>` it (re)generates `tests/REDNODES-SPECS-DIFF.md`:
   `:white_check_mark:` = covered (struck through), `:x:` = missing (bold), grouped by
   category and node — this is the file the README points readers at.
-
-`scripts/gen-red-node-specs.sh <node-red-dir> <out-dir>` dumps **all** upstream specs into
-`nodered-nodes-specs.json` (mocha dry-run over `test/nodes/**/*_spec.js`) if you want the
-raw upstream inventory instead of a per-node diff.
 
 ## 3. Triage rules
 
@@ -92,12 +80,12 @@ dependency-free approximation:
 
 ```bash
 # one pair
-python .agents/skills/port-node-red-node/scripts/spec-gaps.py \
+uv run python .claude/skills/port-node-red-node/scripts/spec-gaps.py \
     --js 3rd-party/node-red/test/nodes/core/function/16-range_spec.js \
     --py tests/nodes/function/test_range_node.py
 
 # every pair registered in scripts/specs_diff.json
-python .agents/skills/port-node-red-node/scripts/spec-gaps.py --all
+uv run python .claude/skills/port-node-red-node/scripts/spec-gaps.py --all
 ```
 
 It extracts `it('...')` / `it("...")` titles from the JS file and

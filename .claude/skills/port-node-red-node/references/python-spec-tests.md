@@ -190,8 +190,8 @@ cargo build --all                       # produces pnex_flow_pymod next to the b
 export PNEX_FLOW_BUILD_TARGET=""         # e.g. x86_64-unknown-linux-gnu
 export PNEX_FLOW_BUILD_PROFILE="debug"   # ci / release
 
-pytest ./tests/nodes/function/test_range_node.py -v
-pytest ./tests -v                       # whole suite (this is what CI runs)
+uv run pytest ./tests/nodes/function/test_range_node.py -v
+uv run pytest ./tests -v                       # whole suite (this is what CI runs)
 ```
 
 On Windows the loader copies `pnex_flow_pymod.dll` to `pnex_flow_pymod.pyd` when the DLL is
@@ -205,4 +205,4 @@ newer, so **rebuild before running** or you will silently test the previous bina
 3. Run the file; for every failure decide: Rust bug, port bug, or unimplemented behaviour.
 4. Unimplemented behaviour: fix the Rust node if it is cheap, otherwise `@pytest.mark.skip`
    with a short comment saying what is missing.
-5. Run `python scripts/specs_diff.py 3rd-party/node-red` and confirm `(n/n)` for the node.
+5. Run `uv run python scripts/specs_diff.py 3rd-party/node-red` and confirm `(n/n)` for the node.

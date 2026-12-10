@@ -1,7 +1,6 @@
 ---
 name: port-node-red-node
-description: "Port a Node-RED node into PNeX Flow the way this repo does it: implement the node in Rust under crates/core/src/runtime/nodes, mirror Node-RED's mocha spec as pytest tests under tests/, register the pair in scripts/specs_diff.json, then prove it with scripts/specs_diff.py. Also use it to finish, extend or debug an existing node, or to report which Node-RED spec tests are still missing."
-whenToUse: "A task asks to implement, port, complete or debug a Node-RED node in PNeX Flow; to translate a Node-RED *_spec.js into the pytest suite; or to report and triage missing spec tests (tests/REDNODES-SPECS-DIFF.md)."
+description: "Port a Node-RED node into PNeX Flow the way this repo does it: implement the node in Rust under crates/core/src/runtime/nodes, mirror Node-RED's mocha spec as pytest tests under tests/, register the pair in scripts/specs_diff.json, then prove it with scripts/specs_diff.py. Also use it to finish, extend or debug an existing node, or to report which Node-RED spec tests are still missing. Use when a task asks to implement, port, complete or debug a Node-RED node in PNeX Flow; to translate a Node-RED *_spec.js into the pytest suite; or to report and triage missing spec tests (tests/REDNODES-SPECS-DIFF.md)."
 ---
 
 # Port a Node-RED node into PNeX Flow
@@ -22,7 +21,7 @@ ported as a title and marked `@pytest.mark.skip(reason=...)` (see step 4). Never
 half-working option that looks supported — see the design philosophy in `CLAUDE.md`.
 
 Verification is the `[✓] "<name>" (n/n)` line for the node you touched in
-`python scripts/specs_diff.py <absolute path to 3rd-party/node-red>`, plus
+`uv run python scripts/specs_diff.py <absolute path to 3rd-party/node-red>`, plus
 `cargo fmt --check`, clippy and the Rust tests. (The checker's own exit code is global —
 the repo still has nodes with unported specs, so it can be non-zero even when your node is
 complete.)
@@ -30,9 +29,9 @@ complete.)
 ## Prerequisites
 
 ```bash
-git submodule update --init --recursive     # populates 3rd-party/node-red (v4.0.9)
+git submodule update --init --recursive     # populates 3rd-party/node-red (v5.0.9)
 (cd 3rd-party/node-red && npm install)      # mocha, needed by scripts/specs_diff.py
-pip install -r ./tests/requirements.txt     # pytest, pytest-asyncio, pytest-it, pytest-json-report, ...
+uv sync                                     # .venv from uv.lock (pytest, pytest-asyncio, pytest-it, ...)
 cargo build --all                           # also builds the pnex_flow_pymod Python extension
 ```
 
@@ -40,9 +39,9 @@ The pytest suite does **not** run the `pnex-flow` binary: `tests/__init__.py` lo
 `target/<PNEX_FLOW_BUILD_TARGET>/<PNEX_FLOW_BUILD_PROFILE>/pnex_flow_pymod.{pyd,dll,so}`,
 so those two env vars must match the way you built:
 
-```powershell
-$env:PNEX_FLOW_BUILD_TARGET=""; $env:PNEX_FLOW_BUILD_PROFILE="debug"   # default: target/debug
-pytest ./tests/nodes/<category>/test_<name>_node.py -v
+```bash
+PNEX_FLOW_BUILD_TARGET="" PNEX_FLOW_BUILD_PROFILE=debug \
+  uv run pytest ./tests/nodes/<category>/test_<name>_node.py -v
 ```
 
 CI uses `cargo build --profile ci --workspace --features full` with
@@ -141,12 +140,12 @@ to the matching category (paths are relative to `tests/` and to the Node-RED roo
 
 ```bash
 cargo build --all
-pytest ./tests/nodes/<category>/test_<name>_node.py -v
+uv run pytest ./tests/nodes/<category>/test_<name>_node.py -v
 
 # authoritative coverage check for every registered node; writes the report and
 # exits 0 only when the Python suite covers every upstream it().
 # Use an ABSOLUTE Node-RED path: the script chdir()s into it before resolving specs.
-python scripts/specs_diff.py "$PWD/3rd-party/node-red" -o tests/REDNODES-SPECS-DIFF.md
+uv run python scripts/specs_diff.py "$PWD/3rd-party/node-red" -o tests/REDNODES-SPECS-DIFF.md
 
 cargo fmt --check
 cargo clippy --all-features --tests --all

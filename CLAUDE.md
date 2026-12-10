@@ -68,7 +68,7 @@ The spec coverage report is an **audit of what we support, not a target**. Read 
 
 ## Rules
 
-1. **A supported node is not done without its spec tests.** Implement it in Rust *and* port the upstream `it()` tests to pytest, then register the pair in `scripts/specs_diff.json`. Start from the `port-node-red-node` skill (`.agents/skills/port-node-red-node/SKILL.md`). Do not port specs of out-of-scope behaviour to lift the numbers.
+1. **A supported node is not done without its spec tests.** Implement it in Rust *and* port the upstream `it()` tests to pytest, then register the pair in `scripts/specs_diff.json`. Start from the `port-node-red-node` skill (`.claude/skills/port-node-red-node/SKILL.md`). Do not port specs of out-of-scope behaviour to lift the numbers.
 2. **Test titles are a contract** (D7). `@pytest.mark.describe` / `@pytest.mark.it` texts must be equal to the upstream `describe()` / `it()` titles, character for character.
 3. **A `skip` means "out of scope", never "not fixed yet".** `specs_diff.py` collects with `-p no:skip`, so the `reason=` string is the only record of the gap. It must name the unsupported feature and why it is out of scope.
 4. **Never edit generated files by hand**: `tests/REDNODES-SPECS-DIFF.svg` (use the script) and `Cargo.lock` (let `cargo` update it).

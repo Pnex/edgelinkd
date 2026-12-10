@@ -3,7 +3,7 @@
 | Topic | Doc |
 |---|---|
 | Lexicon | `overview.md` §2 |
-| Node porting procedure | `.agents/skills/port-node-red-node/SKILL.md` |
+| Node porting procedure | `.claude/skills/port-node-red-node/SKILL.md` |
 
 ## 1. Summary
 
