@@ -41,7 +41,10 @@ pub async fn get_library_entries(
 
     // Node-RED expects /library/examples/flows/{pkg}/ to return the groups and file names
     if let Some(("examples/flows", pkg)) = lib_type.rsplit_once('/') {
-        let flows_dir = state.static_dir.join("nodes").join(pkg).join("examples").join("flows");
+        let Some(pkg_dir) = super::safe_join(&state.static_dir.join("nodes"), pkg) else {
+            return (StatusCode::FORBIDDEN, "Access denied").into_response();
+        };
+        let flows_dir = pkg_dir.join("examples").join("flows");
         let mut groups = Vec::new();
         if let Ok(mut dir) = fs::read_dir(&flows_dir).await {
             while let Ok(Some(entry)) = dir.next_entry().await {
@@ -53,7 +56,9 @@ pub async fn get_library_entries(
     }
 
     // Default: previous behaviour
-    let base_dir = state.static_dir.join("nodes").join(&lib_type);
+    let Some(base_dir) = super::safe_join(&state.static_dir.join("nodes"), &lib_type) else {
+        return (StatusCode::FORBIDDEN, "Access denied").into_response();
+    };
     let mut entries = Vec::new();
     if let Ok(mut dir) = fs::read_dir(&base_dir).await {
         while let Ok(Some(entry)) = dir.next_entry().await {
@@ -75,10 +80,9 @@ pub async fn get_library_entry(
     Extension(state): Extension<Arc<WebState>>,
     Path((lib_type, name)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let file_path = state.static_dir.join("nodes").join(&lib_type).join(&name);
-    if !file_path.starts_with(&state.static_dir) {
+    let Some(file_path) = super::safe_join(&state.static_dir.join("nodes"), &format!("{lib_type}/{name}")) else {
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
-    }
+    };
     match fs::read_to_string(&file_path).await {
         Ok(content) => {
             let mut headers = HeaderMap::new();
@@ -93,12 +97,13 @@ pub async fn get_library_entry(
 pub async fn post_library_entry(
     Extension(state): Extension<Arc<WebState>>,
     Path((lib_type, name)): Path<(String, String)>,
-    body: String,
+    Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let file_path = state.static_dir.join("nodes").join(&lib_type).join(&name);
-    if !file_path.starts_with(&state.static_dir) {
+    // Node-RED posts JSON: a flow as is, other types as `{text, ...meta}`.
+    let body = body.get("text").and_then(|t| t.as_str()).map(str::to_owned).unwrap_or_else(|| body.to_string());
+    let Some(file_path) = super::safe_join(&state.static_dir.join("nodes"), &format!("{lib_type}/{name}")) else {
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
-    }
+    };
     if let Some(parent) = file_path.parent()
         && fs::create_dir_all(parent).await.is_err()
     {

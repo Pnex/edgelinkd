@@ -15,13 +15,9 @@ pub async fn serve_core_lib_resource(
 ) -> impl IntoResponse {
     let static_dir = &state.static_dir;
 
-    // Construct the full path: core/{resource_path}
-    let file_path = static_dir.join("core").join(&resource_path);
-
-    // Security check - ensure we're not escaping the static directory
-    if !file_path.starts_with(static_dir) {
+    let Some(file_path) = super::safe_join(&static_dir.join("core"), &resource_path) else {
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
-    }
+    };
 
     serve_static_file(&file_path, &resource_path).await.into_response()
 }
@@ -35,12 +31,9 @@ pub async fn serve_debug_view_resource(
     let static_dir = &state.static_dir;
 
     // Map debug/view/* to core/common/lib/debug/*
-    let file_path = static_dir.join("core/common/lib/debug").join(&resource_path);
-
-    // Security check - ensure we're not escaping the static directory
-    if !file_path.starts_with(static_dir) {
+    let Some(file_path) = super::safe_join(&static_dir.join("core/common/lib/debug"), &resource_path) else {
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
-    }
+    };
 
     serve_static_file(&file_path, &resource_path).await.into_response()
 }

@@ -17,7 +17,7 @@ pub async fn get_nodes_locale(
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
     // Get language from query parameter, default to en-US
-    let lang = params.get("lng").cloned().unwrap_or_else(|| "en-US".to_string());
+    let lang = super::lng(&params);
 
     // Get the static directory path
     let static_dir = &state.static_dir;
@@ -77,7 +77,7 @@ pub async fn get_namespace_locale(
     Path(namespace): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
-    let _lang = params.get("lng").cloned().unwrap_or_else(|| "en-US".to_string());
+    let _lang = super::lng(&params);
 
     // Special case: node-red namespace should return all node translations (messages.json)
     if namespace == "node-red" {
@@ -234,7 +234,7 @@ pub async fn get_editor_locale(
     Extension(state): Extension<Arc<WebState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
-    let lang = params.get("lng").cloned().unwrap_or_else(|| "en-US".to_string());
+    let lang = super::lng(&params);
     let static_dir = &state.static_dir;
 
     // Try to load editor locale files (editor.json, jsonata.json, infotips.json)

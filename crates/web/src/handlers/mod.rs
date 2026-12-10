@@ -18,3 +18,40 @@ pub use nodes::*;
 pub use settings::*;
 pub use static_resources::*;
 pub use web_state::*;
+
+use std::path::{Component, Path, PathBuf};
+
+/// Joins a path taken from a request under `base`.
+/// Returns `None` if `rel` holds `..`, `.`, a root or a drive prefix, so a request cannot leave `base`.
+pub fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
+    let rel = Path::new(rel);
+    rel.components().all(|c| matches!(c, Component::Normal(_))).then(|| base.join(rel))
+}
+
+/// The `lng` query value when it is one path segment (a language tag), else `en-US`.
+pub fn lng(params: &std::collections::HashMap<String, String>) -> String {
+    params
+        .get("lng")
+        .filter(|l| !l.contains('/') && safe_join(Path::new(""), l).is_some())
+        .cloned()
+        .unwrap_or_else(|| "en-US".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_join;
+    use std::path::Path;
+
+    #[test]
+    fn safe_join_refuses_escapes() {
+        let base = Path::new("/srv/static");
+        assert_eq!(safe_join(base, "a/b.js"), Some(base.join("a/b.js")));
+        for bad in ["../etc/passwd", "a/../../x", "/etc/passwd", "./a"] {
+            assert_eq!(safe_join(base, bad), None, "{bad}");
+        }
+        let q = |v: &str| std::collections::HashMap::from([("lng".to_string(), v.to_string())]);
+        assert_eq!(super::lng(&q("fr")), "fr");
+        assert_eq!(super::lng(&q("..")), "en-US");
+        assert_eq!(super::lng(&q("../../etc")), "en-US");
+    }
+}

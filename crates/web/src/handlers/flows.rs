@@ -84,20 +84,10 @@ pub async fn get_flows(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
 /// Deploy/update all flows (Node-RED compatible)
 pub async fn post_flows(
     Extension(state): Extension<Arc<WebState>>,
-    payload: String,
+    // `Json` refuses any body that is not `application/json` (415), as Node-RED's bodyParser.json does.
+    // A cross-site page can then not deploy without a CORS preflight.
+    Json(parsed_payload): Json<FlowsPayload>,
 ) -> Result<Json<Value>, StatusCode> {
-    log::debug!("Received raw POST payload: {payload}");
-
-    // Try to parse the payload
-    let parsed_payload: FlowsPayload = match serde_json::from_str(&payload) {
-        Ok(p) => p,
-        Err(e) => {
-            log::error!("Failed to parse flows payload: {e}");
-            log::error!("Raw payload was: {payload}");
-            return Err(StatusCode::BAD_REQUEST);
-        }
-    };
-
     // TODO: Check/validate rev field - appears to be SHA256 hash but algorithm unknown
     log::debug!("Received deployment request with rev: {:?}", parsed_payload.rev);
     log::debug!("Received deployment request with {} flows", parsed_payload.flows.len());

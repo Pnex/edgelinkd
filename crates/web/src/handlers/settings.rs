@@ -61,14 +61,13 @@ pub async fn get_icon_file(
     // Get static file directory
     let static_dir = paths::ui_static_dir();
 
-    // Build icon file path
-    let icon_path = static_dir.join("icons").join(&module).join(&icon);
-
-    // Security check - ensure we do not escape the static directory
-    if !icon_path.starts_with(&static_dir) {
-        log::warn!("Attempted path traversal attack: {}", icon_path.display());
+    // `module` and `icon` are one path segment each.
+    let Some(icon_path) = super::safe_join(&static_dir.join("icons"), &format!("{module}/{icon}"))
+        .filter(|_| !module.contains('/') && !icon.contains('/'))
+    else {
+        log::warn!("Refused icon path: {module}/{icon}");
         return Err(StatusCode::FORBIDDEN);
-    }
+    };
 
     // Try to read the icon file
     match tokio::fs::read(&icon_path).await {

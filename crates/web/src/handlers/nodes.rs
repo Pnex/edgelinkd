@@ -345,7 +345,7 @@ pub async fn get_node_messages(
     Extension(state): Extension<Arc<WebState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
-    let lang = params.get("lng").unwrap_or(&"en-US".to_string()).clone();
+    let lang = super::lng(&params);
 
     log::info!("Getting node messages for language: {lang}");
 
@@ -412,7 +412,7 @@ pub async fn get_node_set_messages(
     Path((module_name, set_name)): Path<(String, String)>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
-    let lang = params.get("lng").unwrap_or(&"en-US".to_string()).clone();
+    let lang = super::lng(&params);
 
     log::info!("Getting node set messages for {module_name}/{set_name} in language: {lang}");
 

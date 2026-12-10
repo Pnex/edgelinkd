@@ -80,3 +80,43 @@ async fn editor_bootstrap_matches_advertised_library() {
         }
     }
 }
+
+#[tokio::test]
+async fn deploy_refuses_a_body_that_is_not_json() {
+    // A cross-site page can send text/plain without a CORS preflight: the deploy must refuse it.
+    let response = server("monaco")
+        .router()
+        .oneshot(
+            Request::post("/flows").header("content-type", "text/plain").body(Body::from(r#"{"flows":[]}"#)).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+#[tokio::test]
+async fn file_routes_refuse_path_traversal() {
+    let router = server("monaco").router();
+    let up = "..%2F".repeat(12);
+    for uri in [
+        format!("/core/{up}etc%2Fpasswd"),
+        format!("/debug/view/{up}etc%2Fpasswd"),
+        format!("/icons/{up}etc/passwd"),
+        format!("/library/{up}etc/passwd"),
+        format!("/locales/editor?lng={up}etc"),
+    ] {
+        let response = router.clone().oneshot(Request::get(&uri).body(Body::empty()).unwrap()).await.unwrap();
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains("root:"), "{uri} leaked /etc/passwd");
+    }
+    let response = router
+        .oneshot(
+            Request::post(format!("/library/flows/{up}tmp%2Fpnex-flow-traversal"))
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
