@@ -15,6 +15,7 @@ use pnex_flow_core::runtime::node_log_channel::NodeLogMessage;
 use pnex_flow_core::runtime::status_channel::StatusMessage;
 mod context;
 mod json;
+mod proxy;
 
 #[pymodule]
 fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -25,6 +26,7 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(take_debug_messages, m)?)?;
     m.add_function(wrap_pyfunction!(take_status_messages, m)?)?;
     m.add_class::<context::PyContextStore>()?;
+    m.add_function(wrap_pyfunction!(proxy::proxy_for_url, m)?)?;
 
     let stderr = log4rs::append::console::ConsoleAppender::builder()
         .target(log4rs::append::console::Target::Stderr)

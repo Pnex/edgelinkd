@@ -1,0 +1,3707 @@
+{
+ "source": "test/nodes/core/network/lib/proxyHelper_spec.js",
+ "cases": [
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"http://example.com\" === \"\"",
+   "env": {},
+   "input": "http://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"https://example.com\" === \"\"",
+   "env": {},
+   "input": "https://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"ftp://example.com\" === \"\"",
+   "env": {},
+   "input": "ftp://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"ws://example.com\" === \"\"",
+   "env": {},
+   "input": "ws://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"wss://example.com\" === \"\"",
+   "env": {},
+   "input": "wss://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"mqtt://example.com\" === \"\"",
+   "env": {},
+   "input": "mqtt://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "No proxy variables"
+   ],
+   "it": "Proxy for URL \"mqtts://example.com\" === \"\"",
+   "env": {},
+   "input": "mqtts://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"bogus\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "bogus",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"//example.com\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "//example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"://example.com\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"://\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "://",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"/path\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "/path",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"ws:\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "ws:",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"wss:\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "wss:",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"mqtt:\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "mqtt:",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"mqtts:\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "mqtts:",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"http:\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "http:",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"http:/\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "http:/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"http://\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "http://",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"prototype://\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "prototype://",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"hasOwnProperty://\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "hasOwnProperty://",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL \"__proto__://\" === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": "__proto__://",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL undefined === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": {
+    "$undefined": true
+   },
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL null === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": null,
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL {} === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": {},
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL {\"host\":\"x\",\"protocol\":1} === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": {
+    "host": "x",
+    "protocol": 1
+   },
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Invalid URLs"
+   ],
+   "it": "Proxy for URL {\"host\":1,\"protocol\":\"x\"} === \"\"",
+   "env": {
+    "ALL_PROXY": "http://unexpected.proxy"
+   },
+   "input": {
+    "host": 1,
+    "protocol": "x"
+   },
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "lowerCaseOnly:true should prevent *_PROXY being returned"
+   ],
+   "it": "returns empty string because `lowerCaseOnly` is set and http_proxy is not set",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "HTTPS_PROXY": "https://upper-case-proxy",
+    "http_proxy": "",
+    "https_proxy": "",
+    "no_proxy": ""
+   },
+   "input": "http://example",
+   "options": {
+    "lowerCaseOnly": true
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "lowerCaseOnly:true should prevent *_PROXY being returned"
+   ],
+   "it": "returns empty string because `lowerCaseOnly` is set and https_proxy is not set",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "HTTPS_PROXY": "https://upper-case-proxy",
+    "http_proxy": "",
+    "https_proxy": "",
+    "no_proxy": ""
+   },
+   "input": "https://example",
+   "options": {
+    "lowerCaseOnly": true
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "lowerCaseOnly:true should prevent *_PROXY being returned"
+   ],
+   "it": "returns HTTP_PROXY because lowerCaseOnly is false by default",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "HTTPS_PROXY": "https://upper-case-proxy",
+    "http_proxy": "",
+    "https_proxy": "",
+    "no_proxy": ""
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://upper-case-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "lowerCaseOnly:true should prevent *_PROXY being returned"
+   ],
+   "it": "returns HTTPS_PROXY because lowerCaseOnly is false by default",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "HTTPS_PROXY": "https://upper-case-proxy",
+    "http_proxy": "",
+    "https_proxy": "",
+    "no_proxy": ""
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "https://upper-case-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "favourUpperCase:false should cause *_PROXY to being used before *_proxy"
+   ],
+   "it": "returns HTTP_PROXY by due to `favourUpperCase`",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "http_proxy": "http://lower-case-proxy"
+   },
+   "input": "http://example",
+   "options": {
+    "favourUpperCase": true
+   },
+   "expected": "http://upper-case-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "favourUpperCase:false should cause *_PROXY to being used before *_proxy"
+   ],
+   "it": "returns http_proxy by as it takes precedence by default",
+   "env": {
+    "HTTP_PROXY": "http://upper-case-proxy",
+    "http_proxy": "http://lower-case-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://lower-case-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "includeNpm:false should not return npm_config_*_proxy env vars"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy",
+    "npm_config_https_proxy": "https://npm-proxy"
+   },
+   "input": "http://example",
+   "options": {
+    "excludeNpm": true
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "includeNpm:false should not return npm_config_*_proxy env vars"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://npm-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy",
+    "npm_config_https_proxy": "https://npm-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://npm-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "includeNpm:false should not return npm_config_*_proxy env vars"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"https://npm-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy",
+    "npm_config_https_proxy": "https://npm-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "https://npm-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example/1\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy"
+   },
+   "input": "http://example/1",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example/1\" === \"http://npm-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy"
+   },
+   "input": "http://example/1",
+   "options": {},
+   "expected": "http://npm-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example/2\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": "http://npm-proxy",
+    "all_proxy": "http://all-proxy"
+   },
+   "input": "http://example/2",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example/3a\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example"
+   },
+   "input": "http://example/3a",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"https://example/4\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "",
+    "https_proxy": "https://https-proxy"
+   },
+   "input": "https://example/4",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "returns HTTP_PROXY \"http://http-proxy-upper\" because mode is \"legacy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy-upper"
+   },
+   "input": "http://example/5",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy-upper"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "incorrectly returns http_proxy for \"http://example.com\" when mode is \"legacy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example.com",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example.com:80\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example.com:80",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "incorrectly returns http_proxy for \"http://example.com:8080\" when mode is \"legacy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example.com:8080",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://example.com:80\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example.com:80",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "incorrectly returns http_proxy for \"http://example.com\" when no_proxy is \"example.com:80\" and mode is \"legacy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example.com",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::1]/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::1]:80/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]:80/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::1]:1337/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]:1337/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::2]/\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::2]:80/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]:80/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://[::2]:1337/\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]:1337/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1:80/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1:80/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1:1337/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1:1337/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2/\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2:80/\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2:80/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "Proxy options",
+    "When legacy mode is true, should process urls proxy in node-red <= v3.1 compatibility mode"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2:1337/\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": null,
+    "all_proxy": "http://all-proxy",
+    "http_proxy": "http://http-proxy",
+    "no_proxy": "example.com:80",
+    "https_proxy": "https://https-proxy",
+    "HTTP_PROXY": "http://http-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2:1337/",
+   "options": {
+    "mode": "legacy"
+   },
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy and HTTP_PROXY"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy and HTTP_PROXY"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://http-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy and HTTP_PROXY"
+   ],
+   "it": "Proxy for URL \"http://example/\" === \"http://http-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy"
+   },
+   "input": "http://example/",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy and HTTP_PROXY"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://priority\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy",
+    "http_proxy": "http://priority"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy with nonsense value"
+   ],
+   "it": "Proxy for URL \"http://wow\" === \"Crazy \\n!() { ::// }\"",
+   "env": {
+    "HTTP_PROXY": "Crazy \n!() { ::// }"
+   },
+   "input": "http://wow",
+   "options": {},
+   "expected": "Crazy \n!() { ::// }"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "http_proxy with nonsense value"
+   ],
+   "it": "Proxy for URL \"http://wow\" === \"http://crazy without colon slash slash\"",
+   "env": {
+    "HTTP_PROXY": "crazy without colon slash slash"
+   },
+   "input": "http://wow",
+   "options": {},
+   "expected": "http://crazy without colon slash slash"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "https_proxy and HTTPS_PROXY"
+   ],
+   "it": "https URL is not proxied when only HTTP_PROXY is set",
+   "env": {
+    "HTTP_PROXY": "http://unexpected.proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "https_proxy and HTTPS_PROXY"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://https-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://unexpected.proxy",
+    "HTTPS_PROXY": "http://https-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://https-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "https_proxy and HTTPS_PROXY"
+   ],
+   "it": "https_proxy takes precedence over HTTPS_PROXY",
+   "env": {
+    "HTTP_PROXY": "http://unexpected.proxy",
+    "HTTPS_PROXY": "http://https-proxy",
+    "https_proxy": "http://priority"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "ftp_proxy"
+   ],
+   "it": "Proxy for URL \"ftp://example\" === \"http://ftp-proxy\"",
+   "env": {
+    "FTP_PROXY": "http://ftp-proxy"
+   },
+   "input": "ftp://example",
+   "options": {},
+   "expected": "http://ftp-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "ftp_proxy"
+   ],
+   "it": "Proxy for URL \"ftps://example\" === \"\"",
+   "env": {
+    "FTP_PROXY": "http://ftp-proxy"
+   },
+   "input": "ftps://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "ws_proxy"
+   ],
+   "it": "Proxy for URL \"ws://example1\" === \"ws://ws-proxy\"",
+   "env": {
+    "ws_proxy": "ws://ws-proxy"
+   },
+   "input": "ws://example1",
+   "options": {},
+   "expected": "ws://ws-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "ws_proxy"
+   ],
+   "it": "Proxy for URL \"wss://example2\" === \"\"",
+   "env": {
+    "ws_proxy": "ws://ws-proxy"
+   },
+   "input": "wss://example2",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "mqtt_proxy"
+   ],
+   "it": "Proxy for URL \"mqtt://direct\" === \"\"",
+   "env": {
+    "mqtt_proxy": "tcp://mqtt-proxy",
+    "no_proxy": "direct"
+   },
+   "input": "mqtt://direct",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "mqtt_proxy"
+   ],
+   "it": "Proxy for URL \"mqtt://example1\" === \"tcp://mqtt-proxy\"",
+   "env": {
+    "mqtt_proxy": "tcp://mqtt-proxy",
+    "no_proxy": "direct"
+   },
+   "input": "mqtt://example1",
+   "options": {},
+   "expected": "tcp://mqtt-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "mqtt_proxy"
+   ],
+   "it": "Proxy for URL \"mqtts://example2\" === \"\"",
+   "env": {
+    "mqtt_proxy": "tcp://mqtt-proxy",
+    "no_proxy": "direct"
+   },
+   "input": "mqtts://example2",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://catch-all\"",
+   "env": {
+    "ALL_PROXY": "http://catch-all"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://catch-all"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://priority\"",
+   "env": {
+    "ALL_PROXY": "http://catch-all",
+    "all_proxy": "http://priority"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy without scheme"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://noscheme\"",
+   "env": {
+    "ALL_PROXY": "noscheme"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://noscheme"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy without scheme"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"https://noscheme\"",
+   "env": {
+    "ALL_PROXY": "noscheme"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "https://noscheme"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy without scheme"
+   ],
+   "it": "Proxy for URL \"bogus-scheme://example\" === \"bogus-scheme://noscheme\"",
+   "env": {
+    "ALL_PROXY": "noscheme"
+   },
+   "input": "bogus-scheme://example",
+   "options": {},
+   "expected": "bogus-scheme://noscheme"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "all_proxy without scheme"
+   ],
+   "it": "Proxy for URL \"bogus\" === \"\"",
+   "env": {
+    "ALL_PROXY": "noscheme"
+   },
+   "input": "bogus",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy empty"
+   ],
+   "it": "Proxy for URL \"https://example1\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTPS_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ""
+   },
+   "input": "https://example1",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy empty"
+   ],
+   "it": "Proxy for URL \"https://example2\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTPS_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ","
+   },
+   "input": "https://example2",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy empty"
+   ],
+   "it": "Proxy for URL \"https://example3\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTPS_PROXY": "http://i-am-proxy",
+    "NO_PROXY": " "
+   },
+   "input": "https://example3",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy empty"
+   ],
+   "it": "Proxy for URL \"https://example4\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTPS_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ",\t,,,\n,  ,\r"
+   },
+   "input": "https://example4",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://example:0\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://example:0",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example (single host)"
+   ],
+   "it": "Proxy for URL \"http://host/example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example"
+   },
+   "input": "http://host/example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://sub.example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://sub.example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://bus.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://bus.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://bus.example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://bus.example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://bus.example:1337\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://bus.example:1337",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=sub.example (subdomain)"
+   ],
+   "it": "Proxy for URL \"http://host/example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "sub.example"
+   },
+   "input": "http://host/example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://example:0\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://example:0",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=example:80 (host + port)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "example:80"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://sub.example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://sub.example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://example:8080\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://example:8080",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://sub.example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:8080\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://sub.example:8080",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.example (host suffix + port)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example:8080\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".example:8080"
+   },
+   "input": "http://a.b.example:8080",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*"
+   ],
+   "it": "Proxy for URL \"http://example.com\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "HTTPS_PROXY": "https://i-am-proxy",
+    "NO_PROXY": "*"
+   },
+   "input": "http://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "HTTPS_PROXY": "https://i-am-proxy",
+    "NO_PROXY": "*"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "HTTPS_PROXY": "https://i-am-proxy",
+    "NO_PROXY": "*"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*"
+   ],
+   "it": "Proxy for URL \"https://example.com\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "HTTPS_PROXY": "https://i-am-proxy",
+    "NO_PROXY": "*"
+   },
+   "input": "https://example.com",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*"
+   ],
+   "it": "Proxy for URL \"https://example:443\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "HTTPS_PROXY": "https://i-am-proxy",
+    "NO_PROXY": "*"
+   },
+   "input": "https://example:443",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://sub.example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://sub.example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*.example (host suffix with *.)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*.example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:80\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://sub.example:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://sub.example:1337\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://sub.example:1337",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://example.no\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://example.no",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=*example (substring suffix)"
+   ],
+   "it": "Proxy for URL \"http://host/example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "*example"
+   },
+   "input": "http://host/example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.*example (arbitrary wildcards are NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".*example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.*example (arbitrary wildcards are NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://sub.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".*example"
+   },
+   "input": "http://sub.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.*example (arbitrary wildcards are NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".*example"
+   },
+   "input": "http://prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.*example (arbitrary wildcards are NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://x.prefexample\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".*example"
+   },
+   "input": "http://x.prefexample",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=.*example (arbitrary wildcards are NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://a.b.example\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": ".*example"
+   },
+   "input": "http://a.b.example",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::1]/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::1]:80/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]:80/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::1]:1337/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::1]:1337/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::2]/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::2]:80/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]:80/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://[::2]:1337/\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://[::2]:1337/",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1:80/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1:80/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.1:1337/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.1:1337/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2:80/\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2:80/",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.2:1337/\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.2:1337/",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.3/\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.3/",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.3:80/\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.3:80/",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=[::1],[::2]:80,10.0.0.1,10.0.0.2:80 (IP addresses)"
+   ],
+   "it": "Proxy for URL \"http://10.0.0.3:1337/\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "[::1],[::2]:80,10.0.0.1,10.0.0.2:80"
+   },
+   "input": "http://10.0.0.3:1337/",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=127.0.0.1/32 (CIDR is NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://127.0.0.1\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "127.0.0.1/32"
+   },
+   "input": "http://127.0.0.1",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=127.0.0.1/32 (CIDR is NOT supported)"
+   ],
+   "it": "Proxy for URL \"http://127.0.0.1/32\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "127.0.0.1/32"
+   },
+   "input": "http://127.0.0.1/32",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=127.0.0.1 does NOT match localhost"
+   ],
+   "it": "Proxy for URL \"http://127.0.0.1\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "127.0.0.1"
+   },
+   "input": "http://127.0.0.1",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy=127.0.0.1 does NOT match localhost"
+   ],
+   "it": "Proxy for URL \"http://localhost\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "127.0.0.1"
+   },
+   "input": "http://localhost",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"http://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "http://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"http://xxx:80\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "http://xxx:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"http://xxx:1337\" === \"http://http\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "http://xxx:1337",
+   "options": {},
+   "expected": "http://http"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ws://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ws://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ws://xxx:80\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ws://xxx:80",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ws://xxx:1337\" === \"http://ws\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ws://xxx:1337",
+   "options": {},
+   "expected": "http://ws"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"https://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "https://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"https://xxx:443\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "https://xxx:443",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"https://xxx:1337\" === \"http://https\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "https://xxx:1337",
+   "options": {},
+   "expected": "http://https"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"wss://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "wss://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"wss://xxx:443\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "wss://xxx:443",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"wss://xxx:1337\" === \"http://wss\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "wss://xxx:1337",
+   "options": {},
+   "expected": "http://wss"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"gopher://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "gopher://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"gopher://xxx:70\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "gopher://xxx:70",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"gopher://xxx:1337\" === \"http://gopher\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "gopher://xxx:1337",
+   "options": {},
+   "expected": "http://gopher"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ftp://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ftp://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ftp://xxx:21\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ftp://xxx:21",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"ftp://xxx:1337\" === \"http://ftp\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "ftp://xxx:1337",
+   "options": {},
+   "expected": "http://ftp"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"mqtt://xxx\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "mqtt://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"mqtt://xxx:1880\" === \"\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "mqtt://xxx:1880",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"mqtt://xxx:1337\" === \"http://mqtt\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "mqtt://xxx:1337",
+   "options": {},
+   "expected": "http://mqtt"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"mqtt://yyy\" === \"http://mqtt\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "mqtt://yyy",
+   "options": {},
+   "expected": "http://mqtt"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"mqtt://yyy:1880\" === \"http://mqtt\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "mqtt://yyy:1880",
+   "options": {},
+   "expected": "http://mqtt"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"unknown://xxx\" === \"http://all\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "unknown://xxx",
+   "options": {},
+   "expected": "http://all"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy with protocols that have a default port"
+   ],
+   "it": "Proxy for URL \"unknown://xxx:1234\" === \"http://all\"",
+   "env": {
+    "MQTT_PROXY": "http://mqtt",
+    "MQTTS_PROXY": "https://m_q_t_t_s_proxy",
+    "WS_PROXY": "http://ws",
+    "WSS_PROXY": "http://wss",
+    "HTTP_PROXY": "http://http",
+    "HTTPS_PROXY": "http://https",
+    "GOPHER_PROXY": "http://gopher",
+    "FTP_PROXY": "http://ftp",
+    "ALL_PROXY": "http://all",
+    "NO_PROXY": "xxx:21,xxx:70,xxx:80,xxx:443,xxx:1880,xxx:8880"
+   },
+   "input": "unknown://xxx:1234",
+   "options": {},
+   "expected": "http://all"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://abc\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://abc",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://xxx\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://xxx",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://XXX\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://XXX",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://yyy\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://yyy",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://YYY\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://YYY",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://ZzZ\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://ZzZ",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should not be case-sensitive"
+   ],
+   "it": "Proxy for URL \"http://zZz\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "XXX,YYY,ZzZ"
+   },
+   "input": "http://zZz",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://x x x\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://x x x",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://X X X\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://X X X",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://y y y\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://y y y",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://Y Y Y\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://Y Y Y",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://Z z Z\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://Z z Z",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "no_proxy should accept space separated entries"
+   ],
+   "it": "Proxy for URL \"http://z Z z\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "X X X,Y Y Y,Z z Z"
+   },
+   "input": "http://z Z z",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_http_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": "http://http-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_http_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://http-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_http_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://priority\"",
+   "env": {
+    "npm_config_http_proxy": "http://priority"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_http_proxy should take precedence over HTTP_PROXY and npm_config_proxy"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://http-proxy",
+    "npm_config_proxy": "http://unexpected-proxy",
+    "HTTP_PROXY": "http://unexpected-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_https_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"\"",
+   "env": {
+    "npm_config_http_proxy": "http://unexpected.proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_https_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://https-proxy\"",
+   "env": {
+    "npm_config_http_proxy": "http://unexpected.proxy",
+    "npm_config_https_proxy": "http://https-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://https-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_https_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://priority\"",
+   "env": {
+    "npm_config_http_proxy": "http://unexpected.proxy",
+    "npm_config_https_proxy": "http://priority"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_https_proxy should take precedence over HTTPS_PROXY and npm_config_proxy"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://https-proxy\"",
+   "env": {
+    "npm_config_https_proxy": "http://https-proxy",
+    "npm_config_proxy": "http://unexpected-proxy",
+    "HTTPS_PROXY": "http://unexpected-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://https-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_proxy": "http://http-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://http-proxy\"",
+   "env": {
+    "npm_config_proxy": "http://http-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://priority\"",
+   "env": {
+    "npm_config_proxy": "http://priority"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_proxy should work"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://priority\"",
+   "env": {
+    "npm_config_proxy": "http://priority"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://priority"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "HTTP_PROXY and HTTPS_PROXY should take precedence over npm_config_proxy"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"http://http-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy",
+    "HTTPS_PROXY": "http://https-proxy",
+    "npm_config_proxy": "http://unexpected-proxy"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": "http://http-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "HTTP_PROXY and HTTPS_PROXY should take precedence over npm_config_proxy"
+   ],
+   "it": "Proxy for URL \"https://example\" === \"http://https-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://http-proxy",
+    "HTTPS_PROXY": "http://https-proxy",
+    "npm_config_proxy": "http://unexpected-proxy"
+   },
+   "input": "https://example",
+   "options": {},
+   "expected": "http://https-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_no_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "npm_config_no_proxy": "example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_no_proxy should work"
+   ],
+   "it": "Proxy for URL \"http://otherwebsite\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "npm_config_no_proxy": "example"
+   },
+   "input": "http://otherwebsite",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_no_proxy should take precedence over NO_PROXY"
+   ],
+   "it": "Proxy for URL \"http://example\" === \"\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "otherwebsite",
+    "npm_config_no_proxy": "example"
+   },
+   "input": "http://example",
+   "options": {},
+   "expected": ""
+  },
+  {
+   "describe": [
+    "Proxy Helper",
+    "NPM proxy configuration",
+    "npm_config_no_proxy should take precedence over NO_PROXY"
+   ],
+   "it": "Proxy for URL \"http://otherwebsite\" === \"http://i-am-proxy\"",
+   "env": {
+    "HTTP_PROXY": "http://i-am-proxy",
+    "NO_PROXY": "otherwebsite",
+    "npm_config_no_proxy": "example"
+   },
+   "input": "http://otherwebsite",
+   "options": {},
+   "expected": "http://i-am-proxy"
+  }
+ ]
+}

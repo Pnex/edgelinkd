@@ -54,6 +54,9 @@ mod websocket_client;
 #[cfg(feature = "nodes_websocket")]
 pub mod websocket_session;
 
+/// Proxy choice from `*_proxy` / `no_proxy` (Node-RED `lib/proxyHelper.js`).
+pub mod proxy_helper;
+
 // Configuration nodes
 mod http_proxy_config;
 mod tls_config;

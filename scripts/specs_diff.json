@@ -151,6 +151,11 @@
                 "udp in",
                 "nodes/network/test_udpin_node.py",
                 "test/nodes/core/network/32-udpin_spec.js"
+            ],
+            [
+                "proxyHelper",
+                "nodes/network/test_proxy_helper.py",
+                "test/nodes/core/network/lib/proxyHelper_spec.js"
             ]
         ]
     },
