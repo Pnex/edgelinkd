@@ -145,25 +145,30 @@ impl ContextStore for MemoryContextStore {
     }
 
     async fn get_many(&self, scope: &str, keys: &[&str]) -> Result<Vec<Variant>> {
+        // Parse every key first: like Node-RED's `_getOne`, a bad key fails the whole read.
+        let paths = keys.iter().map(|key| propex::parse(key)).collect::<std::result::Result<Vec<_>, _>>()?;
         let scopes = self.scopes.read().await;
-        if let Some(scope_map) = scopes.get(scope) {
-            let mut result = Vec::new();
-            for key in keys {
-                if let Some(value) = scope_map.get_nav(key, &[]) {
-                    result.push(value.clone());
-                }
-            }
-            return Ok(result);
-        }
-        Err(PnexFlowError::OutOfRange.into())
+        let scope_map = scopes.get(scope);
+        // An unset key reads as `undefined`, a JSON null here, and keeps its place in the list.
+        Ok(paths
+            .iter()
+            .map(|path| scope_map.and_then(|m| m.get_segs(path)).cloned().unwrap_or(Variant::Null))
+            .collect())
     }
 
     async fn get_keys(&self, scope: &str) -> Result<Vec<String>> {
         let scopes = self.scopes.read().await;
-        if let Some(scope_map) = scopes.get(scope) {
-            return Ok(scope_map.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
+        // Node-RED answers an unknown scope with an empty list, not an error.
+        let Some(map) = scopes.get(scope).and_then(Variant::as_object) else {
+            return Ok(Vec::new());
+        };
+        let keys = map.keys().cloned();
+        if scope == GLOBAL_CONTEXT_NAME {
+            // `memory.js` hides these names in the global scope: they are the context API itself.
+            Ok(keys.filter(|k| !matches!(k.as_str(), "set" | "get" | "keys")).collect())
+        } else {
+            Ok(keys.collect())
         }
-        Err(PnexFlowError::OutOfRange.into())
     }
 
     async fn set_one(&self, scope: &str, path: &[PropexSegment], value: Variant) -> Result<()> {

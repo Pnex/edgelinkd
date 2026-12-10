@@ -234,7 +234,8 @@ impl PyContextStore {
     /// The ids are the runtime's element ids, the 16-digit hex strings a scope is built from.
     fn clean<'a>(&self, py: Python<'a>, active_nodes: Vec<String>) -> PyResult<Bound<'a, PyAny>> {
         let mut active = Vec::with_capacity(active_nodes.len());
-        for name in active_nodes {
+        // Node-RED callers may list "global": it is no node id, and the global scope is never cleaned.
+        for name in active_nodes.into_iter().filter(|name| name != "global") {
             let id = ElementId::from_str(&name)
                 .map_err(|_| PyValueError::new_err(format!("Not a valid node or flow id: '{name}'")))?;
             active.push(id);

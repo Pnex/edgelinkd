@@ -226,6 +226,11 @@
                 "localfilesystem",
                 "context/test_localfilesystem_store.py",
                 "test/unit/@node-red/runtime/lib/nodes/context/localfilesystem_spec.js"
+            ],
+            [
+                "memory",
+                "context/test_memory_store.py",
+                "test/unit/@node-red/runtime/lib/nodes/context/memory_spec.js"
             ]
         ]
     },
