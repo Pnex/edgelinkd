@@ -5,10 +5,8 @@ __pycache__
 /.pytest_cache
 
 # Static files - generated from build script
-/static
 /flows.json
 /build-out
-/website/public-build
 
 # Scratch directory the context-storage specs create and remove
 /tests/resources/context

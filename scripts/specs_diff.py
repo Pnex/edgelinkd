@@ -525,7 +525,7 @@ def _git_value(args, default=None):
 
 
 def write_json_report(json_path, report, totals, nr_path, label=None, commit=None):
-    """Write the stable, machine-readable report consumed by the project website."""
+    """Write the stable, machine-readable report attached to each GitHub release."""
     path = Path(json_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     package_path = Path(nr_path) / "package.json"
