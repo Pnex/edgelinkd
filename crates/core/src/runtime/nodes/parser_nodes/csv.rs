@@ -34,7 +34,6 @@
 //! - Multi-part message handling
 //! - Number parsing and type conversion
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -411,7 +410,7 @@ impl CsvNode {
                             if header_template.is_empty() {
                                 header_template = obj.keys().map(|k| Some(k.clone())).collect();
                             }
-                            rows.push(self.format_csv_object_values(obj));
+                            rows.push(self.format_csv_object_values(obj, items.first()));
                         } else {
                             rows.push(self.format_csv_object_with_template(obj, &template));
                         }
@@ -432,13 +431,16 @@ impl CsvNode {
         Ok(Variant::String(csv_string))
     }
 
-    /// One row rendered from the object's own keys: object-typed values (`null`, objects, arrays)
-    /// are dropped, which is what Node-RED's `typeof value !== "object"` check does.
-    fn format_csv_object_values(&self, obj: &VariantObjectMap) -> String {
-        let values: Vec<Variant> = obj
-            .iter()
-            .filter(|(_, value)| !matches!(value, Variant::Object(_) | Variant::Array(_) | Variant::Null))
-            .map(|(_, value)| value.clone())
+    /// One row with no template: upstream's `for (var p in msg.payload[0])`, so the columns are the
+    /// first object's keys in its order. A key the row lacks is skipped, and object-typed values
+    /// (`null`, objects, arrays) are dropped, as Node-RED's `typeof value !== "object"` check does.
+    fn format_csv_object_values(&self, obj: &VariantObjectMap, first: Option<&Variant>) -> String {
+        let keys = first.and_then(Variant::as_object).unwrap_or(obj);
+        let values: Vec<Variant> = keys
+            .keys()
+            .filter_map(|key| obj.get(key))
+            .filter(|value| !matches!(value, Variant::Object(_) | Variant::Array(_) | Variant::Null))
+            .cloned()
             .collect();
         self.format_csv_line(&values)
     }
@@ -580,7 +582,7 @@ impl CsvNode {
             }
 
             // Use template to create object
-            let mut obj = BTreeMap::new();
+            let mut obj = VariantObjectMap::new();
             for (i, value) in fields.iter().enumerate() {
                 if i >= template.len() {
                     continue;
@@ -810,7 +812,7 @@ impl CsvNode {
                                             }
                                         }
                                         None => {
-                                            let mut parts = BTreeMap::new();
+                                            let mut parts = VariantObjectMap::new();
                                             parts.insert("id".to_string(), Variant::String(msg_id.clone()));
                                             parts.insert("index".to_string(), Variant::Number(Number::from(i as u64)));
                                             parts.insert(
@@ -1249,7 +1251,7 @@ impl CsvNode {
                     individual_msg.set("parts".to_string(), Variant::Object(parts));
                 }
                 None => {
-                    let mut parts = BTreeMap::new();
+                    let mut parts = VariantObjectMap::new();
                     parts.insert("id".to_string(), Variant::String(msg_id.clone()));
                     parts.insert("index".to_string(), Variant::Number(Number::from(index as u64)));
                     parts.insert("count".to_string(), Variant::Number(Number::from(count as u64)));

@@ -130,7 +130,14 @@ impl<'js> js::IntoJs<'js> for Variant {
 
             Variant::Null => Ok(js::Value::new_null(ctx.clone())),
 
-            Variant::Object(map) => map.into_js(ctx),
+            Variant::Object(map) => {
+                // Set the keys one by one, in order, so the JS object sees the same key order.
+                let obj = js::Object::new(ctx.clone())?;
+                for (key, value) in map {
+                    obj.set(key, value)?;
+                }
+                Ok(obj.into_value())
+            }
 
             Variant::String(s) => s.into_js(ctx),
 

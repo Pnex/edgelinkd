@@ -52,7 +52,9 @@ config = { version = "^0.15", default-features = false, features = [
 ] }
 once_cell = { version = "1" }
 serde = { version = "1" }
-serde_json = "1"
+# preserve_order: JSON objects keep the insertion order of their keys, as in JavaScript.
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
 jsonschema = { version = "0.29.1", default-features = false }
 serde_with = "3"
 dashmap = { version = "6", features = ["serde"] }

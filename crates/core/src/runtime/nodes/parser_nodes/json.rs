@@ -574,8 +574,7 @@ fn json_value_to_variant(json_value: JsonValue) -> Variant {
             Variant::Array(variants)
         }
         JsonValue::Object(obj) => {
-            let map: std::collections::BTreeMap<String, Variant> =
-                obj.into_iter().map(|(k, v)| (k, json_value_to_variant(v))).collect();
+            let map: VariantObjectMap = obj.into_iter().map(|(k, v)| (k, json_value_to_variant(v))).collect();
             Variant::Object(map)
         }
     }

@@ -4,7 +4,6 @@ use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
 use pnex_flow_macro::*;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -126,7 +125,7 @@ impl SplitNode {
     }
 
     fn prepare_parts(&self, msg: &mut Msg, kind: &str) {
-        let mut parts = BTreeMap::new();
+        let mut parts = VariantObjectMap::new();
         if let Some(previous) = msg.get("parts").cloned() {
             parts.insert("parts".into(), previous);
         }

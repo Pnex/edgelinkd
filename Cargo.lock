@@ -2454,6 +2454,7 @@ dependencies = [
  "futures-util",
  "hex",
  "if-addrs",
+ "indexmap 2.10.0",
  "inventory",
  "itertools 0.14.0",
  "jsonata-core",

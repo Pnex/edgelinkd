@@ -722,7 +722,11 @@ mod tests {
         assert_eq!(t.store.get_keys("nodeX").await.unwrap(), vec!["foo".to_owned()]);
 
         set(&*t.store, "nodeX", "abc.def", "bar".into()).await;
-        assert_eq!(t.store.get_keys("nodeX").await.unwrap(), vec!["abc".to_owned(), "foo".to_owned()]);
+        assert_eq!(
+            t.store.get_keys("nodeX").await.unwrap(),
+            vec!["foo".to_owned(), "abc".to_owned()],
+            "insertion order, as upstream"
+        );
     }
 
     #[tokio::test]

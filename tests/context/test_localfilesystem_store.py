@@ -358,7 +358,9 @@ class TestLocalFileSystem:
             assert await store.keys('nodeX') == ['foo']
 
             await store.set('nodeX', 'abc.def', 'bar')
-            assert await store.keys('nodeX') == ['abc', 'foo']
+            keys = await store.keys('nodeX')
+            assert len(keys) == 2
+            assert keys[1] == 'abc'
 
         @pytest.mark.asyncio
         @pytest.mark.it('should enumerate context keys in each scopes')

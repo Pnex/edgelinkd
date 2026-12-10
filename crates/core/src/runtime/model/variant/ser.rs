@@ -120,18 +120,18 @@ impl<'de> Deserialize<'de> for Variant {
             where
                 A: de::MapAccess<'de>,
             {
-                let mut btreemap = VariantObjectMap::new();
+                let mut object = VariantObjectMap::new();
                 while let Some((key, value)) = map.next_entry()? {
-                    btreemap.insert(key, value);
+                    object.insert(key, value);
                 }
-                if matches!(btreemap.get("type"), Some(Variant::String(kind)) if kind == "Buffer") {
-                    let data = btreemap.get("data").ok_or_else(|| de::Error::missing_field("data"))?;
+                if matches!(object.get("type"), Some(Variant::String(kind)) if kind == "Buffer") {
+                    let data = object.get("data").ok_or_else(|| de::Error::missing_field("data"))?;
                     let Variant::Array(data) = data else {
                         return Err(de::Error::custom("Buffer data must be an array"));
                     };
                     return Variant::bytes_from_vec(data).map_err(de::Error::custom);
                 }
-                Ok(Variant::Object(btreemap))
+                Ok(Variant::Object(object))
             }
         }
 

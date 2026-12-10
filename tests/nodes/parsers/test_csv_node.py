@@ -345,11 +345,6 @@ class TestCsvNodeLegacyMode:
 
     @pytest.mark.describe('json object to csv')
     class TestJsonObjectToCsv:
-        # Some of the conversions below take their column names *and their order* from the object
-        # itself. Node-RED renders them in insertion order; this runtime keeps message properties in
-        # a sorted map (`VariantObjectMap`), so those cells follow the sorted names instead, and the
-        # upstream expectation is noted next to each assertion.
-
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a csv')
         async def test_should_convert_a_simple_object_back_to_a_csv(self):
@@ -359,10 +354,6 @@ class TestCsvNodeLegacyMode:
             ])
             assert msgs[0]["payload"] == '4,foo,true,,0,"Hello\nWorld",,,undefined,null,null\n'
 
-        # The four conversions below take their column names *and their order* from the object
-        # itself. Node-RED renders them in insertion order; this runtime keeps message properties in
-        # a sorted map (`VariantObjectMap`), so the cells follow the sorted names instead. Upstream's
-        # expected strings are noted with each test.
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a csv with no template')
         async def test_should_convert_a_simple_object_back_to_a_csv_with_no_template(self):
@@ -370,8 +361,9 @@ class TestCsvNodeLegacyMode:
                 {"payload": {"d": 1, "b": "foo", "c": 'ba"r', "a": "di,ng", "f": "undefined",
                              "g": None, "h": "null"}},
             ])
-            # Upstream (insertion order): '1,foo,"ba""r","di,ng",,undefined,null\n'
-            assert msgs[0]["payload"] == '"di,ng",foo,"ba""r",1,undefined,null\n'
+            # Upstream: '1,foo,"ba""r","di,ng",,undefined,null\n'. Its `e: undefined` gives the empty
+            # cell; a JSON message cannot carry `undefined`, so `e` is not sent and that cell is absent.
+            assert msgs[0]["payload"] == '1,foo,"ba""r","di,ng",undefined,null\n'
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a tsv using a tab as a separator')
@@ -379,8 +371,7 @@ class TestCsvNodeLegacyMode:
             msgs = await _csv({"temp": "", "sep": "\t"}, [
                 {"payload": {"d": 1, "b": "foo", "c": 'ba"r', "a": "di,ng"}},
             ])
-            # Upstream (insertion order): '1\tfoo\t"ba""r"\tdi,ng\n'
-            assert msgs[0]["payload"] == 'di,ng\tfoo\t"ba""r"\t1\n'
+            assert msgs[0]["payload"] == '1\tfoo\t"ba""r"\tdi,ng\n'
 
         @pytest.mark.asyncio
         @pytest.mark.it('should handle a template with spaces in the property names')
@@ -416,16 +407,14 @@ class TestCsvNodeLegacyMode:
         async def test_should_convert_an_array_of_objects_to_a_multi_line_csv_without_a_template(self):
             msgs = await _csv({"temp": ""},
                               [{"payload": [{"d": 1, "b": 3, "c": 2, "a": 4}, {"d": 4, "a": 1, "c": 3, "b": 2}]}])
-            # Upstream (insertion order): '1,3,2,4\n4,2,3,1\n'
-            assert msgs[0]["payload"] == "4,3,2,1\n1,2,3,4\n"
+            assert msgs[0]["payload"] == "1,3,2,4\n4,2,3,1\n"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert an array of objects to a multi-line csv without a template and with a header')
         async def test_should_convert_an_array_of_objects_to_a_multi_line_csv_without_template_and_with_header(self):
             msgs = await _csv({"temp": "", "hdrout": "all"},
                               [{"payload": [{"d": 1, "b": 3, "c": 2, "a": 4}, {"d": 4, "a": 1, "c": 3, "b": "f\ng"}]}])
-            # Upstream (insertion order): 'd,b,c,a\n1,3,2,4\n4,"f\ng",3,1\n'
-            assert msgs[0]["payload"] == 'a,b,c,d\n4,3,2,1\n1,"f\ng",3,4\n'
+            assert msgs[0]["payload"] == 'd,b,c,a\n1,3,2,4\n4,"f\ng",3,1\n'
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple array back to a csv')
@@ -924,32 +913,29 @@ class TestCsvNodeRfcMode:
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a csv with no template')
         async def test_should_convert_a_simple_object_back_to_a_csv_with_no_template(self):
-            # Two differences from upstream's expectation, both in the runtime rather than in the
-            # encoder: this runtime's message objects are sorted maps, so the cells follow the sorted
-            # property names instead of JavaScript's insertion order, and a JSON message has no
-            # `undefined` for the `e` property (a missing key is not a column here at all).
+            # Upstream: '1,foo,"ba""r","di,ng",,undefined,null\r\n'. Its `e: undefined` gives the empty
+            # cell; a JSON message cannot carry `undefined`, so `e` is not sent and that cell is absent.
             message = {"payload": {"d": 1, "b": "foo", "c": 'ba"r', "a": "di,ng", "f": "undefined",
                                    "g": None, "h": "null"}}
             msgs = await _csv_rfc({"temp": ""}, message)
-            assert msgs[0]["payload"] == '"di,ng",foo,"ba""r",1,undefined,null\r\n'
+            assert msgs[0]["payload"] == '1,foo,"ba""r","di,ng",undefined,null\r\n'
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a tsv using a tab as a separator')
         async def test_should_convert_a_simple_object_back_to_a_tsv_using_a_tab_as_a_separator(self):
-            # The property order is the sorted one (see the note above); a comma does not need
-            # quoting when the separator is a tab.
+            # A comma does not need quoting when the separator is a tab.
             msgs = await _csv_rfc({"temp": "", "sep": "\t", "ret": "\n"},
                                   {"payload": {"d": 1, "b": "foo", "c": 'ba"r', "a": "di,ng"}})
-            assert msgs[0]["payload"] == 'di,ng\tfoo\t"ba""r"\t1\n'
-            assert msgs[0]["columns"] == "a,b,c,d"
+            assert msgs[0]["payload"] == '1\tfoo\t"ba""r"\tdi,ng\n'
+            assert msgs[0]["columns"] == "d,b,c,a"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple object back to a tsv with headers using a tab as a separator')
         async def test_should_convert_a_simple_object_back_to_a_tsv_with_headers_using_a_tab_as_a_separator(self):
             msgs = await _csv_rfc({"temp": "", "sep": "\t", "ret": "\n", "hdrout": "all"},
                                   {"payload": {"d": 1, "b": "foo", "c": 'ba"r', "a": "di,ng"}})
-            assert msgs[0]["payload"] == 'a\tb\tc\td\ndi,ng\tfoo\t"ba""r"\t1\n'
-            assert msgs[0]["columns"] == "a,b,c,d"
+            assert msgs[0]["payload"] == 'd\tb\tc\ta\n1\tfoo\t"ba""r"\tdi,ng\n'
+            assert msgs[0]["columns"] == "d,b,c,a"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should handle a template with spaces in the property names')
@@ -984,11 +970,11 @@ class TestCsvNodeRfcMode:
         @pytest.mark.asyncio
         @pytest.mark.it('should convert an array of objects to a multi-line csv without a template')
         async def test_should_convert_an_array_of_objects_to_a_multi_line_csv_without_a_template(self):
-            # The template comes from the first row's property names, which this runtime keeps sorted.
+            # The template comes from the first row's property names, in their order.
             msgs = await _csv_rfc({"temp": "", "ret": "\n"},
                                   {"payload": [{"d": 1, "b": 3, "c": 2, "a": 4}, {"d": 4, "a": 1, "c": 3, "b": 2}]})
-            assert msgs[0]["payload"] == "4,3,2,1\n1,2,3,4\n"
-            assert msgs[0]["columns"] == "a,b,c,d"
+            assert msgs[0]["payload"] == "1,3,2,4\n4,2,3,1\n"
+            assert msgs[0]["columns"] == "d,b,c,a"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert an array of objects to a multi-line csv without a template and with a header')
@@ -996,8 +982,8 @@ class TestCsvNodeRfcMode:
             msgs = await _csv_rfc({"temp": "", "hdrout": "all", "ret": "\n"},
                                   {"payload": [{"d": 1, "b": 3, "c": 2, "a": 4},
                                                {"d": 4, "a": 1, "c": 3, "b": "f\ng"}]})
-            assert msgs[0]["payload"] == 'a,b,c,d\n4,3,2,1\n1,"f\ng",3,4\n'
-            assert msgs[0]["columns"] == "a,b,c,d"
+            assert msgs[0]["payload"] == 'd,b,c,a\n1,3,2,4\n4,"f\ng",3,1\n'
+            assert msgs[0]["columns"] == "d,b,c,a"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert a simple array back to a csv')

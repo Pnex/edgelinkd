@@ -23,8 +23,7 @@ from tests import *
 
 _TAB = red_id("tab")
 
-#: Marker for a record field the test compares itself, because the runtime's text differs from
-#: Node-RED's in a way the spec does not pin down (the key order of a sorted object map).
+#: Marker for a record field the test compares itself, after the record's other fields.
 _SEPARATE = object()
 
 
@@ -214,9 +213,7 @@ class TestDebugNode:
     async def test_should_publish_an_object_with_overriden_has_own_property(self):
         entry = await _published_once(_debug_node(), {"payload": {"type": "foo", "hasOwnProperty": None}},
                                       format="Object", property="payload", msg=_SEPARATE)
-        # The runtime's message objects are sorted maps, so the JSON text has its keys in a different
-        # order than Node-RED's: compare the decoded value, not the string.
-        assert json.loads(entry["msg"]) == {"type": "foo", "hasOwnProperty": None}
+        assert entry["msg"] == '{"type":"foo","hasOwnProperty":null}'
 
     @pytest.mark.asyncio
     @pytest.mark.it('should publish an array')
