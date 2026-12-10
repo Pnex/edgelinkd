@@ -1,0 +1,77 @@
+version: "3"
+
+env:
+  # Build pnex_flow_pymod against the uv venv interpreter, so pytest loads a matching extension.
+  PYO3_PYTHON: "{{.ROOT_DIR}}/.venv/bin/python"
+
+tasks:
+  default:
+    desc: Task overview
+    cmds:
+      - task --list
+
+  setup:
+    desc: Init the submodules, the Python venv (uv) and the Node-RED node_modules (mocha, for specs)
+    cmds:
+      - git submodule update --init --recursive
+      - uv sync
+      - cd 3rd-party/node-red && npm install
+
+  venv:
+    desc: Create or update .venv from uv.lock
+    sources: [pyproject.toml, uv.lock]
+    cmds:
+      - uv sync
+
+  build:
+    desc: Build everything, including the Python extension
+    deps: [venv]
+    cmds:
+      - cargo build --all
+
+  test:
+    desc: Rust tests (full set)
+    cmds:
+      - cargo test --workspace --features full
+
+  pytest:
+    desc: Node-RED spec tests (task pytest -- tests/nodes/<category>/test_x.py to narrow)
+    deps: [build]
+    cmds:
+      - uv run pytest {{.CLI_ARGS | default "./tests"}} -v
+
+  fmt:
+    desc: Format the Rust code
+    cmds:
+      - cargo fmt
+
+  lint:
+    desc: CI gates (fmt check + clippy)
+    cmds:
+      - cargo fmt --check
+      - cargo clippy --all-features --tests --all
+
+  specs:
+    desc: Regenerate the spec coverage report (tests/REDNODES-SPECS-DIFF.svg)
+    deps: [build]
+    cmds:
+      - uv run python scripts/specs_diff.py "{{.ROOT_DIR}}/3rd-party/node-red" --svg-output tests/REDNODES-SPECS-DIFF.svg
+
+  docs:lint:
+    desc: Lint the docs (ASD-STE100, Vale)
+    cmds:
+      - vale sync
+      - vale docs/ CLAUDE.md
+
+  check:
+    desc: Everything CI runs on Linux
+    cmds:
+      - task: lint
+      - task: test
+      - task: pytest
+
+  clean:
+    desc: Remove build artifacts and the venv
+    cmds:
+      - cargo clean
+      - rm -rf .venv

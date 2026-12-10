@@ -11,7 +11,7 @@ Open an issue on [Pnex/pnex-flow](https://github.com/Pnex/pnex-flow/issues). Giv
 1. Clone with the submodules: `git clone --recursive git@github.com:Pnex/pnex-flow.git`.
 2. Make a branch from `main`.
 3. Make the change. A new node needs its ported Node-RED spec tests (`CLAUDE.md` rule 1).
-4. Run `cargo fmt`, `cargo clippy --all-features --tests --all`, `cargo test --workspace --features full` and `pytest ./tests -v`.
+4. Run `cargo fmt`, `cargo clippy --all-features --tests --all`, `cargo test --workspace --features full` and `uv run pytest ./tests -v` (or `task check`).
 5. If the change changes a behaviour in `docs/`, update the doc in the same commit.
 6. Open a pull request against `main`.
 

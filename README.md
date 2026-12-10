@@ -79,8 +79,8 @@ PNeX Flow is compatible with Node-RED **5.0.9** (`3rd-party/node-red`). What we 
 
 ```bash
 cargo test --workspace --features full
-pip install -r tests/requirements.txt
-cargo build --all && pytest ./tests -v
+task setup     # submodules, Python venv (uv), Node-RED node_modules
+task pytest    # cargo build --all, then uv run pytest ./tests -v
 ```
 
 ## Documentation

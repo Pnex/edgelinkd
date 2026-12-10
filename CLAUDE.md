@@ -49,17 +49,20 @@ Where scope decisions are recorded:
 
 ## Commands
 
+All commands are also tasks: run `task` for the list (`Taskfile.yaml`). Python dependencies are in `pyproject.toml` and `uv.lock`, managed by `uv`.
+
 | Task | Command |
 |---|---|
+| Set up (submodules, Python venv, Node-RED `node_modules`) | `task setup` |
 | Build everything (including the Python extension) | `cargo build --all` |
 | Rust tests | `cargo test -p pnex-flow-core` while you iterate, `cargo test --workspace --features full` for the full set |
-| Node-RED spec tests (pytest) | `pytest ./tests -v`, after `cargo build --all` |
+| Node-RED spec tests (pytest) | `task pytest`, or `uv run pytest ./tests -v` after `cargo build --all` |
 | Format check (CI gate) | `cargo fmt --check` |
 | Lint (CI gate) | `cargo clippy --all-features --tests --all` |
-| Spec coverage report | `python scripts/specs_diff.py 3rd-party/node-red --svg-output tests/REDNODES-SPECS-DIFF.svg` |
+| Spec coverage report | `task specs`, or `uv run python scripts/specs_diff.py 3rd-party/node-red --svg-output tests/REDNODES-SPECS-DIFF.svg` |
 | Docs lint | `vale sync` one time, then `vale docs/ CLAUDE.md` |
 
-CI (`.github/workflows/CICD.yml`): `fmt-and-check` on each push. The Linux job also builds, runs the Rust tests and `pytest ./tests -v`. Clippy runs for PRs to `main`. Windows and ARM jobs run on schedule or dispatch. Keep all of them green.
+CI (`.github/workflows/CICD.yml`): `fmt-and-check` on each push. The Linux job also builds, runs the Rust tests and `uv run pytest ./tests -v`. Clippy runs for PRs to `main`. Windows and ARM jobs run on schedule or dispatch. Keep all of them green.
 
 The spec coverage report is an **audit of what we support, not a target**. Read its `:x:` rows as "upstream tests for features we do not offer yet".
 
@@ -125,7 +128,7 @@ Runtime model: the engine owns flows. Each node is one tokio task with a bounded
 
 - Submodules: `git submodule update --init --recursive`. The audit script also needs `node_modules` inside `3rd-party/node-red` (mocha).
 - The pytest suite loads `target/<PNEX_FLOW_BUILD_TARGET>/<PNEX_FLOW_BUILD_PROFILE>/pnex_flow_pymod.*`. The two env vars must match your build (`PNEX_FLOW_BUILD_PROFILE` is `debug` by default, `ci` in CI). On Windows the loader copies the `.dll` to `.pyd`: **rebuild before you run the tests**.
-- PyO3 needs Python 3.12 or 3.13: set `PYO3_PYTHON=/usr/bin/python3.12` if the system Python is newer. CI uses 3.12.
+- PyO3 needs Python 3.12 or 3.13. `uv sync` creates `.venv` with the version of `.python-version` (3.12, as in CI). `Taskfile.yaml` sets `PYO3_PYTHON` to `.venv/bin/python`. Without `task`, set `PYO3_PYTHON` yourself.
 - Windows: `patch.exe` (shipped with Git) must be on `PATH` for `build.rs`.
 - `pytest.ini` sets `asyncio_mode = strict` (each async test needs `@pytest.mark.asyncio`) and a 5 s timeout per test.
 

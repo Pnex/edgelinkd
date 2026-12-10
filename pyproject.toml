@@ -1,0 +1,21 @@
+# Python tooling only: the pytest port of the Node-RED specs and the scripts/ helpers.
+# Not a package. `uv sync` creates .venv from uv.lock.
+[project]
+name = "pnex-flow-tests"
+version = "0.0.0"
+requires-python = ">=3.12,<3.14" # PyO3 (crates/pymod) supports 3.12 and 3.13
+dependencies = [
+    "pytest==9.0.3",
+    "pytest-asyncio==1.3.0",
+    "pytest-timeout==2.4.0",
+    "pytest-it==0.1.5",
+    "pytest-json-report==1.5.0",
+    "colorama==0.4.6",
+    "tomlkit==0.13.3",
+    "aiofiles==25.1.0",
+    "amqtt==0.12.1",
+    "websockets==15.0.1",
+]
+
+[tool.uv]
+package = false

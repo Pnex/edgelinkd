@@ -113,10 +113,14 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          cache: 'pip'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
 
       - name: Install Python dependencies
-        run: pip install -r ./tests/requirements.txt
+        run: uv sync --locked
 
       - name: Ensure package-lock.json exists
         shell: bash
@@ -195,10 +199,14 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          cache: 'pip'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
 
       - name: Install Python dependencies
-        run: pip install -r ./tests/requirements.txt
+        run: uv sync --locked
 
       - name: Ensure package-lock.json exists
         shell: bash
@@ -249,7 +257,7 @@ jobs:
           PNEX_FLOW_BUILD_TARGET: ${{ matrix.target }}
           PNEX_FLOW_BUILD_PROFILE: ci
           PNEX_FLOW_FILE_ENCODINGS_LEGACY: '1'
-        run: pytest ./tests -v
+        run: uv run pytest ./tests -v
 
       - name: Generate Node-RED spec coverage JSON
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
@@ -258,7 +266,7 @@ jobs:
           PNEX_FLOW_BUILD_PROFILE: ci
           PNEX_FLOW_FILE_ENCODINGS_LEGACY: '1'
         run: |
-          python ./scripts/specs_diff.py 3rd-party/node-red \
+          uv run python ./scripts/specs_diff.py 3rd-party/node-red \
             --json-output ./specs-report.json \
             --label "${{ github.ref_name }}" \
             --commit "${{ github.sha }}" \
@@ -307,10 +315,14 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          cache: 'pip'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
 
       - name: Install Python dependencies
-        run: pip install -r ./tests/requirements.txt
+        run: uv sync --locked
 
       - name: Ensure package-lock.json exists
         shell: bash
@@ -433,7 +445,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          cache: 'pip'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
 
       - name: Set up Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -458,10 +474,10 @@ jobs:
         run: cargo test --release --workspace --target x86_64-pc-windows-msvc
 
       - name: Install Python dependencies
-        run: pip install -r ./tests/requirements.txt
+        run: uv sync --locked
 
       - name: Package nightly build
-        run: python ./scripts/dist-pack.py --branch dev --mode release --target x86_64-pc-windows-msvc
+        run: uv run python ./scripts/dist-pack.py --branch dev --mode release --target x86_64-pc-windows-msvc
 
       - name: Get git commit date
         id: date
@@ -524,11 +540,16 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           PNEX_FLOW_VERSION: ${{ github.ref_name }}
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
       - name: Install packaging dependencies
-        run: pip install tomlkit
+        run: uv sync --locked
 
       - name: Package release build
-        run: python ./scripts/dist-pack.py --branch tag --version "${{ github.ref_name }}" --mode release --target x86_64-pc-windows-msvc
+        run: uv run python ./scripts/dist-pack.py --branch tag --version "${{ github.ref_name }}" --mode release --target x86_64-pc-windows-msvc
 
       - name: Download Node-RED spec coverage JSON
         uses: actions/download-artifact@v4
@@ -612,11 +633,16 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           PNEX_FLOW_NODE_RED_PREBUILT: '1'
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
       - name: Install packaging dependencies
-        run: pip install tomlkit
+        run: uv sync --locked
 
       - name: Package Linux release build
-        run: python ./scripts/dist-pack.py --branch tag --version "${{ github.ref_name }}" --mode release --target ${{ matrix.target }}
+        run: uv run python ./scripts/dist-pack.py --branch tag --version "${{ github.ref_name }}" --mode release --target ${{ matrix.target }}
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
 

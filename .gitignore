@@ -18,3 +18,5 @@ __pycache__
 
 # Vale styles (vale sync)
 .vale/
+/.venv
+/.task
