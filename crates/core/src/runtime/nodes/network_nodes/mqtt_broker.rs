@@ -63,9 +63,17 @@ struct MqttBrokerConfig {
     #[serde(default)]
     credentials: MqttCredentials,
 
-    /// Use TLS/SSL
+    /// The `tls-config` node, used when `usetls` is on.
     #[serde(default)]
     tls: Option<String>,
+
+    /// Upstream builds a `mqtts://` URL from `broker` when this is on.
+    #[serde(default)]
+    usetls: Option<bool>,
+
+    /// `rejectUnauthorized` when no `tls-config` node gives it. Upstream default: false.
+    #[serde(default)]
+    verifyservercert: Option<serde_json::Value>,
 
     /// Keepalive interval (seconds)
     #[serde(default = "default_keepalive")]
@@ -166,8 +174,17 @@ fn default_connect_timeout() -> u64 {
     30000
 }
 
-fn build_v5_options(config: &MqttBrokerConfig, client_id: String, host: String, port: u16) -> rumqttc::v5::MqttOptions {
+fn build_v5_options(
+    config: &MqttBrokerConfig,
+    client_id: String,
+    host: String,
+    port: u16,
+    transport: &Option<Transport>,
+) -> rumqttc::v5::MqttOptions {
     let mut options = rumqttc::v5::MqttOptions::new(client_id, host, port);
+    if let Some(transport) = transport {
+        options.set_transport(transport.clone());
+    }
     options.set_keep_alive(Duration::from_secs(config.keepalive as u64));
     options.set_clean_start(config.clean);
     if let Some(username) = &config.username {
@@ -241,6 +258,8 @@ pub struct MqttBrokerNode {
     base: BaseGlobalNodeState,
     /// Broker configuration
     config: MqttBrokerConfig,
+    /// To find the `tls-config` node when the broker connects: it can come later in the flows.
+    engine: crate::runtime::engine::WeakEngine,
     client_id: String,
     connection_lock: Mutex<()>,
     event_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -281,6 +300,7 @@ impl MqttBrokerNode {
         let node = MqttBrokerNode {
             base: state,
             config: broker_config,
+            engine: engine.downgrade(),
             client_id: config
                 .rest
                 .get("clientid")
@@ -304,7 +324,7 @@ impl MqttBrokerNode {
     }
 
     /// Build MQTT options from config, supporting Node-RED compatible fields
-    fn build_mqtt_options(&self) -> MqttOptions {
+    fn build_mqtt_options(&self) -> crate::Result<MqttOptions> {
         let client_id = self.client_id.clone();
         let mut opts = MqttOptions::new(client_id.clone(), self.parse_host(), self.parse_port());
         opts.set_keep_alive(Duration::from_secs(self.config.keepalive as u64));
@@ -315,10 +335,8 @@ impl MqttBrokerNode {
             opts.set_credentials(username, self.config.password.as_deref().unwrap_or(""));
         }
 
-        // TLS/SSL
-        if let Some(ref _tls) = self.config.tls {
-            // For demo: if tls is set, use TLS without cert validation (should be improved)
-            opts.set_transport(Transport::tls_with_default_config());
+        if let Some(transport) = self.tls_transport()? {
+            opts.set_transport(transport);
         }
 
         // Will message
@@ -340,7 +358,50 @@ impl MqttBrokerNode {
             opts.set_last_will(will);
         }
 
-        opts
+        Ok(opts)
+    }
+
+    /// TLS is on when `usetls` is, or when the broker URL is a TLS one (`mqtts://`, ...).
+    fn uses_tls(&self) -> bool {
+        let url = match &self.config.broker {
+            Some(broker) if broker.contains("://") => broker.as_str(),
+            _ => self.config.url.as_str(),
+        };
+        self.config.usetls == Some(true)
+            || ["mqtts://", "ssl://", "tls://", "wss://"].iter().any(|scheme| url.starts_with(scheme))
+    }
+
+    /// The TLS transport: the options of the `tls-config` node when `usetls` names one (upstream
+    /// `addTLSOptions`), else `rejectUnauthorized = verifyservercert`.
+    fn tls_transport(&self) -> crate::Result<Option<Transport>> {
+        if !self.uses_tls() {
+            return Ok(None);
+        }
+        let mut options = super::tls_config::TlsOptions::default();
+        if self.config.usetls == Some(true)
+            && let Some(id) = self.config.tls.as_deref().filter(|id| !id.is_empty())
+            && let Ok(id) = id.parse::<ElementId>()
+            && let Some(node) = self.engine.upgrade().and_then(|engine| engine.find_global_node_by_id(&id))
+            && let Some(tls_node) = node.as_any().downcast_ref::<super::tls_config::TlsConfigNode>()
+        {
+            options = tls_node.tls_options();
+        }
+        if options.reject_unauthorized.is_none() {
+            let verify = &self.config.verifyservercert;
+            options.reject_unauthorized = Some(
+                matches!(verify, Some(serde_json::Value::Bool(true)))
+                    || matches!(verify, Some(serde_json::Value::String(s)) if s == "true"),
+            );
+        }
+        if options.servername.is_some() {
+            // rumqttc sends the broker host as the SNI, and has no option for another name.
+            return Err(crate::PnexFlowError::NotSupported(
+                "a TLS server name for MQTT brokers is not supported".to_owned(),
+            )
+            .into());
+        }
+        let config = super::tls_client::client_config(&options)?;
+        Ok(Some(Transport::tls_with_config(rumqttc::TlsConfiguration::Rustls(config))))
     }
 
     /// Parse host from broker url
@@ -392,7 +453,7 @@ impl MqttBrokerNode {
         if self.config.protocol_version == 5 {
             return self.connect_v5().await;
         }
-        let opts = self.build_mqtt_options();
+        let opts = self.build_mqtt_options()?;
 
         let client_id = opts.client_id().to_string();
         let (client, mut event_loop) = AsyncClient::new(opts, 100);
@@ -502,7 +563,8 @@ impl MqttBrokerNode {
         let config = self.config.clone();
         let host = self.parse_host();
         let port = self.parse_port();
-        let options = build_v5_options(&config, self.client_id.clone(), host.clone(), port);
+        let transport = self.tls_transport()?;
+        let options = build_v5_options(&config, self.client_id.clone(), host.clone(), port, &transport);
         let (mut client, mut event_loop) = rumqttc::v5::AsyncClient::new(options, 100);
         let client_id = self.client_id.clone();
         let clients = self.v5_clients.clone();
@@ -613,7 +675,7 @@ impl MqttBrokerNode {
                         }
                         clients.lock().await.remove(&client_id);
                         tokio::time::sleep(Duration::from_millis(reconnect_period)).await;
-                        let options = build_v5_options(&config, client_id.clone(), host.clone(), port);
+                        let options = build_v5_options(&config, client_id.clone(), host.clone(), port, &transport);
                         let (new_client, new_event_loop) = rumqttc::v5::AsyncClient::new(options, 100);
                         client = new_client;
                         event_loop = new_event_loop;
@@ -688,8 +750,10 @@ impl MqttBrokerNode {
             let _ = tokio::time::timeout(Duration::from_millis(500), client.disconnect()).await;
         }
         self.v5_clients.lock().await.clear();
+        // Not connected: the event loop only waits for its next reconnect, nothing to flush.
+        let grace = if *self.connected.lock().await { 500 } else { 0 };
         if let Some(mut task) = self.event_task.lock().await.take()
-            && tokio::time::timeout(Duration::from_millis(500), &mut task).await.is_err()
+            && tokio::time::timeout(Duration::from_millis(grace), &mut task).await.is_err()
         {
             task.abort();
             let _ = task.await;
@@ -800,7 +864,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
             port: self.parse_port(),
             username: self.config.username.clone(),
             password: self.config.password.clone(),
-            tls: self.config.tls.is_some(),
+            tls: self.uses_tls(),
             keepalive: self.config.keepalive,
             clean: self.config.clean,
             client_id: self.config.clientid.clone().filter(|id| !id.is_empty()),

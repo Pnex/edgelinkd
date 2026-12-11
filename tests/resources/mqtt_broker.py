@@ -262,13 +262,17 @@ async def mqtt5_broker(host="127.0.0.1", port=0):
 
 
 @asynccontextmanager
-async def mqtt_broker(host="127.0.0.1", port=18883, with_instance=False):
+async def mqtt_broker(host="127.0.0.1", port=18883, with_instance=False, tls=None):
+    """`tls`: `(certfile, keyfile)` to listen with TLS (an `mqtts://` broker)."""
     if port == 0:
         with socket.socket() as probe:
             probe.bind((host, 0))
             port = probe.getsockname()[1]
+    listener = {"type": "tcp", "bind": f"{host}:{port}"}
+    if tls:
+        listener.update({"ssl": True, "certfile": tls[0], "keyfile": tls[1]})
     broker = Broker({
-        "listeners": {"default": {"type": "tcp", "bind": f"{host}:{port}"}},
+        "listeners": {"default": listener},
         "sys_interval": 0,
         "auth": {"allow-anonymous": True},
     })

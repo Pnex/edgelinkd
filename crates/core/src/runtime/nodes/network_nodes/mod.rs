@@ -61,7 +61,7 @@ pub mod proxy_helper;
 mod http_proxy_config;
 mod tls_config;
 
-#[cfg(feature = "nodes_http")]
+#[cfg(any(feature = "nodes_http", feature = "nodes_mqtt"))]
 mod tls_client;
 
 #[cfg(feature = "nodes_tcp")]
