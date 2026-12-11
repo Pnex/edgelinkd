@@ -83,6 +83,8 @@ struct InnerEngine {
     flows_hash: tokio::sync::RwLock<Vec<u8>>,
     /// Node credentials (upstream `runtime/lib/nodes/credentials.js`), kept out of the flows.
     credentials: std::sync::Mutex<Credentials>,
+    /// The nodes that the running redeploy removes: Node-RED closes them with `removed = true`.
+    removed_nodes: std::sync::Mutex<std::collections::HashSet<ElementId>>,
 
     #[cfg(any(test, feature = "pymod"))]
     final_msgs_rx: MsgUnboundedReceiverHolder,
@@ -98,6 +100,11 @@ impl Engine {
         let mut hasher = Sha256::new();
         hasher.update(flows_json.as_bytes());
         hasher.finalize().to_vec()
+    }
+
+    /// Whether the redeploy that stops this node removes it (the `removed` argument of `close`).
+    pub fn is_node_removed(&self, id: &ElementId) -> bool {
+        self.inner.removed_nodes.lock().expect("removed nodes lock").contains(id)
     }
 
     /// Get flows revision hash as hex string
@@ -171,6 +178,7 @@ impl Engine {
         let engine = Self {
             inner: Arc::new(InnerEngine {
                 shutdown: tokio::sync::RwLock::new(true),
+                removed_nodes: Default::default(),
                 stop_token: tokio::sync::RwLock::new(CancellationToken::new()),
                 all_flow_nodes: DashMap::new(),
                 global_nodes: DashMap::new(),
@@ -305,15 +313,11 @@ impl Engine {
 
             let global_node = match meta_node.factory {
                 NodeFactory::Global(factory) => {
-                    // Upstream `createNode` maps `${NAME}` settings of config nodes too.
+                    // Upstream `createNode` maps `${NAME}` settings of config nodes and their credentials.
                     // shortcut: from the global settings only, also for a config node in a tab,
                     // whose flow is not built yet. Resolve from the tab when a user needs it.
                     let mut global_config = global_config.clone();
-                    let credentials = global_config.rest.as_object_mut().and_then(|rest| rest.remove("credentials"));
                     crate::runtime::eval::map_env_var_properties(&mut global_config.rest, &|name| self.get_env(name));
-                    if let (Some(credentials), Some(rest)) = (credentials, global_config.rest.as_object_mut()) {
-                        rest.insert("credentials".to_owned(), credentials);
-                    }
                     factory(self, &global_config, settings)?
                 }
                 _ => {

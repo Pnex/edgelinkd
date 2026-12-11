@@ -13,7 +13,27 @@ impl Engine {
         self.publish_event(EngineEvent::FlowDeploymentStarted);
 
         if self.is_running() {
-            self.stop().await?;
+            // Node-RED closes a node that the new flows do not have with `removed = true`.
+            // shortcut: the nodes inside a subflow instance have runtime ids, so they count as
+            // removed on each redeploy. Compare by instance when a node needs the exact flag.
+            let kept: std::collections::HashSet<ElementId> = json
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|node| node.get("id")?.as_str()?.parse().ok())
+                .collect();
+            let removed = self
+                .inner
+                .all_flow_nodes
+                .iter()
+                .map(|n| *n.key())
+                .chain(self.inner.global_nodes.iter().map(|n| *n.key()))
+                .filter(|id| !kept.contains(id))
+                .collect();
+            *self.inner.removed_nodes.lock().expect("removed nodes lock") = removed;
+            let stopped = self.stop().await;
+            self.inner.removed_nodes.lock().expect("removed nodes lock").clear();
+            stopped?;
         }
         // A loaded but never-started engine also owns configuration sessions.
         self.inner.request_sessions.close_all();

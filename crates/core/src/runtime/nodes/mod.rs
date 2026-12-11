@@ -554,6 +554,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
             engine.node_log_channel().send(NodeLogMessage {
                 id: self.id(),
                 name: self.name().to_owned(),
+                z: Some(flow.id()),
                 node_type: self.type_str().to_owned(),
                 level: level.to_owned(),
                 msg,

@@ -1098,12 +1098,14 @@ class TestFunctionNode:
         assert msgs[0]['payload'] == 'loaded'
         assert msgs[0]['kind'] == 'function'
 
-    @pytest.mark.skip(reason="the sandbox `node` object has no event API (`node.on`), so the "
-                             "upstream close-handler case cannot be expressed here")
     @pytest.mark.asyncio
     @pytest.mark.it('should handle node.on()')
     async def test_it_should_handle_node_on(self):
-        pass
+        # The engine stops after the run, which closes the node.
+        logs = await _run_function_and_get_logs(
+            {"type": "function", "func": "node.on('close',function(){ node.log('closed')});"})
+        assert len(logs) == 1
+        _assert_function_log(logs[0], "INFO", "closed")
 
     @pytest.mark.skip(reason="the case puts a JavaScript function into a global context value and "
                              "calls it from the sandbox: the pytest bridge cannot store a JS "

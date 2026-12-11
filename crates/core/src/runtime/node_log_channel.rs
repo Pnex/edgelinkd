@@ -14,8 +14,13 @@ pub struct NodeLogMessage {
     /// The node that logged, in the runtime's hex id form.
     pub id: ElementId,
 
-    /// The node's name, for the human-facing line.
+    /// The node's name. Node-RED leaves it out when the node has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+
+    /// The flow (tab or subflow instance) of the node, Node-RED's `z`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<ElementId>,
 
     /// The node type (`function`, ...), as Node-RED reports it.
     #[serde(rename = "type")]

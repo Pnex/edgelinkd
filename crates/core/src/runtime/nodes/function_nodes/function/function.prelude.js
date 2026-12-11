@@ -1357,3 +1357,51 @@ Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
     globalThis.__pnex_flowFlowContext = flowContext;
     globalThis.__pnex_flowNodeContext = nodeContext;
 })();
+
+// The `node` of one message in the main script (Node-RED `10-function.js`): the node object with
+// its own `done`, and `on`, whose `close` listeners `Node.close` calls when the node stops.
+(function () {
+    const raw = globalThis.node;
+    const closeListeners = [];
+    function on(event, listener) {
+        if (event === "input") {
+            throw new Error("Cannot add listener to 'input' event within Function");
+        }
+        // The runtime emits no other event to a function node.
+        if (event === "close") {
+            closeListeners.push(listener);
+        }
+    }
+    Object.defineProperty(globalThis, '__pnex_flow_messageNode', { value: function (done) {
+        return new Proxy(raw, {
+            get(target, prop) {
+                if (prop === "done") { return done; }
+                if (prop === "on") { return on; }
+                const value = Reflect.get(target, prop, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+    }});
+    // Node-RED `Node.prototype.close`: a listener with parameters gets `done` (and `removed` first
+    // when it takes two), and the node waits for all the `done` calls.
+    Object.defineProperty(globalThis, '__pnex_flow_close', { value: function (removed) {
+        const promises = [];
+        for (const listener of closeListeners) {
+            if (listener.length > 0) {
+                promises.push(new Promise(function (resolve) {
+                    let resolved = false;
+                    const finish = function () { if (!resolved) { resolved = true; resolve(); } };
+                    try {
+                        const args = listener.length === 2 ? [!!removed, finish] : [finish];
+                        listener.apply(raw, args);
+                    } catch (err) {
+                        finish();
+                    }
+                }));
+            } else {
+                try { listener.call(raw); } catch (err) { /* Node-RED ignores it too */ }
+            }
+        }
+        return Promise.all(promises).then(function () {});
+    }});
+})();

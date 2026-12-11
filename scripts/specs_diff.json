@@ -261,6 +261,16 @@
                 "credentials",
                 "runtime/test_credentials.py",
                 "test/unit/@node-red/runtime/lib/nodes/credentials_spec.js"
+            ],
+            [
+                "Node",
+                "runtime/test_node.py",
+                "test/unit/@node-red/runtime/lib/nodes/Node_spec.js"
+            ],
+            [
+                "nodes",
+                "runtime/test_nodes_index.py",
+                "test/unit/@node-red/runtime/lib/nodes/index_spec.js"
             ]
         ]
     }

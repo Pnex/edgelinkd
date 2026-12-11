@@ -23,6 +23,7 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rust_sleep, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_once, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_for_once, m)?)?;
+    m.add_function(wrap_pyfunction!(redeploy_flows, m)?)?;
     m.add_function(wrap_pyfunction!(take_node_logs, m)?)?;
     m.add_function(wrap_pyfunction!(take_debug_messages, m)?)?;
     m.add_function(wrap_pyfunction!(take_status_messages, m)?)?;
@@ -81,7 +82,13 @@ fn build_engine_only<'a>(py_json: &'a Bound<'a, PyAny>, app_cfg: &'a Bound<'a, P
 
 /// Parse `[[node_id, msg], ...]` - a message injected into a node at the start of the run.
 fn parse_injections(msgs_json: &Bound<'_, PyAny>) -> PyResult<Vec<(ElementId, Msg)>> {
-    let json_msgs = json::py_object_to_json_value(msgs_json)?;
+    let mut json_msgs = json::py_object_to_json_value(msgs_json)?;
+    // Node-RED `Node.receive()` without a message (or with `null`) receives `{_msgid}`.
+    for entry in json_msgs.as_array_mut().into_iter().flatten() {
+        if let Some(msg) = entry.get_mut(1).filter(|msg| msg.is_null()) {
+            *msg = serde_json::json!({ "_msgid": Msg::generate_id().to_string() });
+        }
+    }
     Vec::<(ElementId, Msg)>::deserialize(json_msgs)
         .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))
 }
@@ -254,6 +261,39 @@ fn run_flows_once<'a>(
             let pyo = json::json_value_to_py_object(py, &result_value)?;
             Ok(pyo)
         })
+    })
+}
+
+/// Start `flows`, wait `wait_seconds`, deploy `new_flows`, wait again, then stop the engine. The
+/// node logs of the whole run go to `take_node_logs()`. This is how a spec sees a node closed by a
+/// deploy that removes it, which `run_flows_once` (one start, one stop) cannot show.
+#[pyfunction]
+#[pyo3(signature = (flows, new_flows, wait_seconds, app_cfg))]
+fn redeploy_flows<'a>(
+    py: Python<'a>,
+    flows: &'a Bound<'a, PyAny>,
+    new_flows: &'a Bound<'a, PyAny>,
+    wait_seconds: f64,
+    app_cfg: &'a Bound<'a, PyAny>,
+) -> PyResult<Bound<'a, PyAny>> {
+    let engine = build_engine_only(flows, app_cfg)?;
+    let new_flows = json::py_object_to_json_value(new_flows)?;
+    let to_py = |e: anyhow::Error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string());
+    let registry = pnex_flow_core::runtime::registry::RegistryBuilder::default().build().map_err(to_py)?;
+    pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        let mut node_logs = start_collecting_node_logs(&engine);
+        let wait = std::time::Duration::from_secs_f64(wait_seconds);
+        let run = async {
+            engine.start().await?;
+            tokio::time::sleep(wait).await;
+            engine.redeploy_flows(new_flows, &registry, None).await?;
+            tokio::time::sleep(wait).await;
+            engine.stop().await
+        }
+        .await;
+        drain_node_logs(&mut node_logs);
+        run.map_err(to_py)?;
+        Ok(())
     })
 }
 

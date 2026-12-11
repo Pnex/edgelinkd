@@ -577,8 +577,8 @@ impl Flow {
         self.inner.envs.evalute_env(key)
     }
 
-    /// Upstream `createNode`: `${NAME}` settings in the configuration, from the group of the node or
-    /// this flow. The credentials are not mapped.
+    /// Upstream `createNode` (`flows/util.js`, then `nodes/index.js` for the credentials): `${NAME}`
+    /// settings in the configuration and the credentials, from the group of the node or this flow.
     fn map_env_var_properties(&self, node_config: &RedFlowNodeConfig) -> RedFlowNodeConfig {
         let mut config = node_config.clone();
         let group = node_config.g.as_ref().and_then(|gid| self.inner.groups.get(gid).map(|g| g.value().clone()));
@@ -592,7 +592,6 @@ impl Flow {
                 None => self.get_env(name),
             },
         };
-        let credentials = config.rest.as_object_mut().and_then(|rest| rest.remove("credentials"));
         crate::runtime::eval::map_env_var_properties(&mut config.rest, &resolve);
         let mut name = serde_json::Value::String(config.name.clone());
         crate::runtime::eval::map_env_var_properties(&mut name, &resolve);
@@ -600,9 +599,6 @@ impl Flow {
             serde_json::Value::String(name) => name,
             other => other.to_string(),
         };
-        if let (Some(credentials), Some(rest)) = (credentials, config.rest.as_object_mut()) {
-            rest.insert("credentials".to_owned(), credentials);
-        }
         config
     }
 
@@ -881,14 +877,18 @@ impl Flow {
             } else {
                 Msg::default()
             };
+            let mut source = serde_json::json!({
+                "id": node.id(),
+                "type": node.type_str().to_string(),
+                "count": 1, // TODO
+            });
+            // Node-RED leaves `name` out when the node has none.
+            if !node.name().is_empty() {
+                source["name"] = node.name().into();
+            }
             let error_object = Variant::from(serde_json::json!({
                 "message": log_message.to_string(),
-                "source": {
-                    "id": node.id(),
-                    "type": node.type_str().to_string(),
-                    "name": node.name(),
-                    "count": 1, // TODO
-                }
+                "source": source,
             }));
             error_msg.set("error".into(), error_object);
             let error_msg = MsgHandle::new(error_msg);

@@ -7,6 +7,13 @@ use crate::runtime::js::util;
 
 use super::*;
 
+fn with_sent_id(mut msg: Msg, id: ElementId) -> Msg {
+    if msg.id().is_none() {
+        msg.set_id(id);
+    }
+    msg
+}
+
 #[derive(Clone, Trace)]
 #[rquickjs::class(frozen)]
 pub(super) struct NodeClass {
@@ -146,15 +153,32 @@ impl<'js> NodeClass {
         Ok(returned)
     }
 
+    /// Node-RED `Node.prototype.status`: a string, a number or a boolean is the text.
     #[qjs(rename = "status")]
-    fn status(self, _status_obj: Value<'js>, _ctx: Ctx<'js>) -> rquickjs::Result<()> {
-        // do nothing...
+    fn status(self, status: Value<'js>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
+        let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
+        let status = if status.is_object() {
+            let mut json: serde_json::Value = ctx
+                .json_stringify(status)?
+                .and_then(|s| s.to_string().ok())
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            if let Some(text) = json.get("text").filter(|t| !t.is_string() && !t.is_null()).map(|t| t.to_string()) {
+                json["text"] = serde_json::Value::String(text);
+            }
+            // shortcut: a fill or shape that is not a Node-RED one drops the status to its text.
+            serde_json::from_value::<StatusObject>(json.clone()).unwrap_or_else(|_| StatusObject {
+                text: json.get("text").and_then(|t| t.as_str()).map(str::to_owned),
+                ..Default::default()
+            })
+        } else if status.is_null() || status.is_undefined() {
+            StatusObject::default()
+        } else {
+            StatusObject { text: Some(rquickjs::Coerced::<String>::from_js(&ctx, status)?.0), ..Default::default() }
+        };
+        node.status_set.store(true, std::sync::atomic::Ordering::Relaxed);
+        tokio::spawn(async move { node.report_status(status, CancellationToken::new()).await });
         Ok(())
-    }
-
-    #[qjs(rename = "done")]
-    fn done(self) {
-        // do nothing...
     }
 
     #[qjs(rename = "send")]
@@ -172,6 +196,8 @@ impl<'js> NodeClass {
     fn send_msgs_internal(&self, ctx: Ctx<'js>, msgs: rquickjs::Value<'js>, cloning: bool) -> crate::Result<()> {
         let node = self.node.upgrade().clone().ok_or(rquickjs::Error::UnrelatedRuntime)? as Arc<dyn FlowNodeBehavior>;
 
+        // Node-RED `Node.send`: the messages of one call without an id get the same new one.
+        let sent_id = Msg::generate_id();
         match msgs.type_of() {
             rquickjs::Type::Array => {
                 let mut msgs_to_send = SmallVec::new();
@@ -188,7 +214,10 @@ impl<'js> NodeClass {
                                 let msg_value =
                                     if cloning && is_first { util::deep_clone(ctx.clone(), msg)? } else { msg };
                                 is_first = false;
-                                let envelope = Envelope { port, msg: MsgHandle::new(Msg::from_js(&ctx, msg_value)?) };
+                                let envelope = Envelope {
+                                    port,
+                                    msg: MsgHandle::new(with_sent_id(Msg::from_js(&ctx, msg_value)?, sent_id)),
+                                };
                                 msgs_to_send.push(envelope);
                             }
                         }
@@ -200,7 +229,10 @@ impl<'js> NodeClass {
                             msgs_in_port
                         };
                         is_first = false;
-                        let envelope = Envelope { port, msg: MsgHandle::new(Msg::from_js(&ctx, msg_value)?) };
+                        let envelope = Envelope {
+                            port,
+                            msg: MsgHandle::new(with_sent_id(Msg::from_js(&ctx, msg_value)?, sent_id)),
+                        };
                         msgs_to_send.push(envelope);
                     } else {
                         log::warn!("Unknown msg type: {port}");
@@ -218,7 +250,11 @@ impl<'js> NodeClass {
             }
 
             rquickjs::Type::Object => {
-                let immediate = if cloning { Some(MsgHandle::new(Msg::from_js(&ctx, msgs.clone())?)) } else { None };
+                let immediate = if cloning {
+                    Some(MsgHandle::new(with_sent_id(Msg::from_js(&ctx, msgs.clone())?, sent_id)))
+                } else {
+                    None
+                };
                 let cancel = CancellationToken::new();
                 let async_node = node.clone();
                 let async_ctx = ctx.clone();
@@ -226,7 +262,7 @@ impl<'js> NodeClass {
                     let msg = match immediate {
                         Some(msg) => msg,
                         None => match Msg::from_js(&async_ctx, msgs) {
-                            Ok(msg) => MsgHandle::new(msg),
+                            Ok(msg) => MsgHandle::new(with_sent_id(msg, sent_id)),
                             Err(err) => {
                                 log::error!("Failed to convert function message: {err}");
                                 return;
@@ -267,7 +303,8 @@ impl<'js> NodeClass {
     fn error(&self, text: Value<'js>, msg: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
         let name = &node.get_base().name;
-        let text = Self::log_text(&text, &ctx)?;
+        // Node-RED: `logMessage = logMessage || ""`.
+        let text = if text.is_null() || text.is_undefined() { String::new() } else { Self::log_text(&text, &ctx)? };
         log::error!("[function:{}] {}", name, text);
         node.publish_node_log("ERROR", text.clone());
 

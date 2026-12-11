@@ -322,7 +322,7 @@ async def run_flow_with_msgs_ntimes(flows_obj: list[object],
     msgs_to_inject = []
     for msg in msgs:
         msg_injection = None
-        if 'nid' in msg and 'msg' in msg:  # We got a raw injection
+        if msg is not None and 'nid' in msg and 'msg' in msg:  # We got a raw injection
             msg_injection = (msg['nid'], msg['msg'])
         else:
             msg_injection = (injectee_node_id, msg)

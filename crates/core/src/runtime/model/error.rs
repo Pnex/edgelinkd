@@ -9,6 +9,8 @@ pub struct NodeErrorSource {
     #[serde(rename = "type")]
     pub type_: String,
 
+    /// Node-RED leaves it out when the node has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
 
     pub count: usize,

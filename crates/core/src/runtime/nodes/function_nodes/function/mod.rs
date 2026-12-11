@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use rquickjs::async_with;
 use rquickjs::context::EvalOptions;
@@ -24,6 +24,9 @@ mod node_class;
 mod pnex_flow_class;
 
 const OUTPUT_MSGS_CAP: usize = 4;
+
+/// Node-RED `nodeCloseTimeout` default: the `close` listeners of a node get this long.
+const NODE_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 // The runtime is shared by every org (SEC-67): a user script must never block
 // it or eat its memory. Same limits as the backend's test/check sandbox.
@@ -126,6 +129,44 @@ pub(crate) struct FunctionNode {
     /// interrupt handler reads it on every interpreter step, so a runaway `while(1){}` cannot take
     /// the runtime's thread down with it.
     script_deadline_ms: Arc<AtomicU64>,
+
+    /// The script calls `node.done()`: Node-RED then completes a message only on that call.
+    explicit_done: bool,
+
+    /// Upstream `node.clearStatus`: the script set a status, so the node clears it on close.
+    status_set: AtomicBool,
+}
+
+/// Node-RED `10-function.js`: a script that calls `node.done()` completes its messages itself.
+/// shortcut: comments are removed by a simple scan, not by a JavaScript parser (upstream uses acorn).
+fn calls_node_done(script: &str) -> bool {
+    let mut code = String::with_capacity(script.len());
+    let mut rest = script;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("//") {
+            rest = after.find('\n').map_or("", |i| &after[i..]);
+        } else if let Some(after) = rest.strip_prefix("/*") {
+            rest = after.find("*/").map_or("", |i| &after[i + 2..]);
+        } else {
+            let c = rest.chars().next().unwrap_or_default();
+            code.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    regex::Regex::new(r"node\.done\s*\(\s*\)").is_ok_and(|re| re.is_match(&code))
+}
+
+/// JavaScript truthiness, for `done(err)`.
+fn js_truthy(value: &js::Value<'_>) -> bool {
+    if let Some(b) = value.as_bool() {
+        b
+    } else if let Some(n) = value.as_number() {
+        n != 0.0 && !n.is_nan()
+    } else if let Some(s) = value.as_string() {
+        s.to_string().is_ok_and(|s| !s.is_empty())
+    } else {
+        !(value.is_null() || value.is_undefined())
+    }
 }
 
 /// Bytes the QuickJS runtime of `ctx` has allocated.
@@ -278,39 +319,57 @@ impl FunctionNode {
                 let cancel = stop_token.child_token();
                 let this_node = cloned_this.clone();
                 let msg_deadline = deadline.clone();
-                with_uow(this_node.clone().as_ref(), cancel.child_token(), |_, msg| async move {
-                    let res = {
-                        let msg_guard = msg.write().await;
-                        msg_deadline.arm();
-                        // Exact per node: the script runs on its own OS thread.
-                        let cpu_start = usage::thread_cpu_ns();
-                        // This gonna eat the msg and produce a new one
-                        let res = this_node.filter_msg(sub_ctx.clone(), msg_guard.clone()).await;
-                        msg_deadline.disarm();
-                        if let Some(flow) = this_node.flow() {
-                            usage::report_call(flow.id(), usage::thread_cpu_ns().saturating_sub(cpu_start));
+                // `with_uow`, except that a script calling `node.done()` completes its message itself.
+                let msg = match this_node.recv_msg(cancel.child_token()).await {
+                    Ok(msg) => msg,
+                    Err(err) => {
+                        if !matches!(err.downcast_ref::<PnexFlowError>(), Some(PnexFlowError::TaskCancelled)) {
+                            log::warn!("[function:{}] {err}", this_node.name());
                         }
-                        res
-                    };
-                    match res {
-                        Ok(changed_msgs) => {
-                            // Pack the new messages
-                            if !changed_msgs.is_empty() {
-                                let envelopes = changed_msgs
-                                    .into_iter()
-                                    .map(|x| Envelope { port: x.0, msg: MsgHandle::new(x.1) })
-                                    .collect::<SmallVec<[Envelope; 4]>>();
-
-                                (this_node as Arc<dyn FlowNodeBehavior>).fan_out_many(envelopes, cancel.clone()).await?;
-                            }
+                        continue;
+                    }
+                };
+                #[cfg(feature = "metrics")]
+                let started = std::time::Instant::now();
+                let res = {
+                    let msg_guard = msg.write().await;
+                    msg_deadline.arm();
+                    // Exact per node: the script runs on its own OS thread.
+                    let cpu_start = usage::thread_cpu_ns();
+                    // This gonna eat the msg and produce a new one
+                    let res = this_node.filter_msg(sub_ctx.clone(), msg_guard.clone(), msg.clone()).await;
+                    msg_deadline.disarm();
+                    if let Some(flow) = this_node.flow() {
+                        usage::report_call(flow.id(), usage::thread_cpu_ns().saturating_sub(cpu_start));
+                    }
+                    res
+                };
+                let res = match res {
+                    Ok(changed_msgs) if !changed_msgs.is_empty() => {
+                        let envelopes = changed_msgs
+                            .into_iter()
+                            .map(|x| Envelope { port: x.0, msg: MsgHandle::new(x.1) })
+                            .collect::<SmallVec<[Envelope; 4]>>();
+                        (this_node.clone() as Arc<dyn FlowNodeBehavior>).fan_out_many(envelopes, cancel.clone()).await
+                    }
+                    Ok(_) => Ok(()),
+                    Err(e) => Err(e),
+                };
+                #[cfg(feature = "metrics")]
+                this_node.get_base().metrics.processing_time(started.elapsed());
+                match res {
+                    Ok(()) if !this_node.explicit_done => this_node.notify_uow_completed(msg, cancel.clone()).await,
+                    Ok(()) => {}
+                    Err(err) => {
+                        this_node.get_base().metrics.error();
+                        if let Some(flow) = this_node.flow()
+                            && let Err(e) =
+                                flow.handle_error(this_node.as_ref(), &err.to_string(), Some(msg), None, cancel.clone()).await
+                        {
+                            log::error!("Failed to handle error: {e:?}");
                         }
-                        Err(e) => {
-                            return Err(e);
-                        }
-                    };
-                    Ok(())
-                })
-                .await;
+                    }
+                }
                 // Promise jobs left by the message run under the same budget.
                 deadline.arm();
                 while ctx.execute_pending_job() {}
@@ -322,6 +381,21 @@ impl FunctionNode {
                         usage::report_mem(flow.id(), js_heap_bytes(&ctx));
                     }
                 }
+            }
+
+            // Node-RED `Node.close(removed)`: the `close` listeners of the script, then finalize.
+            let removed = cloned_this.engine().is_some_and(|engine| engine.is_node_removed(&cloned_this.id()));
+            deadline.arm();
+            if let Ok(close) = ctx.globals().get::<_, js::Function>("__pnex_flow_close")
+                && let Ok(closing) = close.call::<_, js::Promise>((removed,))
+                && tokio::time::timeout(NODE_CLOSE_TIMEOUT, closing.into_future::<()>()).await.is_err()
+            {
+                // Upstream `stopNode`: "Error stopping node: Close timed out".
+                cloned_this.publish_node_log("ERROR", "nodes.flows.stopping-error".to_owned());
+            }
+            deadline.disarm();
+            if cloned_this.status_set.load(Ordering::Relaxed) {
+                cloned_this.report_status(StatusObject::default(), CancellationToken::new()).await;
             }
 
             deadline.arm();
@@ -358,6 +432,7 @@ impl FunctionNode {
             )
             .into());
         }
+        let explicit_done = calls_node_done(function_config.func.as_deref().unwrap_or_default());
         let user_script = format!(
             "
             async function __el_init_func() {{ 
@@ -367,11 +442,12 @@ impl FunctionNode {
                 \n{}\n
             }}
 
-            async function __el_user_func(msg) {{ 
+            async function __el_user_func(msg, __done__) {{ 
                 let global = __pnex_flowGlobalContext; 
                 let flow = __pnex_flowFlowContext; 
                 let context = __pnex_flowNodeContext; 
                 let __msgid__ = msg._msgid; 
+                var node = __pnex_flow_messageNode(__done__); 
                 \n{}\n
             }}
                 
@@ -395,6 +471,8 @@ impl FunctionNode {
             user_script: user_script.as_bytes().to_vec(),
             script_timeout_ms: function_config.timeout.map(|seconds| (seconds * 1000.0).round() as u64),
             script_deadline_ms: Arc::new(AtomicU64::new(u64::MAX)),
+            explicit_done,
+            status_set: AtomicBool::new(false),
         };
         Ok(Box::new(node))
     }
@@ -404,12 +482,17 @@ impl FunctionNode {
     }
     */
 
-    async fn filter_msg<'js>(self: &Arc<Self>, ctx: js::Ctx<'js>, msg: Msg) -> crate::Result<OutputMsgs> {
+    async fn filter_msg<'js>(
+        self: &Arc<Self>,
+        ctx: js::Ctx<'js>,
+        msg: Msg,
+        handle: MsgHandle,
+    ) -> crate::Result<OutputMsgs> {
         let origin_msg_id = msg.id();
 
         let user_func: js::Function = ctx.globals().get("__el_user_func")?;
         let js_msg = msg.into_js(&ctx)?;
-        let args = (js_msg,);
+        let args = (js_msg, self.done_function(&ctx, handle)?);
         self.arm_script_timeout();
         // `call` runs the function body up to its first `await`, so a synchronous `while(1){}` is
         // interrupted here rather than in `into_future`.
@@ -442,6 +525,40 @@ impl FunctionNode {
         };
         let msgs = self.convert_return_value(&ctx, js_result, origin_msg_id)?;
         Ok(msgs)
+    }
+
+    /// The `done` of one message (Node-RED `Node._complete`): `done()` completes it, `done(err)`
+    /// reports `err` as the error of the node.
+    /// shortcut: the message is the one the node received, not the script's changed copy.
+    fn done_function<'js>(self: &Arc<Self>, ctx: &js::Ctx<'js>, msg: MsgHandle) -> js::Result<js::Function<'js>> {
+        let node = Arc::downgrade(self);
+        js::Function::new(ctx.clone(), move |ctx: js::Ctx<'js>, err: js::Opt<js::Value<'js>>| -> js::Result<()> {
+            let Some(node) = node.upgrade() else { return Ok(()) };
+            let error = match err.0 {
+                Some(value) if js_truthy(&value) => Some(js::Coerced::<String>::from_js(&ctx, value)?.0),
+                _ => None,
+            };
+            let msg = msg.clone();
+            tokio::spawn(async move {
+                match error {
+                    None => node.notify_uow_completed(msg, CancellationToken::new()).await,
+                    Some(text) => node.report_failure(&text, msg).await,
+                }
+            });
+            Ok(())
+        })
+    }
+
+    /// Node-RED `node.error(err, msg)`: the log, then the `catch` nodes.
+    async fn report_failure(&self, text: &str, msg: MsgHandle) {
+        log::error!("[function:{}] {text}", self.name());
+        self.publish_node_log("ERROR", text.to_owned());
+        self.get_base().metrics.error();
+        if let Some(flow) = self.flow()
+            && let Err(e) = flow.handle_error(self, text, Some(msg), None, CancellationToken::new()).await
+        {
+            log::error!("Failed to handle error: {e:?}");
+        }
     }
 
     fn convert_return_value<'js>(
