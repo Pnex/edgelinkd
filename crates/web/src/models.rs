@@ -131,7 +131,7 @@ pub struct NodeInfo {
         "enabled": false,
         "ui": false
     },
-    "functionExternalModules": true,
+    "functionExternalModules": false,
     "functionTimeout": 0,
     "tlsConfigDisableLocalFiles": false,
     "editorTheme": {

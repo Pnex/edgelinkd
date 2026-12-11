@@ -77,6 +77,11 @@ struct FunctionNodeConfig {
     /// input, so it arrives as a string (`"0.010"`) as often as a number.
     #[serde(default, deserialize_with = "deser_optional_f64")]
     timeout: Option<f64>,
+
+    /// External npm modules. The sandbox has no module loader: PNeX Flow runs as upstream
+    /// with `functionExternalModules: false`.
+    #[serde(default)]
+    libs: Vec<serde_json::Value>,
 }
 
 /// Accept a number, a numeric string or nothing at all (`""` is "no timeout").
@@ -346,6 +351,13 @@ impl FunctionNode {
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
         let function_config = FunctionNodeConfig::deserialize(&config.rest)?;
+        if !function_config.libs.is_empty() {
+            // Upstream throws `function.error.externalModuleNotAllowed` from the constructor.
+            return Err(crate::PnexFlowError::NotSupported(
+                "Function node not allowed to load external modules".to_owned(),
+            )
+            .into());
+        }
         let user_script = format!(
             "
             async function __el_init_func() {{ 

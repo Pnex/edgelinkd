@@ -1253,20 +1253,20 @@ class TestFunctionNode:
 
     @pytest.mark.describe('externalModules')
     class TestExternalModules:
-        """External npm modules are out of scope for the embedded sandbox: there is no module loader,
-        `libs` is not resolved, and a script that uses one fails loudly at run time (`os is not
-        defined`) instead of at deploy time like upstream.
+        """PNeX Flow runs as upstream with `functionExternalModules: false`: a node with `libs`
+        fails to deploy. The other specs need external modules, which are out of scope.
         """
 
-        _REASON = ("external modules are out of scope for the embedded sandbox: the function node "
-                   "has no Node.js module loader, so `libs` cannot be resolved (a script using one "
-                   "fails loudly at run time instead)")
+        _REASON = ("external npm modules are out of scope: the embedded function sandbox has no "
+                   "Node.js module loader, so PNeX Flow runs with functionExternalModules set to false")
 
-        @pytest.mark.skip(reason=_REASON)
         @pytest.mark.asyncio
         @pytest.mark.it('should fail if using OS module with functionExternalModules set to false')
         async def test_fail_os_module_external_modules_disabled(self):
-            pass
+            node = {"type": "function", "func": "msg.payload = os.type(); return msg;",
+                    "libs": [{"var": "os", "module": "os"}]}
+            with pytest.raises(Exception, match="not allowed to load external modules"):
+                await run_single_node_with_msgs_ntimes(node, [{"payload": "foo", "topic": "bar"}], 1)
 
         @pytest.mark.skip(reason=_REASON)
         @pytest.mark.asyncio
