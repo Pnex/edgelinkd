@@ -18,6 +18,7 @@ fn create_node_red_api_routes() -> Router {
         // Single flow management
         .route("/flow/{id}", get(get_flow).put(put_flow).delete(delete_flow))
         .route("/flow", post(post_flow))
+        .route("/credentials/{type}/{id}", get(get_node_credentials))
         // Node management (supports complex regex paths)
         .route("/nodes", get(get_nodes).post(install_node_module))
         .route("/nodes/messages", get(get_nodes_locale))

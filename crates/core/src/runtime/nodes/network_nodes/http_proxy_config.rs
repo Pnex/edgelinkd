@@ -295,3 +295,8 @@ trait ProxyConfigurable {
     /// Apply proxy configuration from a proxy config node
     fn apply_proxy_config(&mut self, proxy_node: &HttpProxyConfigNode, target_url: &str) -> crate::Result<()>;
 }
+
+// Credential fields, as `registerType` declares them in `06-httpproxy.js`.
+inventory::submit! {
+    crate::runtime::credentials::CredentialsDefinition { type_name: "http proxy", fields: &[("username", "text"), ("password", "password")] }
+}

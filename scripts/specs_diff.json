@@ -248,5 +248,15 @@
                 "test/unit/@node-red/util/lib/util_spec.js"
             ]
         ]
+    },
+    {
+        "category": "runtime",
+        "nodes": [
+            [
+                "credentials",
+                "runtime/test_credentials.py",
+                "test/unit/@node-red/runtime/lib/nodes/credentials_spec.js"
+            ]
+        ]
     }
 ]

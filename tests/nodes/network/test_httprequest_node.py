@@ -1,6 +1,7 @@
 """Ported Node-RED HTTP Request node specs."""
 
 import asyncio
+import base64
 import json
 from contextlib import suppress
 
@@ -48,6 +49,17 @@ async def _start_http_server():
                 response_body = f"status {status}".encode()
             elif route == "/options":
                 response_body = b"options"
+            elif route == "/authenticate":
+                # Upstream: `basic-auth` parse of a Basic header, or the token of a Bearer header.
+                response_headers["Content-Type"] = "application/json"
+                auth = headers.get("authorization", "")
+                result = None
+                if auth.startswith("Basic"):
+                    name, _, password = base64.b64decode(auth[6:]).decode().partition(":")
+                    result = {"name": name, "pass": password, "user": name}
+                elif auth.startswith("Bearer"):
+                    result = {"token": auth[7:]}
+                response_body = json.dumps(result).encode()
             elif route == "/redirect":
                 status = 302
                 response_headers["Location"] = "/text"
@@ -687,22 +699,48 @@ class TestHttpRequestNode:
     @pytest.mark.describe('authentication')
     class TestAuthentication:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='credential-backed authentication is out of scope for the embedded runtime')
         @pytest.mark.it('should authenticate on server - basic')
         async def test_0072(self):
-            pass
+            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
+            # node does, from its `credentials` property.
+            server, port, _ = await _start_http_server()
+            try:
+                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj",
+                                        "credentials": {'user': 'userfoo', 'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
+                assert msgs[0]['statusCode'] == 200
+                assert msgs[0]['payload']['user'] == 'userfoo'
+                assert msgs[0]['payload']['pass'] == 'passwordfoo'
+            finally:
+                await _stop_http_server(server)
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='credential-backed authentication is out of scope for the embedded runtime')
         @pytest.mark.it('should authenticate on server - basic')
         async def test_0073(self):
-            pass
+            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
+            # node does, from its `credentials` property.
+            server, port, _ = await _start_http_server()
+            try:
+                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj",
+                                        "credentials": {'user': 'foo@example.com', 'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
+                assert msgs[0]['statusCode'] == 200
+                assert msgs[0]['payload']['user'] == 'foo@example.com'
+                assert msgs[0]['payload']['pass'] == 'passwordfoo'
+            finally:
+                await _stop_http_server(server)
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='credential-backed authentication is out of scope for the embedded runtime')
         @pytest.mark.it('should authenticate on server - bearer')
         async def test_0074(self):
-            pass
+            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
+            # node does, from its `credentials` property.
+            server, port, _ = await _start_http_server()
+            try:
+                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj", "authType": "bearer",
+                                        "credentials": {'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
+                assert msgs[0]['statusCode'] == 200
+                assert msgs[0]['payload']['token'] == 'passwordfoo'
+            finally:
+                await _stop_http_server(server)
 
         @pytest.mark.asyncio
         @pytest.mark.skip(reason='proxy authentication is out of scope for the embedded runtime')

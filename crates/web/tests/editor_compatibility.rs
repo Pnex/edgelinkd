@@ -120,3 +120,67 @@ async fn file_routes_refuse_path_traversal() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn deploy_keeps_credentials_out_of_the_flows() {
+    use pnex_flow_core::runtime::{engine::Engine, registry::RegistryBuilder};
+
+    let dir = std::env::temp_dir().join(format!("pnex-flow-cred-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let flows_path = dir.join("flows.json");
+    let cfg = config::Config::try_from(&json!({
+        "home_dir": dir.to_string_lossy(),
+        "runtime": {"context": {"default": "memory", "stores": {"memory": {"provider": "memory"}}}}
+    }))
+    .unwrap();
+    let registry = RegistryBuilder::new().with_builtins().build().unwrap();
+    let engine = Engine::with_json(&registry, json!([]), Some(cfg.clone())).unwrap();
+    let cancel = CancellationToken::new();
+    let router = server("monaco")
+        .with_registry(registry)
+        .await
+        .with_flows_file_path(flows_path.clone())
+        .await
+        .with_engine(std::sync::Arc::new(tokio::sync::RwLock::new(engine)), cancel.clone())
+        .await
+        .router();
+
+    let flows = json!({"flows": [
+        {"id": "100", "type": "tab", "label": "t"},
+        {"id": "101", "type": "http request", "z": "100", "url": "http://127.0.0.1:9/", "wires": [],
+         "credentials": {"user": "alice", "password": "secret"}}
+    ]});
+    let deploy = |body: Value| {
+        Request::post("/flows").header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()
+    };
+    let response = router.clone().oneshot(deploy(flows)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let saved = std::fs::read_to_string(&flows_path).unwrap();
+    assert!(!saved.contains("secret") && !saved.contains("credentials"), "flows.json holds credentials");
+    let cred_file = std::fs::read_to_string(dir.join("flows_cred.json")).unwrap();
+    assert!(cred_file.contains("\"$\"") && !cred_file.contains("secret"), "flows_cred.json is not encrypted");
+
+    let response = router.clone().oneshot(Request::get("/flows").body(Body::empty()).unwrap()).await.unwrap();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    assert!(!String::from_utf8_lossy(&body).contains("secret"));
+
+    let get_creds = || Request::get("/credentials/http-request/101").body(Body::empty()).unwrap();
+    let response = router.clone().oneshot(get_creds()).await.unwrap();
+    let creds: Value = serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(creds, json!({"user": "alice", "has_password": true}));
+
+    // The editor sends `__PWRD__` for a password it did not change.
+    let flows = json!({"flows": [
+        {"id": "100", "type": "tab", "label": "t"},
+        {"id": "101", "type": "http request", "z": "100", "url": "http://127.0.0.1:9/", "wires": [],
+         "credentials": {"user": "bob", "password": "__PWRD__"}}
+    ]});
+    assert_eq!(router.clone().oneshot(deploy(flows)).await.unwrap().status(), StatusCode::OK);
+    let response = router.clone().oneshot(get_creds()).await.unwrap();
+    let creds: Value = serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(creds, json!({"user": "bob", "has_password": true}));
+
+    cancel.cancel();
+    let _ = std::fs::remove_dir_all(&dir);
+}

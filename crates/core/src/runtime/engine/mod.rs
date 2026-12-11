@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::context::{Context, ContextManager, ContextManagerBuilder};
+use super::credentials::{Credentials, RuntimeSettings};
 use super::debug_channel::DebugChannel;
 use super::engine_events::{EngineEvent, EngineEventBus};
 use super::model::json::{RedFlowConfig, RedGlobalNodeConfig};
@@ -80,6 +81,8 @@ struct InnerEngine {
     node_log_channel: NodeLogChannel,
     event_bus: EngineEventBus,
     flows_hash: tokio::sync::RwLock<Vec<u8>>,
+    /// Node credentials (upstream `runtime/lib/nodes/credentials.js`), kept out of the flows.
+    credentials: std::sync::Mutex<Credentials>,
 
     #[cfg(any(test, feature = "pymod"))]
     final_msgs_rx: MsgUnboundedReceiverHolder,
@@ -112,7 +115,32 @@ impl Engine {
         json: serde_json::Value,
         elcfg: Option<config::Config>,
     ) -> crate::Result<Engine> {
-        let json_values = json::deser::load_flows_json_value(json.clone()).map_err(|e| {
+        Self::with_json_and_credentials(reg, json, serde_json::json!({}), elcfg)
+    }
+
+    /// The credentials store of an engine, loaded from the content of the credentials file.
+    /// A file that cannot be decrypted is reset, as upstream does (`credentials_load_failed`).
+    fn new_credentials(reg: &RegistryHandle, stored: serde_json::Value, elcfg: Option<&config::Config>) -> Credentials {
+        let reg = reg.clone();
+        let mut credentials = Credentials::new(Arc::new(RuntimeSettings::from_config(elcfg)))
+            .with_node_type_check(move |node_type| reg.get(node_type).is_some());
+        if let Err(e) = credentials.load(stored) {
+            log::error!("Error loading credentials: {e}. The credentials are reset: enter them again and deploy.");
+        }
+        credentials
+    }
+
+    /// Like [`Engine::with_json`], with the content of the credentials file (`flows_cred.json`).
+    pub fn with_json_and_credentials(
+        reg: &RegistryHandle,
+        json: serde_json::Value,
+        credentials: serde_json::Value,
+        elcfg: Option<config::Config>,
+    ) -> crate::Result<Engine> {
+        let mut credentials = Self::new_credentials(reg, credentials, elcfg.as_ref());
+        let mut json = json;
+        let stripped = credentials.apply_to_flows(&mut json);
+        let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
             log::error!("Failed to load NodeRED JSON value: {e}");
             e
         })?;
@@ -137,8 +165,8 @@ impl Engine {
         #[cfg(any(test, feature = "pymod"))]
         let final_msgs_channel = tokio::sync::mpsc::unbounded_channel();
 
-        // Calculate flows hash
-        let flows_hash = Self::calculate_flows_hash(&json);
+        // The revision is the hash of the flows without credentials.
+        let flows_hash = Self::calculate_flows_hash(&stripped);
 
         let engine = Self {
             inner: Arc::new(InnerEngine {
@@ -159,6 +187,7 @@ impl Engine {
                 node_log_channel: NodeLogChannel::new(1000),
                 event_bus: EngineEventBus::new(100),
                 flows_hash: tokio::sync::RwLock::new(flows_hash.clone()),
+                credentials: std::sync::Mutex::new(credentials),
 
                 #[cfg(any(test, feature = "pymod"))]
                 final_msgs_rx: MsgUnboundedReceiverHolder::new(final_msgs_channel.1),
@@ -181,7 +210,29 @@ impl Engine {
         elcfg: Option<config::Config>,
     ) -> crate::Result<Engine> {
         let json_str = tokio::fs::read_to_string(flows_json_path).await?;
-        Self::with_json_string(reg, json_str, elcfg)
+        let json: serde_json::Value = serde_json::from_str(&json_str)?;
+        let cred_path = super::credentials::credentials_file_path(std::path::Path::new(flows_json_path));
+        let credentials = match tokio::fs::read_to_string(&cred_path).await {
+            Ok(text) => serde_json::from_str(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+            Err(e) => return Err(e.into()),
+        };
+        Self::with_json_and_credentials(reg, json, credentials, elcfg)
+    }
+
+    /// The content to write to the credentials file, when the credentials changed since the last
+    /// call (upstream `credentials.export` after a deploy with `credentialsDirty`).
+    pub fn export_credentials_if_dirty(&self) -> crate::Result<Option<serde_json::Value>> {
+        let mut credentials = self.inner.credentials.lock().expect("credentials lock");
+        if !credentials.dirty() {
+            return Ok(None);
+        }
+        credentials.export().map(Some).map_err(|e| PnexFlowError::InvalidOperation(e.to_string()).into())
+    }
+
+    /// `GET /credentials/:type/:id`: text values, and `has_<name>` for passwords.
+    pub fn node_credentials_for_editor(&self, node_type: &str, id: &str) -> serde_json::Value {
+        self.inner.credentials.lock().expect("credentials lock").for_editor(node_type, id)
     }
 
     pub fn with_json_string(

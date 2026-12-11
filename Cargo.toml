@@ -110,6 +110,8 @@ log4rs = { version = "1", features = [
 ], default-features = false }
 ctor = "^0.2"
 sha2 = "0.10"
+# Node credentials: AES-256-CTR as Node-RED. aws-lc-rs is the crypto library of pnex-rust (and of rustls).
+aws-lc-rs = "1"
 hex = "0.4"
 encoding_rs = { version = "0.8" }
 reqwest = { version = "0.12", features = [

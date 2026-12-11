@@ -35,8 +35,42 @@ async fn save_flows_to_file(
         tokio::fs::create_dir_all(parent).await?;
     }
 
-    tokio::fs::write(file_path, flows_json).await?;
+    let path = file_path.to_owned();
+    tokio::task::spawn_blocking(move || pnex_flow_core::utils::write_file_atomic(&path, flows_json.as_bytes()))
+        .await??;
     Ok(())
+}
+
+/// Write `flows_cred.json` beside the flows file when the deploy changed the credentials.
+async fn save_credentials(
+    state: &WebState,
+    flows_path: &StdPath,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let exported = {
+        let engine_guard = state.engine.read().await;
+        match engine_guard.as_ref() {
+            Some(engine) => engine.export_credentials_if_dirty()?,
+            None => None,
+        }
+    };
+    if let Some(credentials) = exported {
+        let path = pnex_flow_core::runtime::credentials::credentials_file_path(flows_path);
+        let text = serde_json::to_string_pretty(&credentials)?;
+        tokio::task::spawn_blocking(move || pnex_flow_core::utils::write_file_atomic(&path, text.as_bytes())).await??;
+    }
+    Ok(())
+}
+
+/// `GET /credentials/:type/:id` (upstream `runtime.flows.getNodeCredentials`).
+pub async fn get_node_credentials(
+    Extension(state): Extension<Arc<WebState>>,
+    Path((node_type, id)): Path<(String, String)>,
+) -> Json<Value> {
+    let engine_guard = state.engine.read().await;
+    Json(match engine_guard.as_ref() {
+        Some(engine) => engine.node_credentials_for_editor(&node_type, &id),
+        None => serde_json::json!({}),
+    })
 }
 
 /// Trigger engine restart after flows change
@@ -73,6 +107,9 @@ pub async fn get_flows(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
         if let Some(engine) = engine_guard.as_ref() { engine.flows_rev().await } else { "1".to_string() }
     };
 
+    // Node-RED never sends credentials in `GET /flows`; the editor reads `GET /credentials/:type/:id`.
+    let mut flows = serde_json::Value::Array(flows);
+    pnex_flow_core::runtime::credentials::strip_credentials(&mut flows);
     let response = serde_json::json!({
         "flows": flows,
         "rev": revision
@@ -96,7 +133,11 @@ pub async fn post_flows(
     // Save flows to file if path is available
     let flows_path_guard = state.flows_file_path.read().await;
     if let Some(flows_path) = flows_path_guard.as_ref() {
-        match save_flows_to_file(&parsed_payload.flows, flows_path).await {
+        // The flows file never holds credentials: they go to `flows_cred.json` after the deploy.
+        let mut stored_flows = serde_json::Value::Array(parsed_payload.flows.clone());
+        pnex_flow_core::runtime::credentials::strip_credentials(&mut stored_flows);
+        let stored_flows = stored_flows.as_array().cloned().unwrap_or_default();
+        match save_flows_to_file(&stored_flows, flows_path).await {
             Ok(_) => {
                 log::info!("Flows saved to file: {}", flows_path.display());
 
@@ -107,6 +148,14 @@ pub async fn post_flows(
                     match state.redeploy_flows(flows_json).await {
                         Ok(_) => {
                             log::info!("Flows redeployed successfully!");
+                            if let Err(e) = save_credentials(&state, flows_path).await {
+                                log::error!("Failed to save credentials: {e}");
+                                state
+                                    .comms
+                                    .send_notification("error", &format!("Failed to save credentials: {e}"))
+                                    .await;
+                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                            }
                             // Send deploy success notification with actual revision
                             let engine_guard2 = state.engine.read().await;
                             let revision = if let Some(engine) = engine_guard2.as_ref() {

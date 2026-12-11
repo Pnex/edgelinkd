@@ -23,14 +23,16 @@ impl Engine {
         self.inner.global_nodes.clear();
         self.publish_event(EngineEvent::DebugChannelReinitialized);
 
-        let json_values = json::deser::load_flows_json_value(json.clone()).map_err(|e| {
+        let mut json = json;
+        let stripped = self.inner.credentials.lock().expect("credentials lock").apply_to_flows(&mut json);
+        let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
             log::error!("Failed to load NodeRED JSON value: {e}");
             e
         })?;
 
         {
             let mut hash = self.inner.flows_hash.write().await;
-            *hash = Self::calculate_flows_hash(&json);
+            *hash = Self::calculate_flows_hash(&stripped);
         }
 
         self.inner.request_sessions.reopen();

@@ -76,8 +76,8 @@ fn default_verify_server_cert() -> bool {
     true
 }
 
-/// TLS credentials (stored securely)
-#[derive(Debug, Clone, Default)]
+/// TLS credentials: the node's `credentials` (upstream `05-tls.js`).
+#[derive(Clone, Default, Deserialize)]
 struct TlsCredentials {
     /// Certificate data (inline)
     certdata: Option<String>,
@@ -85,8 +85,18 @@ struct TlsCredentials {
     keydata: Option<String>,
     /// CA data (inline)
     cadata: Option<String>,
+    /// PKCS#12 data (inline): not supported, like the `p12` file.
+    #[serde(default)]
+    p12data: Option<String>,
     /// Private key passphrase
     passphrase: Option<String>,
+}
+
+impl std::fmt::Debug for TlsCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The key and the passphrase are secrets: never in a log.
+        f.debug_struct("TlsCredentials").finish_non_exhaustive()
+    }
 }
 
 /// TLS certificate data
@@ -128,7 +138,15 @@ impl TlsConfigNode {
                 crate::PnexFlowError::NotSupported("PKCS#12/PFX TLS identities are not supported".to_owned()).into()
             );
         }
-        let credentials = TlsCredentials::default();
+        let credentials: TlsCredentials = match config.rest.get("credentials") {
+            Some(creds) => TlsCredentials::deserialize(creds)?,
+            None => TlsCredentials::default(),
+        };
+        if credentials.p12data.as_ref().is_some_and(|data| !data.is_empty()) {
+            return Err(
+                crate::PnexFlowError::NotSupported("PKCS#12/PFX TLS identities are not supported".to_owned()).into()
+            );
+        }
         let node = TlsConfigNode {
             base: BaseGlobalNodeState {
                 id: config.id,
@@ -322,4 +340,9 @@ impl GlobalNodeBehavior for TlsConfigNode {
 trait TlsConfigurable {
     /// Apply TLS configuration from a TLS config node
     fn apply_tls_config(&mut self, tls_node: &TlsConfigNode) -> crate::Result<()>;
+}
+
+// Credential fields, as `registerType` declares them in `05-tls.js`.
+inventory::submit! {
+    crate::runtime::credentials::CredentialsDefinition { type_name: "tls-config", fields: &[("certdata", "text"), ("keydata", "text"), ("cadata", "text"), ("p12data", "text"), ("passphrase", "password")] }
 }

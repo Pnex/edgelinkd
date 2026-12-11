@@ -1,4 +1,5 @@
 pub mod context;
+pub mod credentials;
 pub mod debug_channel;
 pub mod engine;
 pub mod engine_events;

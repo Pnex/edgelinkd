@@ -20,6 +20,20 @@ use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+#[derive(Clone, Default, Deserialize)]
+struct MqttCredentials {
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+impl std::fmt::Debug for MqttCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MqttCredentials").field("user", &self.user).finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[allow(dead_code)]
 struct MqttBrokerConfig {
@@ -37,13 +51,17 @@ struct MqttBrokerConfig {
     #[serde(default)]
     clientid: Option<String>,
 
-    /// Username (credentials, optional)
-    #[serde(default)]
+    /// From `credentials.user` (upstream `node.username = node.credentials.user`), or a dynamic
+    /// `connect` action. Never read from the flow itself.
+    #[serde(skip)]
     username: Option<String>,
 
-    /// Password (credentials, optional)
-    #[serde(default)]
+    /// From `credentials.password`, or a dynamic `connect` action.
+    #[serde(skip)]
     password: Option<String>,
+
+    #[serde(default)]
+    credentials: MqttCredentials,
 
     /// Use TLS/SSL
     #[serde(default)]
@@ -249,7 +267,9 @@ impl MqttBrokerNode {
         config: &RedGlobalNodeConfig,
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn GlobalNodeBehavior>> {
-        let broker_config = MqttBrokerConfig::deserialize(&config.rest)?;
+        let mut broker_config = MqttBrokerConfig::deserialize(&config.rest)?;
+        broker_config.username = broker_config.credentials.user.clone();
+        broker_config.password = broker_config.credentials.password.clone();
         let state = BaseGlobalNodeState {
             id: config.id,
             name: config.name.clone(),
@@ -988,4 +1008,9 @@ impl GlobalNodeBehavior for MqttBrokerNode {
 
     // Only get_base() is required by GlobalNodeBehavior.
     // If async lifecycle is needed, extend the trait and implement here.
+}
+
+// Credential fields, as `registerType` declares them in `10-mqtt.js`.
+inventory::submit! {
+    crate::runtime::credentials::CredentialsDefinition { type_name: "mqtt-broker", fields: &[("user", "text"), ("password", "password")] }
 }

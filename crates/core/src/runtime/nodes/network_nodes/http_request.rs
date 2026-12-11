@@ -67,8 +67,9 @@ enum ReturnType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum AuthType {
-    #[default]
     None,
+    /// Upstream default (`n.authType || "basic"`).
+    #[default]
     Basic,
     Bearer,
     Digest,
@@ -82,8 +83,9 @@ impl<'de> serde::Deserialize<'de> for AuthType {
         use serde::de::Error;
         let s: Option<String> = Option::deserialize(deserializer)?;
         match s.as_deref().map(str::to_lowercase).as_deref() {
-            None | Some("") | Some("none") => Ok(AuthType::None),
-            Some("basic") => Ok(AuthType::Basic),
+            Some("none") => Ok(AuthType::None),
+            // Upstream `n.authType || "basic"`: with no credentials, basic sends no header.
+            None | Some("") | Some("basic") => Ok(AuthType::Basic),
             Some("bearer") => Ok(AuthType::Bearer),
             Some("digest") => Ok(AuthType::Digest),
             Some(other) => Err(D::Error::unknown_variant(other, &["none", "basic", "bearer", "digest"])),
@@ -106,6 +108,12 @@ impl HttpRequestNode {
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
         let http_config = HttpRequestNodeConfig::deserialize(&config.rest)?;
+        if http_config.auth_type == AuthType::Digest {
+            return Err(crate::PnexFlowError::NotSupported(
+                "Digest authentication for HTTP Request nodes is not supported yet".to_owned(),
+            )
+            .into());
+        }
         if http_config.tls.as_ref().is_some_and(|tls| !tls.is_empty()) {
             return Err(crate::PnexFlowError::NotSupported(
                 "TLS configuration for HTTP Request nodes is not supported".to_owned(),
@@ -170,6 +178,23 @@ struct HttpRequestNodeConfig {
     /// Whether to use insecure HTTP parser
     #[serde(rename = "insecureHTTPParser", default)]
     insecure_http_parser: bool,
+
+    #[serde(default)]
+    credentials: HttpRequestCredentials,
+}
+
+#[derive(Deserialize, Clone, Default)]
+struct HttpRequestCredentials {
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+impl std::fmt::Debug for HttpRequestCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpRequestCredentials").field("user", &self.user).finish_non_exhaustive()
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -190,7 +215,7 @@ impl Default for HttpRequestNodeConfig {
             url: String::new(),
             method: HttpMethod::Get,
             ret: ReturnType::Txt,
-            auth_type: AuthType::None,
+            auth_type: AuthType::Basic,
             req_timeout: None,
             persist: false,
             follow_redirects: None,
@@ -200,6 +225,7 @@ impl Default for HttpRequestNodeConfig {
             tls: None,
             proxy: None,
             insecure_http_parser: false,
+            credentials: HttpRequestCredentials::default(),
         }
     }
 }
@@ -294,7 +320,7 @@ impl HttpRequestNode {
         }
 
         // Handle authentication
-        self.add_auth_headers(&mut headers, &msg_guard)?;
+        self.add_auth_headers(&mut headers, &url)?;
 
         // Prepare request body and URL (for GET with payload)
         let (final_url, body) = self.prepare_request_data(url, method, &msg_guard)?;
@@ -463,37 +489,34 @@ impl HttpRequestNode {
         (key, value)
     }
 
-    fn add_auth_headers(
-        &self,
-        headers: &mut HashMap<String, String>,
-        _msg: &crate::runtime::model::Msg,
-    ) -> crate::Result<()> {
+    /// Upstream: the node credentials, else the user and password of the URL.
+    // shortcut: upstream keeps the URL's user and password in the node for the next messages;
+    // here each message uses its own URL. Same result unless a later URL has no user.
+    fn add_auth_headers(&self, headers: &mut HashMap<String, String>, url: &str) -> crate::Result<()> {
+        let parsed = url::Url::parse(url).ok();
+        let mut user = self.config.credentials.user.clone().filter(|u| !u.is_empty());
+        let mut password = self.config.credentials.password.clone().filter(|p| !p.is_empty());
+        if let Some(parsed) = &parsed {
+            if user.is_none() && !parsed.username().is_empty() {
+                user = Some(parsed.username().to_owned());
+            }
+            if password.is_none() {
+                password = parsed.password().map(str::to_owned);
+            }
+        }
         match self.config.auth_type {
-            AuthType::None => {}
+            AuthType::None | AuthType::Digest => {}
             AuthType::Basic => {
-                // In a real implementation, you'd get credentials from the node's credentials
-                // For now, we'll use placeholder values
-                let user = ""; // self.credentials.user
-                let password = ""; // self.credentials.password
-                if !user.is_empty() || !password.is_empty() {
-                    let credentials = base64::Engine::encode(
-                        &base64::engine::general_purpose::STANDARD,
-                        format!("{user}:{password}"),
-                    );
-                    headers.insert("Authorization".to_string(), format!("Basic {credentials}"));
+                if user.is_some() || password.is_some() {
+                    let pair = format!("{}:{}", user.unwrap_or_default(), password.unwrap_or_default());
+                    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, pair);
+                    headers.insert("Authorization".to_string(), format!("Basic {encoded}"));
                 }
             }
             AuthType::Bearer => {
-                // In a real implementation, you'd get the token from credentials
-                let token = ""; // self.credentials.password
-                if !token.is_empty() {
-                    headers.insert("Authorization".to_string(), format!("Bearer {token}"));
+                if user.is_some() || password.is_some() {
+                    headers.insert("Authorization".to_string(), format!("Bearer {}", password.unwrap_or_default()));
                 }
-            }
-            AuthType::Digest => {
-                // Digest auth is more complex and would require a challenge-response
-                // For now, we'll skip this implementation
-                log::warn!("HTTP request: Digest authentication not yet implemented");
             }
         }
         Ok(())
@@ -824,3 +847,8 @@ impl FlowNodeBehavior for HttpRequestNode {
 }
 
 // Helper functions - removed base64_encode as we use the base64 crate instead
+
+// Credential fields, as `registerType` declares them in `21-httprequest.js`.
+inventory::submit! {
+    crate::runtime::credentials::CredentialsDefinition { type_name: "http request", fields: &[("user", "text"), ("password", "password")] }
+}

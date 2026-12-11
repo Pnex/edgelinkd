@@ -22,6 +22,7 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Subflow**: a Flow that the editor uses as one Node.
 - **Engine**: the runtime object that loads, starts, stops and redeploys the Flows.
 - **Context**: the key-value store of a Node, a Flow or the global scope.
+- **Credentials**: the secret properties of a Node (user, password, key). They are not in `flows.json`. They are in `flows_cred.json`, encrypted.
 - **Editor**: the Node-RED web editor (`3rd-party/node-red`), served by the binary.
 - **Admin API**: the HTTP API that the Editor uses (`crates/web`).
 - **Upstream**: the pinned Node-RED checkout `3rd-party/node-red`. It is the behaviour reference.
@@ -37,6 +38,7 @@ flowchart LR
     editor[Editor] -->|deploy| admin[Admin API]
     admin --> engine[Engine]
     file[flows.json] --> engine
+    cred[flows_cred.json] --> engine
     engine --> flow[Flow]
     flow --> node[Node]
     node -->|Msg on Wire| node2[Node]
@@ -80,12 +82,40 @@ Each Node is one tokio task with a bounded input channel. A Node processes one M
 
 A Node type registers itself with the `#[flow_node]` macro and `inventory` (D5). There is no central list of Nodes: the `mod` declaration is sufficient. There is no dynamic loader. A Plug-in is a crate behind a cargo feature.
 
+### 3.4 Credentials
+
+The Engine keeps the Credentials of each Node in a store, as Upstream `runtime/lib/nodes/credentials.js` does (`crates/core/src/runtime/credentials.rs`).
+
+```mermaid
+sequenceDiagram
+    participant E as Editor
+    participant A as Admin API
+    participant G as Engine
+    participant F as Files
+    E->>A: POST /flows (Nodes with credentials)
+    A->>G: redeploy
+    G->>G: extract credentials, merge with the store
+    G->>G: give each Node its credentials
+    A->>F: flows.json without credentials
+    A->>F: flows_cred.json, encrypted
+    E->>A: GET /credentials/:type/:id
+    A-->>E: text values, has_<name> for passwords
+```
+
+1. At deploy, the Engine takes the `credentials` property out of each Node. The password `__PWRD__` keeps the saved value. An empty value deletes it.
+2. The Node builder reads its Credentials in `config.rest["credentials"]`.
+3. `flows_cred.json` is encrypted with AES-256-CTR, in the Upstream format. A file from Node-RED loads in PNeX Flow.
+4. The key is the SHA-256 of `credentialSecret` from the configuration. Without it, the Engine makes a key one time and keeps it as `_credentialSecret` in `<home_dir>/.config.runtime.json`. `credentialSecret = false` turns off the encryption.
+5. A Node type declares its credential fields with `inventory::submit!(CredentialsDefinition { .. })`, next to its Node.
+
+**Danger:** Keep `.config.runtime.json` with `flows_cred.json`. Without the generated key, the Credentials cannot be decrypted and are lost.
+
 ## 4. Requirements
 
 1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
 2. A configuration that PNeX Flow does not support must fail with an error, at deploy or at runtime.
 3. Each supported Node must have its Spec tests.
-4. A new dependency must be behind a cargo feature, so that a minimal build can remove it.
+4. A new dependency must be behind a cargo feature, so that a minimal build can remove it. Exception: `aws-lc-rs`, for the Credentials (D15).
 
 ## 5. Decisions
 
@@ -105,7 +135,9 @@ A Node type registers itself with the `#[flow_node]` macro and `inventory` (D5).
 - **D13 The App copies the pnex-rust Primitives**: a dependency on pnex-rust is circular (`ui.md`).
 - **D14 Two paths, one address**: the Editor at `/`, the App at `/app`, the Admin API at the root (`ui.md`).
 
-Next free number: **D15**.
+- **D15 Credentials as Upstream, crypto of pnex-rust**: `flows_cred.json` in the Upstream format (AES-256-CTR). The cipher comes from `aws-lc-rs`, the crypto library of pnex-rust. It is in all builds.
+
+Next free number: **D16**.
 
 ## 6. Remaining work
 
