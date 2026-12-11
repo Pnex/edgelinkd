@@ -99,7 +99,8 @@ struct ProxyNode {
 #[derive(Debug)]
 struct TlsNode {
     options: TlsOptions,
-    config: Arc<rustls::ClientConfig>,
+    /// A bad key or passphrase fails each HTTPS request, as `tls.createSecureContext` in got.
+    config: Result<Arc<rustls::ClientConfig>, String>,
 }
 
 #[derive(Debug)]
@@ -171,7 +172,8 @@ impl HttpRequestNode {
                         crate::PnexFlowError::invalid_operation(&format!("node {id} is not a tls-config node"))
                     })?;
                     let options = tls_node.tls_options();
-                    Some(TlsNode { config: tls_client::client_config(&options)?, options })
+                    let config = tls_client::client_config(&options).map_err(|e| e.to_string());
+                    Some(TlsNode { config, options })
                 }
                 None => None,
             },
@@ -522,7 +524,7 @@ impl HttpRequestNode {
                 } else {
                     tls_client::default_client_config()
                 };
-                (config, None)
+                (Ok(config), None)
             }
         };
 
@@ -638,8 +640,13 @@ impl HttpRequestNode {
             if p.body.is_some() && !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-length")) {
                 headers.push(("content-length".to_owned(), p.body.as_ref().map(Vec::len).unwrap_or(0).to_string()));
             }
+            let tls = match (&p.tls, url.scheme()) {
+                (Err(message), "https") => return Err(HttpError::request(message.clone(), None)),
+                (Ok(config), _) => config.clone(),
+                (Err(_), _) => tls_client::default_client_config(),
+            };
             let route = client::Route {
-                tls: p.tls.clone(),
+                tls,
                 servername: p.servername.as_deref(),
                 proxy: p.proxy.as_ref(),
                 insecure_parser: self.insecure_parser,
@@ -750,7 +757,7 @@ struct Prepared {
     timeout: Duration,
     digest: Option<HttpRequestCredentials>,
     proxy: Option<Proxy>,
-    tls: Arc<rustls::ClientConfig>,
+    tls: Result<Arc<rustls::ClientConfig>, String>,
     servername: Option<String>,
 }
 

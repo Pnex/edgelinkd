@@ -95,6 +95,7 @@ Known Out-of-scope features:
 | Serial CTS/DSR output control | configuration error at deploy |
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
 | `$moment` in JSONata | expression error |
+| TLS keys and PKCS#12 files encrypted with 3DES, RC2 or RC4 (AES only) | `NotSupported` at the connection. Node.js 18 and later also refuse RC2 and RC4 |
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
 

@@ -49,21 +49,28 @@ pub(crate) fn insecure_client_config() -> Arc<rustls::ClientConfig> {
 /// Build the client configuration for the options of a `tls-config` node.
 pub(crate) fn client_config(options: &TlsOptions) -> crate::Result<Arc<rustls::ClientConfig>> {
     let provider = provider();
+    let identity = match &options.pfx {
+        Some(pfx) => Some(super::pkcs12::parse_pfx(pfx, options.passphrase.as_deref())?),
+        None => None,
+    };
     // Node.js: `ca` replaces the default roots.
-    let pinned: Vec<CertificateDer<'static>> = match &options.ca {
+    let mut pinned: Vec<CertificateDer<'static>> = match &options.ca {
         Some(ca) => CertificateDer::pem_slice_iter(ca)
             .collect::<Result<_, _>>()
             .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Invalid CA certificate: {e}")))?,
         None => Vec::new(),
     };
     let mut roots = RootCertStore::empty();
-    if options.ca.is_some() {
-        for cert in &pinned {
-            // A certificate webpki cannot use as an anchor stays pinned below.
-            let _ = roots.add(cert.clone());
-        }
-    } else {
+    if options.ca.is_none() {
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+    // Node.js adds the other certificates of a `pfx` to the trusted CAs.
+    if let Some(identity) = &identity {
+        pinned.extend(identity.ca.iter().cloned());
+    }
+    for cert in &pinned {
+        // A certificate webpki cannot use as an anchor stays pinned below.
+        let _ = roots.add(cert.clone());
     }
     let webpki = if roots.is_empty() {
         None
@@ -87,24 +94,24 @@ pub(crate) fn client_config(options: &TlsOptions) -> crate::Result<Arc<rustls::C
         .dangerous()
         .with_custom_certificate_verifier(verifier);
 
-    if options.pfx.is_some() {
-        return Err(
-            crate::PnexFlowError::NotSupported("PKCS#12/PFX TLS identities are not supported yet".to_owned()).into()
-        );
-    }
-    let mut config = match (&options.cert, &options.key) {
-        (Some(cert), Some(key)) => {
+    let identity = match (identity, &options.cert, &options.key) {
+        (Some(identity), _, _) => Some((identity.chain, identity.key)),
+        (None, Some(cert), Some(key)) => {
             let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert)
                 .collect::<Result<_, _>>()
                 .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Invalid certificate: {e}")))?;
-            if is_encrypted_pem(key) {
-                return Err(crate::PnexFlowError::NotSupported(
-                    "encrypted private keys (passphrase) are not supported yet".to_owned(),
-                )
-                .into());
-            }
-            let key = PrivateKeyDer::from_pem_slice(key)
-                .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Invalid private key: {e}")))?;
+            let key = if is_encrypted_pem(key) {
+                super::pkcs12::decrypt_pem_key(key, options.passphrase.as_deref())?
+            } else {
+                PrivateKeyDer::from_pem_slice(key)
+                    .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Invalid private key: {e}")))?
+            };
+            Some((chain, key))
+        }
+        _ => None,
+    };
+    let mut config = match identity {
+        Some((chain, key)) => {
             let signing_key = provider
                 .key_provider
                 .load_private_key(key)
@@ -242,10 +249,10 @@ impl NodeVerifier {
 }
 
 /// Just enough DER to read an X.509 certificate of any version.
-mod der {
+pub(super) mod der {
     use rustls::pki_types::ServerName;
 
-    fn tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    pub(crate) fn tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
         let (&tag, rest) = input.split_first()?;
         let (&first, rest) = rest.split_first()?;
         let (len, rest) = if first < 0x80 {

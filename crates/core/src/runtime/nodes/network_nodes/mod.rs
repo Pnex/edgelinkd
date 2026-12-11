@@ -62,6 +62,8 @@ mod http_proxy_config;
 mod tls_config;
 
 #[cfg(any(feature = "nodes_http", feature = "nodes_mqtt"))]
+mod pkcs12;
+#[cfg(any(feature = "nodes_http", feature = "nodes_mqtt"))]
 mod tls_client;
 
 #[cfg(feature = "nodes_tcp")]
