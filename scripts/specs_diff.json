@@ -251,6 +251,26 @@
                 "@node-red/util/util",
                 "util/test_util.py",
                 "test/unit/@node-red/util/lib/util_spec.js"
+            ],
+            [
+                "@node-red/util/events",
+                "util/test_events.py",
+                "test/unit/@node-red/util/lib/events_spec.js"
+            ],
+            [
+                "@node-red/util/i18n",
+                "util/test_i18n.py",
+                "test/unit/@node-red/util/lib/i18n_spec.js"
+            ],
+            [
+                "@node-red/util (lib)",
+                "util/test_util_index.py",
+                "test/unit/@node-red/util/lib/index_spec.js"
+            ],
+            [
+                "@node-red/util",
+                "util/test_util_package_index.py",
+                "test/unit/@node-red/util/index_spec.js"
             ]
         ]
     },
