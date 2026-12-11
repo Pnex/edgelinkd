@@ -114,10 +114,15 @@ sha2 = "0.10"
 aws-lc-rs = "1"
 hex = "0.4"
 encoding_rs = { version = "0.8" }
-reqwest = { version = "0.12", features = [
-    "json",
-    "rustls-tls",
-], default-features = false }
+# http request: a HTTP/1.1 client of our own on httparse and rustls (D16). The provider is
+# aws-lc-rs, as for the credentials.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+webpki-roots = "1"
+httparse = "1"
+md-5 = "0.10"
+mime_guess = "2"
+httpdate = "1"
 tokio-tungstenite = { version = "0.26.2", features = [
     "rustls-tls-native-roots",
 ] }

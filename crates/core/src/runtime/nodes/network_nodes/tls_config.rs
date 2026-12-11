@@ -1,94 +1,57 @@
 // Licensed under the Apache License, Version 2.0
 // Copyright EdgeLink contributors
-// Based on Node-RED 05-tls.js TLS Config node
+// Port of Node-RED's `@node-red/nodes/core/network/05-tls.js`.
 
-//! TLS Configuration Node
+//! The `tls-config` configuration node: the certificates, key and options of a TLS client.
 //!
-//! This node is compatible with Node-RED's TLS Config node. It provides:
-//! - TLS certificate and key management
-//! - Certificate Authority (CA) configuration
-//! - Server name indication (SNI) support
-//! - ALPN protocol negotiation
-//! - Certificate verification settings
-//! - Support for both file-based and inline certificates
-//!
-//! Configuration:
-//! - `cert`: Client certificate path or data
-//! - `key`: Private key path or data
-//! - `ca`: Certificate Authority path or data
-//! - `passphrase`: Private key passphrase (credentials)
-//! - `servername`: Server name for SNI
-//! - `alpnprotocol`: ALPN protocol name
-//! - `verifyservercert`: Whether to verify server certificates
-//!
-//! Security features:
-//! - Secure credential storage
-//! - File path validation
-//! - Certificate validation
-//! - Support for encrypted private keys
-//!
-//! Behavior matches Node-RED:
-//! - Files are read once during initialization
-//! - Invalid configurations are marked as invalid
-//! - Supports both file paths and inline certificate data
-//! - Provides TLS options for HTTP clients
-
-use std::path::Path;
+//! As upstream, the node reads its files once, when it is built. A read error or a certificate
+//! without its key makes the node invalid: `add_tls_options` then gives no key material, like
+//! `TLSConfig.prototype.addTLSOptions`.
 
 use serde::Deserialize;
-use tokio::fs;
 
 use crate::runtime::nodes::*;
 use pnex_flow_macro::*;
 
-#[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize, Default)]
 struct TlsConfigNodeConfig {
-    /// PKCS#12 bundles require a TLS identity importer not included in this build.
+    #[serde(default)]
+    cert: Option<String>,
+    #[serde(default)]
+    key: Option<String>,
+    #[serde(default)]
+    ca: Option<String>,
     #[serde(default)]
     p12: Option<String>,
-    /// Path to client certificate file (optional)
+    #[serde(rename = "certEnv", default)]
+    cert_env: Option<String>,
+    #[serde(rename = "keyEnv", default)]
+    key_env: Option<String>,
+    #[serde(rename = "caEnv", default)]
+    ca_env: Option<String>,
+    #[serde(rename = "certType", default)]
+    cert_type: Option<String>,
     #[serde(default)]
-    cert: String,
-
-    /// Path to private key file (optional)
+    servername: Option<String>,
     #[serde(default)]
-    key: String,
-
-    /// Path to Certificate Authority file (optional)
+    alpnprotocol: Option<String>,
+    /// Upstream keeps the raw value: a missing value gives `rejectUnauthorized: undefined`.
     #[serde(default)]
-    ca: String,
-
-    /// Server name for SNI (Server Name Indication)
-    #[serde(default)]
-    servername: String,
-
-    /// ALPN protocol name
-    #[serde(default)]
-    alpnprotocol: String,
-
-    /// Whether to verify server certificates
-    #[serde(default = "default_verify_server_cert")]
-    verifyservercert: bool,
-}
-
-fn default_verify_server_cert() -> bool {
-    true
+    verifyservercert: Option<bool>,
 }
 
 /// TLS credentials: the node's `credentials` (upstream `05-tls.js`).
 #[derive(Clone, Default, Deserialize)]
 struct TlsCredentials {
-    /// Certificate data (inline)
+    #[serde(default)]
     certdata: Option<String>,
-    /// Private key data (inline)
+    #[serde(default)]
     keydata: Option<String>,
-    /// CA data (inline)
+    #[serde(default)]
     cadata: Option<String>,
-    /// PKCS#12 data (inline): not supported, like the `p12` file.
     #[serde(default)]
     p12data: Option<String>,
-    /// Private key passphrase
+    #[serde(default)]
     passphrase: Option<String>,
 }
 
@@ -99,32 +62,58 @@ impl std::fmt::Debug for TlsCredentials {
     }
 }
 
-/// TLS certificate data
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub struct TlsCertificates {
-    /// Client certificate
-    pub cert: Option<Vec<u8>>,
-    /// Private key
+/// The options `addTLSOptions` gives a TLS client (Node.js `tls.connect` names).
+#[derive(Clone, Default)]
+pub struct TlsOptions {
     pub key: Option<Vec<u8>>,
-    /// Certificate Authority
+    pub cert: Option<Vec<u8>>,
     pub ca: Option<Vec<u8>>,
-    /// Private key passphrase
+    pub pfx: Option<Vec<u8>>,
     pub passphrase: Option<String>,
+    pub servername: Option<String>,
+    pub alpn_protocol: Option<String>,
+    /// `None` is `undefined`: Node.js then verifies the server certificate.
+    pub reject_unauthorized: Option<bool>,
+}
+
+impl std::fmt::Debug for TlsOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TlsOptions")
+            .field("cert", &self.cert.is_some())
+            .field("ca", &self.ca.is_some())
+            .field("pfx", &self.pfx.is_some())
+            .field("servername", &self.servername)
+            .field("alpn_protocol", &self.alpn_protocol)
+            .field("reject_unauthorized", &self.reject_unauthorized)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Default)]
+struct KeyMaterial {
+    cert: Option<Vec<u8>>,
+    key: Option<Vec<u8>>,
+    ca: Option<Vec<u8>>,
+    pfx: Option<Vec<u8>>,
 }
 
 #[derive(Debug)]
 #[global_node("tls-config", red_name = "tls", module = "node-red")]
-#[allow(dead_code)]
-struct TlsConfigNode {
+pub(crate) struct TlsConfigNode {
     base: BaseGlobalNodeState,
-    config: TlsConfigNodeConfig,
-    credentials: TlsCredentials,
-    certificates: Option<TlsCertificates>,
+    cert_type: String,
+    servername: String,
+    alpn_protocol: String,
+    verify_server_cert: Option<bool>,
+    passphrase: Option<String>,
+    material: KeyMaterial,
     valid: bool,
 }
 
-#[allow(dead_code)]
+fn non_empty(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|v| !v.is_empty())
+}
+
 impl TlsConfigNode {
     fn build(
         engine: &Engine,
@@ -132,21 +121,20 @@ impl TlsConfigNode {
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn GlobalNodeBehavior>> {
         let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
-        let tls_config = TlsConfigNodeConfig::deserialize(&config.rest)?;
-        if tls_config.p12.as_ref().is_some_and(|path| !path.is_empty()) {
-            return Err(
-                crate::PnexFlowError::NotSupported("PKCS#12/PFX TLS identities are not supported".to_owned()).into()
-            );
-        }
-        let credentials: TlsCredentials = match config.rest.get("credentials") {
+        let n = TlsConfigNodeConfig::deserialize(&config.rest)?;
+        let credentials = match config.rest.get("credentials") {
             Some(creds) => TlsCredentials::deserialize(creds)?,
             None => TlsCredentials::default(),
         };
-        if credentials.p12data.as_ref().is_some_and(|data| !data.is_empty()) {
-            return Err(
-                crate::PnexFlowError::NotSupported("PKCS#12/PFX TLS identities are not supported".to_owned()).into()
-            );
-        }
+        let cert_type = n.cert_type.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "files".to_owned());
+        let (material, valid) = match load_material(&n, &cert_type, &credentials) {
+            Ok(material) => (material, true),
+            Err(err) => {
+                // Upstream: `this.valid = false; this.error(...)`. The flows still start.
+                log::error!("[tls-config:{}] {err}", config.name);
+                (KeyMaterial::default(), false)
+            }
+        };
         let node = TlsConfigNode {
             base: BaseGlobalNodeState {
                 id: config.id,
@@ -156,176 +144,81 @@ impl TlsConfigNode {
                 context,
                 disabled: config.disabled,
             },
-            config: tls_config,
-            credentials,
-            certificates: None,
-            valid: true,
+            cert_type,
+            servername: n.servername.as_deref().unwrap_or_default().trim().to_owned(),
+            alpn_protocol: n.alpnprotocol.as_deref().unwrap_or_default().trim().to_owned(),
+            verify_server_cert: n.verifyservercert,
+            passphrase: credentials.passphrase.clone().filter(|p| !p.is_empty()),
+            material,
+            valid,
         };
         Ok(Box::new(node))
     }
 
-    /// Load certificates from files or inline data
-    async fn load_certificates(&mut self) -> crate::Result<()> {
-        let mut cert_data: Option<Vec<u8>> = None;
-        let mut key_data: Option<Vec<u8>> = None;
-        let mut ca_data: Option<Vec<u8>> = None;
-
-        // Check if we have file paths or inline data
-        let cert_path = self.config.cert.trim();
-        let key_path = self.config.key.trim();
-        let ca_path = self.config.ca.trim();
-
-        if !cert_path.is_empty() || !key_path.is_empty() || !ca_path.is_empty() {
-            // File-based certificates
-            if cert_path.is_empty() != key_path.is_empty() {
-                self.valid = false;
-                return Err(crate::PnexFlowError::invalid_operation(
-                    "TLS config error: certificate and key must both be provided or both be empty",
-                ));
-            }
-
-            if !cert_path.is_empty() {
-                if !self.is_valid_file_path(cert_path) {
-                    self.valid = false;
-                    return Err(crate::PnexFlowError::invalid_operation(
-                        "TLS config error: invalid certificate file path",
-                    ));
+    /// `TLSConfig.prototype.addTLSOptions`.
+    pub(crate) fn tls_options(&self) -> TlsOptions {
+        let mut opts = TlsOptions::default();
+        if self.valid {
+            match self.cert_type.as_str() {
+                "files" | "env" => {
+                    opts.key = self.material.key.clone();
+                    opts.cert = self.material.cert.clone();
+                    opts.ca = self.material.ca.clone();
                 }
-                cert_data = Some(fs::read(cert_path).await.map_err(|e| {
-                    self.valid = false;
-                    crate::PnexFlowError::invalid_operation(&format!("Failed to read certificate file: {e}"))
-                })?);
+                _ => opts.pfx = self.material.pfx.clone(),
             }
-
-            if !key_path.is_empty() {
-                if !self.is_valid_file_path(key_path) {
-                    self.valid = false;
-                    return Err(crate::PnexFlowError::invalid_operation("TLS config error: invalid key file path"));
-                }
-                key_data = Some(fs::read(key_path).await.map_err(|e| {
-                    self.valid = false;
-                    crate::PnexFlowError::invalid_operation(&format!("Failed to read key file: {e}"))
-                })?);
-            }
-
-            if !ca_path.is_empty() {
-                if !self.is_valid_file_path(ca_path) {
-                    self.valid = false;
-                    return Err(crate::PnexFlowError::invalid_operation("TLS config error: invalid CA file path"));
-                }
-                ca_data = Some(fs::read(ca_path).await.map_err(|e| {
-                    self.valid = false;
-                    crate::PnexFlowError::invalid_operation(&format!("Failed to read CA file: {e}"))
-                })?);
-            }
-        } else {
-            // Inline certificate data from credentials
-            let certdata = self.credentials.certdata.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
-            let keydata = self.credentials.keydata.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
-            let cadata = self.credentials.cadata.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
-
-            if certdata.is_some() != keydata.is_some() {
-                self.valid = false;
-                return Err(crate::PnexFlowError::invalid_operation(
-                    "TLS config error: certificate and key data must both be provided or both be empty",
-                ));
-            }
-
-            if let Some(cert_str) = certdata {
-                cert_data = Some(cert_str.as_bytes().to_vec());
-            }
-
-            if let Some(key_str) = keydata {
-                key_data = Some(key_str.as_bytes().to_vec());
-            }
-
-            if let Some(ca_str) = cadata {
-                ca_data = Some(ca_str.as_bytes().to_vec());
-            }
+            opts.passphrase = self.passphrase.clone();
         }
-
-        self.certificates = Some(TlsCertificates {
-            cert: cert_data,
-            key: key_data,
-            ca: ca_data,
-            passphrase: self.credentials.passphrase.clone(),
-        });
-
-        Ok(())
-    }
-
-    /// Validate file path (basic security check)
-    fn is_valid_file_path(&self, path: &str) -> bool {
-        // Basic validation - reject obviously dangerous paths
-        if path.contains("..") || path.contains("//") {
-            return false;
+        if !self.servername.is_empty() {
+            opts.servername = Some(self.servername.clone());
         }
-
-        // Check if file exists and is readable
-        Path::new(path).exists()
-    }
-
-    /// Add TLS options to a configuration (similar to Node-RED's addTLSOptions)
-    pub fn add_tls_options(&self, opts: &mut std::collections::HashMap<String, String>) -> crate::Result<()> {
-        if !self.valid {
-            return Err(crate::PnexFlowError::invalid_operation("TLS configuration is invalid"));
+        if !self.alpn_protocol.is_empty() {
+            opts.alpn_protocol = Some(self.alpn_protocol.clone());
         }
+        opts.reject_unauthorized = self.verify_server_cert;
+        opts
+    }
+}
 
-        if let Some(certificates) = &self.certificates {
-            if let Some(cert) = &certificates.cert {
-                opts.insert("cert".to_string(), String::from_utf8_lossy(cert).to_string());
-            }
-
-            if let Some(key) = &certificates.key {
-                opts.insert("key".to_string(), String::from_utf8_lossy(key).to_string());
-            }
-
-            if let Some(ca) = &certificates.ca {
-                opts.insert("ca".to_string(), String::from_utf8_lossy(ca).to_string());
-            }
-
-            if let Some(passphrase) = &certificates.passphrase {
-                opts.insert("passphrase".to_string(), passphrase.clone());
-            }
+/// The constructor of `TLSConfig`: which files, variables or credentials hold the key material.
+fn load_material(n: &TlsConfigNodeConfig, cert_type: &str, creds: &TlsCredentials) -> Result<KeyMaterial, String> {
+    let read = |path: &str| std::fs::read(path).map_err(|e| format!("Error: {e}: '{path}'"));
+    let (cert_path, key_path, ca_path) = (non_empty(&n.cert), non_empty(&n.key), non_empty(&n.ca));
+    let mut material = KeyMaterial::default();
+    if cert_type == "pfx" && non_empty(&n.p12).is_some() {
+        material.pfx = Some(read(non_empty(&n.p12).unwrap_or_default())?);
+    } else if cert_type == "env" {
+        // `evaluateNodeProperty(name, 'env', node)`: the value of the variable, or "".
+        let env = |name: &Option<String>| {
+            name.as_deref().filter(|v| !v.is_empty()).map(|v| std::env::var(v).unwrap_or_default().into_bytes())
+        };
+        material.cert = env(&n.cert_env);
+        material.key = env(&n.key_env);
+        material.ca = env(&n.ca_env);
+    } else if cert_path.is_some() || key_path.is_some() || ca_path.is_some() {
+        if cert_path.is_some() != key_path.is_some() {
+            return Err("tls.error.missing-file".to_owned());
         }
-
-        if !self.config.servername.is_empty() {
-            opts.insert("servername".to_string(), self.config.servername.clone());
+        material.cert = cert_path.map(read).transpose()?;
+        material.key = key_path.map(read).transpose()?;
+        material.ca = ca_path.map(read).transpose()?;
+    } else {
+        let data = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
+        let (cert, key, ca, p12) =
+            (data(&creds.certdata), data(&creds.keydata), data(&creds.cadata), data(&creds.p12data));
+        if cert.is_some() != key.is_some() && p12.is_none() {
+            return Err("tls.error.missing-file".to_owned());
         }
-
-        if !self.config.alpnprotocol.is_empty() {
-            opts.insert("alpnprotocol".to_string(), self.config.alpnprotocol.clone());
+        material.cert = cert.map(String::into_bytes);
+        material.key = key.map(String::into_bytes);
+        material.ca = ca.map(String::into_bytes);
+        if let Some(p12) = p12 {
+            let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, p12.trim())
+                .map_err(|e| format!("Error: invalid p12data: {e}"))?;
+            material.pfx = Some(decoded);
         }
-
-        opts.insert("verify_server_cert".to_string(), self.config.verifyservercert.to_string());
-
-        Ok(())
     }
-
-    /// Get certificates for use in HTTP clients
-    pub fn get_certificates(&self) -> Option<&TlsCertificates> {
-        if self.valid { self.certificates.as_ref() } else { None }
-    }
-
-    /// Check if the TLS configuration is valid
-    pub fn is_valid(&self) -> bool {
-        self.valid
-    }
-
-    /// Get server name for SNI
-    pub fn get_servername(&self) -> Option<&str> {
-        if self.config.servername.is_empty() { None } else { Some(&self.config.servername) }
-    }
-
-    /// Get ALPN protocol
-    pub fn get_alpn_protocol(&self) -> Option<&str> {
-        if self.config.alpnprotocol.is_empty() { None } else { Some(&self.config.alpnprotocol) }
-    }
-
-    /// Should verify server certificates
-    pub fn should_verify_server_cert(&self) -> bool {
-        self.config.verifyservercert
-    }
+    Ok(material)
 }
 
 #[async_trait]
@@ -333,13 +226,6 @@ impl GlobalNodeBehavior for TlsConfigNode {
     fn get_base(&self) -> &BaseGlobalNodeState {
         &self.base
     }
-}
-
-/// Helper trait for nodes that need TLS configuration
-#[allow(dead_code)]
-trait TlsConfigurable {
-    /// Apply TLS configuration from a TLS config node
-    fn apply_tls_config(&mut self, tls_node: &TlsConfigNode) -> crate::Result<()>;
 }
 
 // Credential fields, as `registerType` declares them in `05-tls.js`.

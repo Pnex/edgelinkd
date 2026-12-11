@@ -1,96 +1,110 @@
-"""Ported Node-RED HTTP Request node specs."""
+"""Ported Node-RED HTTP Request node specs (`test/nodes/core/network/21-httprequest_spec.js`).
 
-import asyncio
-import base64
-import json
-from contextlib import suppress
+The test servers are in `httprequest_servers.py`. Upstream spies on `getProxyForUrl` in a few
+tests; here the same intent is checked on the test proxy, which records each request it saw.
+A Buffer cannot cross the pytest bridge, so a `function` node builds or reads it inside the flow. The
+function sandbox has no Node.js `Buffer`: binary values are `Uint8Array` there (`Variant::Bytes`).
+"""
+
+import os
+import re
+from urllib.parse import quote
 
 import pytest
 
 from tests import *
+from httprequest_servers import DIGEST_PASSWORD, SERVER_CRT, SERVER_KEY, TEST_PFX, Servers, hash_sum
+
+S: Servers = None  # type: ignore[assignment]
+
+_PROXY_VARS = ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
+               "no_proxy", "NO_PROXY", "npm_config_http_proxy", "npm_config_https_proxy", "npm_config_proxy",
+               "NR_PROXY_MODE")
 
 
-async def _start_http_server():
-    requests = []
-
-    async def handle(reader, writer):
-        try:
-            raw_head = await reader.readuntil(b"\r\n\r\n")
-            head_lines = raw_head[:-4].decode("iso-8859-1").split("\r\n")
-            method, path, _ = head_lines[0].split(" ", 2)
-            headers = {}
-            for line in head_lines[1:]:
-                if ":" in line:
-                    key, value = line.split(":", 1)
-                    headers[key.lower()] = value.strip()
-            length = int(headers.get("content-length", "0"))
-            body = await reader.readexactly(length) if length else b""
-            requests.append({"method": method, "path": path, "headers": headers, "body": body})
-
-            route = path.split("?", 1)[0]
-            status = 200
-            response_headers = {"Content-Type": "text/plain", "X-Response-Header": "ok"}
-            response_body = b"ok"
-            if route == "/text":
-                response_body = b"hello world"
-            elif route == "/json":
-                response_headers["Content-Type"] = "application/json"
-                response_body = b'{"ok":true,"value":42}'
-            elif route == "/invalid-json":
-                response_body = b"not json"
-            elif route == "/echo":
-                response_body = body
-            elif route == "/head":
-                response_body = b"head body"
-            elif route == "/query":
-                response_body = path.encode()
-            elif route.startswith("/status/"):
-                status = int(route.rsplit("/", 1)[1])
-                response_body = f"status {status}".encode()
-            elif route == "/options":
-                response_body = b"options"
-            elif route == "/authenticate":
-                # Upstream: `basic-auth` parse of a Basic header, or the token of a Bearer header.
-                response_headers["Content-Type"] = "application/json"
-                auth = headers.get("authorization", "")
-                result = None
-                if auth.startswith("Basic"):
-                    name, _, password = base64.b64decode(auth[6:]).decode().partition(":")
-                    result = {"name": name, "pass": password, "user": name}
-                elif auth.startswith("Bearer"):
-                    result = {"token": auth[7:]}
-                response_body = json.dumps(result).encode()
-            elif route == "/redirect":
-                status = 302
-                response_headers["Location"] = "/text"
-                response_body = b"redirect"
-            if method == "HEAD":
-                response_body = b""
-            reason = {200: "OK", 201: "Created", 400: "Bad Request", 404: "Not Found", 500: "Internal Server Error"}.get(status, "OK")
-            response_headers["Content-Length"] = str(len(response_body))
-            response = [f"HTTP/1.1 {status} {reason}\r\n".encode()]
-            response.extend(f"{key}: {value}\r\n".encode() for key, value in response_headers.items())
-            response.append(b"Connection: close\r\n\r\n")
-            response.append(response_body)
-            writer.write(b"".join(response))
-            await writer.drain()
-        finally:
-            writer.close()
-            with suppress(Exception):
-                await writer.wait_closed()
-
-    server = await asyncio.start_server(handle, "127.0.0.1", 0)
-    return server, server.sockets[0].getsockname()[1], requests
+@pytest.fixture(scope="module", autouse=True)
+def _servers():
+    global S
+    S = Servers()
+    yield S
+    S.close()
 
 
-async def _stop_http_server(server):
-    server.close()
-    await server.wait_closed()
+@pytest.fixture(autouse=True)
+def _proxy_env():
+    """Upstream `beforeEach`/`afterEach`: `no_proxy=NO_PROXY=localhost`, restored after the test."""
+    saved = {key: os.environ.get(key) for key in _PROXY_VARS}
+    for key in _PROXY_VARS:
+        os.environ.pop(key, None)
+    os.environ["no_proxy"] = "localhost"
+    os.environ["NO_PROXY"] = "localhost"
+    S.reset()
+    take_node_logs()
+    yield
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
-async def _run(node, msgs):
-    node = {"type": "http request", **node}
-    return await run_single_node_with_msgs_ntimes(node, msgs, 1, timeout=5)
+def _delete_proxy_setting():
+    for key in ("http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"):
+        os.environ.pop(key, None)
+
+
+def _flow(node, *extra, wires_to="2"):
+    node = {"id": "1", "z": "0", "type": "http request", "wires": [[wires_to]], **node}
+    return [{"id": "0", "type": "tab"}, node, {"id": "2", "z": "0", "type": "test-once"}, *extra]
+
+
+async def _run(node, msg, *extra, config=None, wires_to="2", inject="1"):
+    msgs = await run_flow_with_msgs_ntimes(_flow(node, *extra, wires_to=wires_to), [msg], 1,
+                                           injectee_node_id=inject, config=config)
+    return msgs[0]
+
+
+async def _silent(node, msg):
+    """Upstream: no message reaches the helper node within 20 ms.
+
+    The sampling window opens on the first message only, so a sentinel, sent on its own path 20 ms
+    later, opens it; the messages that came from the HTTP Request node are returned.
+    """
+    sentinel = _function("5", "return msg;", "2")
+    out = await run_flow_for_seconds(_flow(node, sentinel),
+                                     [{"nid": "1", "msg": msg}, {"nid": "5", "msg": {"sentinel": True}, "delay_ms": 20}],
+                                     0.2)
+    assert any(m.get("sentinel") for m in out)
+    return [m for m in out if not m.get("sentinel")]
+
+
+def _function(node_id, func, wires_to):
+    return {"id": node_id, "z": "0", "type": "function", "func": func, "outputs": 1, "wires": [[wires_to]]}
+
+
+# Reads a Buffer payload inside the flow, as `Buffer.isBuffer(msg.payload)` upstream.
+_BUFFER_TO_ARRAY = _function("3", "msg.isBuffer = msg.payload instanceof Uint8Array; "
+                                  "msg.payload = Array.from(msg.payload); return msg;", "2")
+
+
+def _http_logs():
+    return [event for event in take_node_logs() if event["type"] == "http request"]
+
+
+def _tls(**config):
+    return {"id": "3", "type": "tls-config", **config}
+
+
+def _proxy_node(**config):
+    return {"id": "3", "type": "http proxy", **config}
+
+
+def _assert_hello(msg):
+    assert msg["payload"] == "hello"
+    assert msg["statusCode"] == 200
+    assert "headers" in msg
+    assert msg["headers"]["content-length"] == str(len("hello"))
+    assert msg["headers"]["content-type"].startswith("text/html")
 
 
 @pytest.mark.describe('HTTP Request Node')
@@ -100,753 +114,886 @@ class TestHttpRequestNode:
         @pytest.mark.asyncio
         @pytest.mark.it('should get plain text content')
         async def test_0001(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/text"}, msgs=[{}])
-                    assert msgs[0]["payload"] == "hello world"
-                    assert requests[0]["method"] == "GET"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/text")}, {"payload": "foo"})
+            _assert_hello(msg)
+            assert len(msg["redirectList"]) == 0
 
         @pytest.mark.asyncio
         @pytest.mark.it('should get JSON content')
         async def test_0002(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/json", "ret": "obj"}, msgs=[{}])
-                    assert msgs[0]["payload"] == {"ok": True, "value": 42}
-                    assert msgs[0]["statusCode"] == 200
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/json-valid")}, {"payload": "foo"})
+            assert msg["payload"] == {"a": 1}
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send the payload as the body of a POST as application/json')
         async def test_0003(self):
-                server, port, requests = await _start_http_server()
-                payload = {"name": "pnex_flow", "count": 2}
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "POST", "ret": "txt"}, msgs=[{"payload": payload}])
-                    assert json.loads(requests[0]["body"].decode()) == payload
-                    assert requests[0]["headers"]["content-type"] == "application/json"
-                    assert msgs[0]["payload"] == requests[0]["body"].decode()
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": {"foo": "abcde"}})
+            assert msg["payload"]["body"] == '{"foo":"abcde"}'
+            assert msg["payload"]["headers"]["content-type"].startswith("application/json")
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send a payload of 0 as the body of a POST as text/plain')
         async def test_0004(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "POST", "ret": "txt"}, msgs=[{"payload": 0}])
-                    assert requests[0]["body"] == b"0"
-                    assert requests[0]["headers"]["content-type"].startswith("text/plain")
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": 0, "headers": {"content-type": "text/plain"}})
+            assert msg["payload"]["body"] == "0"
+            assert msg["payload"]["headers"]["content-length"] == "1"
+            assert msg["payload"]["headers"]["content-type"].startswith("text/plain")
+            assert msg["statusCode"] == 200
+            assert "headers" in msg
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send an Object payload as the body of a POST')
         async def test_0005(self):
-                server, port, requests = await _start_http_server()
-                payload = {"alpha": "one", "answer": 42}
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "POST", "ret": "txt"}, msgs=[{"payload": payload}])
-                    assert json.loads(requests[0]["body"].decode()) == payload
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": {"foo": "abcde"}, "headers": {"content-type": "text/plain"}})
+            assert msg["payload"]["body"] == '{"foo":"abcde"}'
+            assert msg["payload"]["headers"]["content-type"].startswith("text/plain")
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='binary payloads cannot cross the pytest bridge')
         @pytest.mark.it('should send a Buffer as the body of a POST')
         async def test_0006(self):
-            pass
+            make_buffer = _function("4", "msg.payload = new Uint8Array([104, 101, 108, 108, 111]); return msg;", "1")
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"headers": {"content-type": "text/plain"}}, make_buffer, inject="4")
+            assert msg["payload"]["body"] == "hello"
+            assert msg["payload"]["headers"]["content-type"].startswith("text/plain")
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='multipart form-data is out of scope for the embedded runtime')
         @pytest.mark.it('should send form-based request')
         async def test_0007(self):
-            pass
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": {"foo": "1 2 3", "bar": ""},
+                              "headers": {"content-type": "application/x-www-form-urlencoded"}})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["body"] == "foo=1%202%203&bar="
+            assert msg["payload"]["headers"]["content-type"] == "application/x-www-form-urlencoded"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send PUT request')
         async def test_0008(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "PUT", "ret": "txt"}, msgs=[{"payload": "updated"}])
-                    assert requests[0]["method"] == "PUT"
-                    assert requests[0]["body"] == b"updated"
-                    assert msgs[0]["payload"] == "updated"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "PUT", "ret": "obj", "url": S.url("/putInspect")},
+                             {"payload": "foo", "headers": {"content-type": "text/plain"}})
+            assert msg["payload"]["body"] == "foo"
+            assert msg["payload"]["headers"]["content-type"].startswith("text/plain")
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send DELETE request')
         async def test_0009(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "DELETE", "ret": "txt"}, msgs=[{"payload": "gone"}])
-                    assert requests[0]["method"] == "DELETE"
-                    assert msgs[0]["payload"] == "gone"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "DELETE", "ret": "obj", "url": S.url("/deleteInspect")},
+                             {"payload": {"foo": "abcde"}})
+            assert msg["payload"] == {}
+            assert msg["statusCode"] == 204
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send HEAD request')
         async def test_0010(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/head", "method": "HEAD", "ret": "txt"}, msgs=[{}])
-                    assert requests[0]["method"] == "HEAD"
-                    assert msgs[0]["payload"] == ""
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "use", "ret": "txt", "url": S.url("/headInspect")},
+                             {"payload": "foo", "method": "head"})
+            assert msg["payload"] == ""
+            assert msg["statusCode"] == 204
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send PATCH request')
         async def test_0011(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "PATCH", "ret": "txt"}, msgs=[{"payload": "patched"}])
-                    assert requests[0]["method"] == "PATCH"
-                    assert requests[0]["body"] == b"patched"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "PATCH", "ret": "obj", "url": S.url("/patchInspect")},
+                             {"payload": "foo", "headers": {"content-type": "text/plain"}})
+            assert msg["payload"]["body"] == "foo"
+            assert msg["statusCode"] == 200
+            assert "etag" in msg["headers"]
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send OPTIONS request')
         async def test_0012(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/options", "method": "OPTIONS", "ret": "txt"}, msgs=[{}])
-                    assert requests[0]["method"] == "OPTIONS"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "use", "ret": "obj", "url": S.url("/*")},
+                             {"payload": "foo", "method": "options"})
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='TRACE requests are out of scope for the embedded runtime')
         @pytest.mark.it('should send TRACE request')
         async def test_0013(self):
-            pass
+            msg = await _run({"method": "use", "ret": "obj", "url": S.url("/traceInspect")},
+                             {"payload": "foo", "method": "trace", "headers": {"content-type": "text/plain"}})
+            assert msg["payload"]["body"] == "foo"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='binary payloads cannot cross the pytest bridge')
         @pytest.mark.it('should get Buffer content')
         async def test_0014(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "bin", "url": S.url("/text")}, {"payload": "foo"},
+                             _BUFFER_TO_ARRAY, wires_to="3")
+            assert msg["isBuffer"] is True
+            assert msg["statusCode"] == 200
+            assert "content-type" in msg["headers"]
 
         @pytest.mark.asyncio
         @pytest.mark.it('should return plain text when JSON fails to parse')
         async def test_0015(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/invalid-json", "ret": "obj"}, msgs=[{}])
-                    assert msgs[0]["payload"] == "not json"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/json-invalid")}, {"payload": "foo"})
+            assert msg["payload"] == "{a:1"
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["content-type"].startswith("application/json")
 
         @pytest.mark.asyncio
         @pytest.mark.it('should return the status code')
         async def test_0016(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/status/201", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["statusCode"] == 201
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/statusCode204")}, {"payload": "foo"})
+            assert msg["payload"] == ""
+            assert msg["statusCode"] == 204
 
         @pytest.mark.asyncio
         @pytest.mark.it('should use msg.url')
         async def test_0017(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"ret": "txt"}, msgs=[{"url": f"http://127.0.0.1:{port}/text"}])
-                    assert msgs[0]["payload"] == "hello world"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/text")}, {"payload": "foo", "url": "/foo"})
+            assert msg["payload"] == "hello"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='node error events are not exposed by the pytest flow bridge')
         @pytest.mark.it('should output an error when URL is not provided')
         async def test_0018(self):
-            pass
+            assert await _silent({"method": "GET", "ret": "obj", "url": ""}, {"payload": "foo"}) == []
 
         @pytest.mark.asyncio
         @pytest.mark.it('should allow the message to provide the url')
         async def test_0019(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"ret": "txt"}, msgs=[{"url": f"http://127.0.0.1:{port}/text"}])
-                    assert msgs[0]["payload"] == "hello world"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt"}, {"payload": "foo", "url": S.url("/text")})
+            _assert_hello(msg)
 
         @pytest.mark.asyncio
         @pytest.mark.it('should allow the url to contain mustache placeholders')
         async def test_0020(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": "http://127.0.0.1:{{port}}/text", "ret": "txt"}, msgs=[{"port": port}])
-                    assert msgs[0]["payload"] == "hello world"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/te{{placeholder}}")},
+                             {"payload": "foo", "placeholder": "xt"})
+            _assert_hello(msg)
 
         @pytest.mark.asyncio
         @pytest.mark.it('should allow the url to be missing the http:// prefix')
         async def test_0021(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"127.0.0.1:{port}/text", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["payload"] == "hello world"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/text")[len("http://"):]},
+                             {"payload": "foo"})
+            _assert_hello(msg)
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='non-HTTP schemes are rejected through node error events unavailable in the pytest bridge')
         @pytest.mark.it('should reject non http:// schemes - node config')
         async def test_0022(self):
-            pass
+            assert await _silent({"method": "GET", "ret": "txt", "url": "ftp://foo"}, {"payload": "foo"}) == []
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='non-HTTP schemes are rejected through node error events unavailable in the pytest bridge')
         @pytest.mark.it('should reject non http:// schemes - msg.url')
         async def test_0023(self):
-            pass
+            assert await _silent({"method": "GET", "ret": "txt"}, {"payload": "foo", "url": "ftp://foo"}) == []
 
         @pytest.mark.asyncio
         @pytest.mark.it('should use msg.method')
         async def test_0024(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "use", "ret": "txt"}, msgs=[{"method": "POST", "payload": "from msg"}])
-                    assert requests[0]["method"] == "POST"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/text")}, {"payload": "foo", "method": "POST"})
+            assert msg["payload"] == "hello"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should allow the message to provide the method')
         async def test_0025(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/echo", "method": "use", "ret": "txt"}, msgs=[{"method": "PUT", "payload": "from msg"}])
-                    assert requests[0]["method"] == "PUT"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "use", "ret": "txt", "url": S.url("/text")}, {"payload": "foo", "method": "get"})
+            _assert_hello(msg)
 
         @pytest.mark.asyncio
         @pytest.mark.it('should receive msg.responseUrl')
         async def test_0026(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/text", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["responseUrl"] == f"http://127.0.0.1:{port}/text"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/text")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["responseUrl"] == S.url("/text")
 
         @pytest.mark.asyncio
         @pytest.mark.it('should receive msg.responseUrl when redirected')
         async def test_0027(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/redirect", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["payload"] == "hello world"
-                    assert msgs[0]["responseUrl"] == f"http://127.0.0.1:{port}/text"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/redirectToText")}, {"payload": "foo"})
+            assert msg["payload"] == "hello"
+            assert msg["statusCode"] == 200
+            assert msg["responseUrl"] == S.url("/text")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='per-message redirect control is out of scope for the embedded runtime')
         @pytest.mark.it('should prevent following redirect when msg.followRedirects is false')
         async def test_0028(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/redirectToText")},
+                             {"payload": "foo", "followRedirects": False})
+            assert msg["statusCode"] == 302
+            assert msg["responseUrl"] == S.url("/redirectToText")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='timeout error timing is not deterministic in the pytest bridge')
         @pytest.mark.it('should output an error when request timeout occurred')
         async def test_0029(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/timeout")}, {"payload": "foo"},
+                             config={**TEST_PNEX_FLOW_CONFIG, "httpRequestTimeout": 50})
+            assert re.search("TIMEDOUT", str(msg["statusCode"]))
+            logs = _http_logs()
+            assert len(logs) == 1
+            assert logs[0]["level"] == "ERROR"
+            assert logs[0]["msg"] == "common.notification.errors.no-response"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='timeout error timing is not deterministic in the pytest bridge')
         @pytest.mark.it('should output an error when request timeout occurred when set via msg.requestTimeout')
         async def test_0030(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/timeout")},
+                             {"payload": "foo", "requestTimeout": 50})
+            assert re.search("TIMEDOUT", str(msg["statusCode"]))
+            logs = _http_logs()
+            assert len(logs) == 1
+            assert logs[0]["level"] == "ERROR"
+            assert logs[0]["msg"] == "common.notification.errors.no-response"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='request warning events are not exposed by the pytest flow bridge')
         @pytest.mark.it('should show a warning if msg.requestTimeout is not a number')
         async def test_0031(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/text")},
+                             {"payload": "foo", "requestTimeout": "foo"})
+            assert msg["statusCode"] == 200
+            logs = _http_logs()
+            assert len(logs) == 2
+            assert (logs[0]["level"], logs[0]["msg"]) == ("WARN", "httpin.errors.timeout-isnan")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='request warning events are not exposed by the pytest flow bridge')
         @pytest.mark.it('should show a warning if msg.requestTimeout is negative')
         async def test_0032(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/text")},
+                             {"payload": "foo", "requestTimeout": -4})
+            assert msg["statusCode"] == 200
+            logs = _http_logs()
+            assert len(logs) == 2
+            assert (logs[0]["level"], logs[0]["msg"]) == ("WARN", "httpin.errors.timeout-isnegative")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='request warning events are not exposed by the pytest flow bridge')
         @pytest.mark.it('should show a warning if msg.requestTimeout is set to 0')
         async def test_0033(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/text")},
+                             {"payload": "foo", "requestTimeout": 0})
+            assert msg["statusCode"] == 200
+            logs = _http_logs()
+            assert len(logs) == 2
+            assert (logs[0]["level"], logs[0]["msg"]) == ("WARN", "httpin.errors.timeout-isnegative")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='request timeout warning events are not exposed by the pytest flow bridge')
         @pytest.mark.it('should pass if response time is faster than timeout set via msg.requestTimeout')
         async def test_0034(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/timeout50ms")},
+                             {"payload": "foo", "requestTimeout": 100})
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should append query params to url - obj')
         async def test_0035(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/query", "paytoqs": "query", "ret": "txt"}, msgs=[{"payload": {"q": "hello world", "n": 2}}])
-                    assert requests[0]["path"].startswith("/query?")
-                    assert "q=hello%20world" in requests[0]["path"]
-                    assert "n=2" in requests[0]["path"]
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "paytoqs": True, "ret": "obj", "url": S.url("/getQueryParams")},
+                             {"payload": {"a": 1, "b": 2, "c": 3}})
+            assert msg["payload"] == {"query": {"a": "1", "b": "2", "c": "3"}, "url": "/getQueryParams?a=1&b=2&c=3"}
+            assert msg["statusCode"] == 200
+            assert "headers" in msg
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send a msg for non-2xx response status - 400')
         async def test_0036(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/status/400", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["statusCode"] == 400
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/returnError/400")}, {})
+            assert msg["payload"] == {"gotError": "400"}
+            assert msg["statusCode"] == 400
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send a msg for non-2xx response status - 404')
         async def test_0037(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/status/404", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["statusCode"] == 404
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/returnError/404")}, {})
+            assert msg["payload"] == {"gotError": "404"}
+            assert msg["statusCode"] == 404
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send a msg for non-2xx response status - 500')
         async def test_0038(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/status/500", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["statusCode"] == 500
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/returnError/500")}, {})
+            assert msg["payload"] == {"gotError": "500"}
+            assert msg["statusCode"] == 500
 
         @pytest.mark.asyncio
         @pytest.mark.it('should encode the url to handle special characters')
         async def test_0039(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/query?q=hello world", "ret": "txt"}, msgs=[{}])
-                    assert "hello%20world" in requests[0]["path"]
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj"},
+                             {"url": S.url("/getQueryParams") + "?a=b&c[0].Text=T24,0°|H80%|W%20S8,3m/s"})
+            assert msg["payload"] == {
+                "query": {"a": "b", "c": ["T24,0°|H80%|W S8,3m/s"]},
+                "url": "/getQueryParams?a=b&c[0].Text=T24,0%C2%B0|H80%25|W%20S8,3m/s",
+            }
+            assert msg["statusCode"] == 200
+            assert "headers" in msg
 
     @pytest.mark.describe('HTTP header')
     class TestHttpHeader:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='response cookie parsing is out of scope for the embedded runtime')
         @pytest.mark.it('should receive cookie')
         async def test_0040(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/setCookie")}, {"payload": "foo"})
+            assert "data" in msg["responseCookies"]
+            assert msg["responseCookies"]["data"]["value"] == "hello"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send cookie with string')
         async def test_0041(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"cookies": {"session": "abc"}}])
-                    assert requests[0]["headers"].get("cookie") == "session=abc"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": "abc"}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send multiple cookies with string')
         async def test_0042(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"cookies": {"a": "1", "b": "2"}}])
-                    assert requests[0]["headers"].get("cookie") in ("a=1; b=2", "b=2; a=1")
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": "abc", "foo": "bar"}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["payload"]["foo"] == "bar"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send cookie with object data')
         async def test_0043(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"cookies": {"session": {"value": "abc"}}}])
-                    assert requests[0]["headers"].get("cookie") == "session=abc"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": {"value": "abc"}}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send multiple cookies with object data')
         async def test_0044(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"cookies": {"a": {"value": "1"}, "b": {"value": "2"}}}])
-                    assert requests[0]["headers"].get("cookie") in ("a=1; b=2", "b=2; a=1")
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": {"value": "abc"}, "foo": {"value": "bar"}}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["payload"]["foo"] == "bar"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='cookie encoding options are out of scope for the embedded runtime')
         @pytest.mark.it('should encode cookie value')
         async def test_0045(self):
-            pass
+            value = ";,/?:@ &=+$#"
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": value}})
+            assert msg["payload"]["data"] == quote(value, safe="-_.!~*'()")  # encodeURIComponent
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='cookie encoding options are out of scope for the embedded runtime')
         @pytest.mark.it('should encode cookie object')
         async def test_0046(self):
-            pass
+            value = ";,/?:@ &=+$#"
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": {"value": value, "encode": True}}})
+            assert msg["payload"]["data"] == quote(value, safe="-_.!~*'()")
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='cookie encoding options are out of scope for the embedded runtime')
         @pytest.mark.it('should not encode cookie when encode option is false')
         async def test_0047(self):
-            pass
+            value = "!#$%&'()*+-./:<>?@[]^_`{|}~"
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"data": {"value": value, "encode": False}}})
+            assert msg["payload"]["data"] == value
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send cookie by msg.headers')
         async def test_0048(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"headers": {"cookie": "session=abc"}}])
-                    assert requests[0]["headers"].get("cookie") == "session=abc"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"boo": "123"}, "headers": {"cookie": "data=abc"}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should send multiple cookies by msg.headers')
         async def test_0049(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"headers": {"cookie": "a=1; b=2"}}])
-                    assert requests[0]["headers"].get("cookie") == "a=1; b=2"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/checkCookie")},
+                             {"payload": "foo", "cookies": {"boo": "123"}, "headers": {"cookie": "data=abc; foo=bar;"}})
+            assert msg["payload"]["data"] == "abc"
+            assert msg["payload"]["foo"] == "bar"
+            assert msg["statusCode"] == 200
 
         @pytest.mark.asyncio
         @pytest.mark.it('should convert all HTTP headers into lower case')
         async def test_0050(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["headers"]["x-response-header"] == "ok"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": "foo", "headers": {"Content-Type": "text/plain", "Content-Length": "3",
+                                                            "If-Modified-Since": "Sun, 01 Jun 2000 00:00:00 GMT"}})
+            assert msg["statusCode"] == 200
+            headers = msg["payload"]["headers"]
+            assert headers["content-type"].startswith("text/plain")
+            assert headers["content-length"] == "3"
+            assert headers["if-modified-since"] == "Sun, 01 Jun 2000 00:00:00 GMT"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='preserving response header case is out of scope for the embedded runtime')
         @pytest.mark.it('should keep HTTP header case as provided by the user')
         async def test_0051(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/rawHeaders")},
+                             {"payload": "foo", "headers": {"Content-Type": "text/plain", "X-Test-HEAD": "foo"}})
+            assert msg["statusCode"] == 200
+            headers = msg["payload"]["headers"]
+            assert headers["Content-Type"].startswith("text/plain")
+            assert headers["X-Test-HEAD"] == "foo"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should receive HTTP header')
         async def test_0052(self):
-                server, port, _ = await _start_http_server()
-                try:
-                    msgs = await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{}])
-                    assert msgs[0]["headers"]["x-response-header"] == "ok"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.url("/headersInspect")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["headers"]["x-test-header"] == "bar"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='Node-RED internal request headers are out of scope for the embedded runtime')
         @pytest.mark.it('should ignore unmodified x-node-red-request-node header')
         async def test_0053(self):
-            pass
+            headers = {"content-type": "text/plain"}
+            headers["x-node-red-request-node"] = hash_sum(headers)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": {"foo": "bar"}, "headers": headers})
+            assert msg["payload"]["headers"]["content-type"].startswith("application/json")
+            assert "x-node-red-request-node" not in msg["payload"]["headers"]
 
         @pytest.mark.asyncio
         @pytest.mark.it('should use modified msg.headers property')
         async def test_0054(self):
-                server, port, requests = await _start_http_server()
-                try:
-                    await _run(node={"url": f"http://127.0.0.1:{port}/headers", "ret": "txt"}, msgs=[{"headers": {"x-custom": "from-msg"}}])
-                    assert requests[0]["headers"]["x-custom"] == "from-msg"
-                finally:
-                    await _stop_http_server(server)
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")},
+                             {"payload": {"foo": "bar"},
+                              "headers": {"content-type": "text/plain", "x-node-red-request-node": "INVALID_SUM"}})
+            assert msg["payload"]["headers"]["content-type"].startswith("text/plain")
+            assert "x-node-red-request-node" not in msg["payload"]["headers"]
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='editor UI header configuration is out of scope for the embedded runtime')
         @pytest.mark.it('should use ui headers')
         async def test_0055(self):
-            pass
+            node = {"method": "GET", "ret": "obj", "url": S.url("/rawHeaders"), "headers": [
+                {"keyType": "Accept", "keyValue": "", "valueType": "application/json", "valueValue": ""},
+                {"keyType": "Content-Type", "keyValue": "", "valueType": "application/json", "valueValue": ""},
+                {"keyType": "msg", "keyValue": "dynamicHeaderName", "valueType": "msg", "valueValue": "dynamicHeaderValue"},
+                {"keyType": "other", "keyValue": "static-header-name", "valueType": "other",
+                 "valueValue": "static-header-value"},
+                {"keyType": "Location", "keyValue": "", "valueType": "other", "valueValue": ""},
+            ]}
+            msg = await _run(node, {"payload": {"foo": "bar"}, "dynamicHeaderName": "dyn-header-name",
+                                    "dynamicHeaderValue": "dyn-header-value",
+                                    "headers": {"content-type": "text/plain", "location": "london"}})
+            assert msg["statusCode"] == 200
+            headers = msg["payload"]["headers"]
+            assert headers["Accept"].startswith("application/json")
+            assert headers["Content-Type"].startswith("application/json")
+            assert headers["dyn-header-name"].startswith("dyn-header-value")
+            assert headers["static-header-name"].startswith("static-header-value")
+            assert "location" not in headers
+            assert "Location" not in headers
 
     @pytest.mark.describe('protocol')
     class TestProtocol:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason="PKCS#12/PFX client certificates require a TLS identity importer not included in the embedded HTTP client")
-        @pytest.mark.it('should use pfx tls file')
-        async def test_should_use_pfx_tls_file(self):
-            pass
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='invalid proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should not use http-proxy-config when invalid url is specified')
-        async def test_0056a(self):
-            pass
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='invalid environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use http_proxy when environment variable is invalid')
-        async def test_0056b(self):
-            pass
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='custom TLS verification is out of scope for the embedded runtime')
         @pytest.mark.it('should use msg.rejectUnauthorized')
         async def test_0056(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.ssl_url("/text")},
+                             {"payload": "foo", "rejectUnauthorized": False})
+            _assert_hello(msg)
+            assert msg["responseUrl"].startswith("https://")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='TLS config nodes are out of scope for the embedded runtime')
         @pytest.mark.it('should use tls-config')
         async def test_0057(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.ssl_url_without_protocol("/text"), "tls": "3"},
+                             {"payload": "foo"},
+                             _tls(cert=SERVER_CRT, key=SERVER_KEY, ca="", verifyservercert=False))
+            _assert_hello(msg)
+            assert msg["responseUrl"].startswith("https://")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='TLS certificate inspection is out of scope for the embedded runtime')
         @pytest.mark.it('should use tls-config and verify serverCert')
         async def test_0058(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.ssl_url("/text"), "tls": "3"},
+                             {"payload": "foo"},
+                             _tls(cert=SERVER_CRT, key=SERVER_KEY, ca=SERVER_CRT, verifyservercert=True))
+            _assert_hello(msg)
+            assert msg["responseUrl"].startswith("https://")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='client certificate authentication is out of scope for the embedded runtime')
         @pytest.mark.it('should use tls-config and send client cert')
         async def test_0059(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.ssl_client_url("/getClientCert"), "tls": "3"},
+                             {"payload": "foo"},
+                             _tls(cert=SERVER_CRT, key=SERVER_KEY, ca=SERVER_CRT, verifyservercert=False))
+            _assert_hello(msg)
+            assert msg["responseUrl"].startswith("https://")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use env var http_proxy')
+        @pytest.mark.it('should use pfx tls file')
         async def test_0060(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "txt", "url": S.ssl_url_without_protocol("/text"), "tls": "3"},
+                             {"payload": "foo"},
+                             _tls(p12=TEST_PFX, verifyservercert=False))
+            _assert_hello(msg)
+            assert msg["responseUrl"].startswith("https://")
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use env var https_proxy')
+        @pytest.mark.it('should use env var http_proxy')
         async def test_0061(self):
-            pass
+            url = S.url("/postInspect")
+            _delete_proxy_setting()
+            os.environ["http_proxy"] = f"http://localhost:{S.proxy_port}"
+            msg = await _run({"method": "POST", "ret": "obj", "url": url}, {"payload": "foo"})
+            # Upstream: getProxyForUrl(url) returned the proxy URL.
+            assert msg["statusCode"] == 200
+            assert any(f"localhost:{S.port}" in record["target"] for record in S.proxy.records)
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should not use env var http*_proxy when no_proxy is set')
+        @pytest.mark.it('should use env var https_proxy')
         async def test_0062(self):
-            pass
+            url = S.ssl_url("/postInspect")
+            _delete_proxy_setting()
+            os.environ["https_proxy"] = f"http://localhost:{S.proxy_port}"
+            await _run({"method": "POST", "ret": "obj", "url": url}, {"payload": "foo"})
+            # Upstream: getProxyForUrl(url) returned the proxy URL.
+            assert any(record["target"] == f"localhost:{S.ssl_port}" for record in S.proxy.records)
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use HTTP_PROXY')
+        @pytest.mark.it('should not use env var http*_proxy when no_proxy is set')
         async def test_0063(self):
-            pass
+            url = S.ssl_url("/postInspect")
+            _delete_proxy_setting()
+            os.environ["http_proxy"] = f"http://localhost:{S.proxy_port}"
+            os.environ["https_proxy"] = f"http://localhost:{S.proxy_port}"
+            os.environ["no_proxy"] = "localhost"
+            await _run({"method": "POST", "ret": "obj", "url": url}, {"payload": "foo"})
+            # Upstream: getProxyForUrl(url) returned ''.
+            assert S.proxy.records == []
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use no_proxy')
+        @pytest.mark.skip(reason="disabled upstream (it.skip): proxyHelper leaves invalid proxy URLs to the user")
+        @pytest.mark.it('should use http_proxy when environment variable is invalid')
         async def test_0064(self):
             pass
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='environment proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use NO_PROXY')
+        @pytest.mark.it('should use HTTP_PROXY')
         async def test_0065(self):
-            pass
+            _delete_proxy_setting()
+            os.environ["HTTP_PROXY"] = f"http://localhost:{S.proxy_port}"
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert "headers" in msg["payload"]
+            assert S.proxy.records
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='proxy config nodes are out of scope for the embedded runtime')
-        @pytest.mark.it('should use http-proxy-config')
+        @pytest.mark.it('should use no_proxy')
         async def test_0066(self):
-            pass
+            _delete_proxy_setting()
+            os.environ["http_proxy"] = f"http://localhost:{S.proxy_port}"
+            os.environ["no_proxy"] = "foo,localhost"
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["headers"].get("x-testproxy-header") != "foobar"
+            assert S.proxy.records == []
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='proxy config nodes are out of scope for the embedded runtime')
-        @pytest.mark.it('should use http-proxy-config when valid noproxy is specified')
+        @pytest.mark.it('should use NO_PROXY')
         async def test_0067(self):
-            pass
+            _delete_proxy_setting()
+            os.environ["HTTP_PROXY"] = f"http://localhost:{S.proxy_port}"
+            os.environ["NO_PROXY"] = "foo,localhost"
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["headers"].get("x-testproxy-header") != "foobar"
+            assert S.proxy.records == []
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='editor UI proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use UI proxy for statically configured URL')
+        @pytest.mark.it('should use http-proxy-config')
         async def test_0068(self):
-            pass
+            _delete_proxy_setting()
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect"), "proxy": "3"},
+                             {"payload": "foo"}, _proxy_node(url=f"http://localhost:{S.proxy_port}"))
+            assert msg["statusCode"] == 200
+            assert "headers" in msg["payload"]
+            assert S.proxy.records
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='editor UI proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use UI proxy for HTTP URL passed in via msg')
+        @pytest.mark.skip(reason="disabled upstream (it.skip): proxyHelper leaves invalid proxy URLs to the user")
+        @pytest.mark.it('should not use http-proxy-config when invalid url is specified')
         async def test_0069(self):
             pass
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='editor UI proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should use UI proxy for HTTPS URL passed in via msg')
+        @pytest.mark.it('should use http-proxy-config when valid noproxy is specified')
         async def test_0070(self):
-            pass
+            _delete_proxy_setting()
+            msg = await _run({"method": "POST", "ret": "obj", "url": S.url("/postInspect"), "proxy": "3"},
+                             {"payload": "foo"},
+                             _proxy_node(url=f"http://localhost:{S.proxy_port}", noproxy=["foo", "localhost"]))
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["headers"].get("x-testproxy-header") != "foobar"
+            assert S.proxy.records == []
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='editor UI proxy configuration is out of scope for the embedded runtime')
-        @pytest.mark.it('should not use UI proxy if noproxy excludes it')
+        @pytest.mark.it('should use UI proxy for statically configured URL')
         async def test_0071(self):
-            pass
+            url = S.url("/postInspect")
+            _delete_proxy_setting()
+            msg = await _run({"method": "POST", "ret": "obj", "url": url, "proxy": "3"}, {"payload": "foo"},
+                             _proxy_node(url=f"http://localhost:{S.proxy_port}", noproxy=["foo"]))
+            # Upstream: getProxyForUrl(url, {env: {no_proxy: "foo", ...}}) returned the proxy URL.
+            assert msg["statusCode"] == 200
+            assert any(f"localhost:{S.port}" in record["target"] for record in S.proxy.records)
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should use UI proxy for HTTP URL passed in via msg')
+        async def test_0072(self):
+            url = S.url("/postInspect")
+            _delete_proxy_setting()
+            await _run({"method": "POST", "ret": "obj", "url": "", "proxy": "3"}, {"url": url},
+                       _proxy_node(url=f"http://localhost:{S.proxy_port}", noproxy=["foo,bar"]))
+            assert any(f"localhost:{S.port}" in record["target"] for record in S.proxy.records)
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should use UI proxy for HTTPS URL passed in via msg')
+        async def test_0073(self):
+            url = S.ssl_url("/postInspect")
+            _delete_proxy_setting()
+            await _run({"method": "POST", "ret": "obj", "url": "", "proxy": "3"}, {"url": url},
+                       _proxy_node(url=f"http://localhost:{S.proxy_port}", noproxy=["foo,bar,baz"]))
+            assert any(record["target"] == f"localhost:{S.ssl_port}" for record in S.proxy.records)
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should not use UI proxy if noproxy excludes it')
+        async def test_0074(self):
+            url = S.ssl_url("/postInspect")
+            _delete_proxy_setting()
+            await _run({"method": "POST", "ret": "obj", "url": "", "proxy": "3"}, {"url": url},
+                       _proxy_node(url=f"http://localhost:{S.proxy_port}", noproxy=["foo,localhost,baz"]))
+            assert S.proxy.records == []
 
     @pytest.mark.describe('authentication')
     class TestAuthentication:
         @pytest.mark.asyncio
         @pytest.mark.it('should authenticate on server - basic')
-        async def test_0072(self):
-            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
-            # node does, from its `credentials` property.
-            server, port, _ = await _start_http_server()
-            try:
-                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj",
-                                        "credentials": {'user': 'userfoo', 'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
-                assert msgs[0]['statusCode'] == 200
-                assert msgs[0]['payload']['user'] == 'userfoo'
-                assert msgs[0]['payload']['pass'] == 'passwordfoo'
-            finally:
-                await _stop_http_server(server)
+        async def test_0075(self):
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/authenticate"),
+                              "credentials": {"user": "userfoo", "password": "passwordfoo"}}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["user"] == "userfoo"
+            assert msg["payload"]["pass"] == "passwordfoo"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should authenticate on server - basic')
-        async def test_0073(self):
-            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
-            # node does, from its `credentials` property.
-            server, port, _ = await _start_http_server()
-            try:
-                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj",
-                                        "credentials": {'user': 'foo@example.com', 'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
-                assert msgs[0]['statusCode'] == 200
-                assert msgs[0]['payload']['user'] == 'foo@example.com'
-                assert msgs[0]['payload']['pass'] == 'passwordfoo'
-            finally:
-                await _stop_http_server(server)
+        async def test_0076(self):
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/authenticate"),
+                              "credentials": {"user": "foo@example.com", "password": "passwordfoo"}}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["user"] == "foo@example.com"
+            assert msg["payload"]["pass"] == "passwordfoo"
 
         @pytest.mark.asyncio
         @pytest.mark.it('should authenticate on server - bearer')
-        async def test_0074(self):
-            # Upstream sets `n1.credentials` after load; the node gets them here as a deployed
-            # node does, from its `credentials` property.
-            server, port, _ = await _start_http_server()
-            try:
-                msgs = await _run(node={"url": f"http://127.0.0.1:{port}/authenticate", "method": "GET", "ret": "obj", "authType": "bearer",
-                                        "credentials": {'password': 'passwordfoo'}}, msgs=[{"payload": "foo"}])
-                assert msgs[0]['statusCode'] == 200
-                assert msgs[0]['payload']['token'] == 'passwordfoo'
-            finally:
-                await _stop_http_server(server)
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='proxy authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on proxy server')
-        async def test_0075(self):
-            pass
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='proxy config nodes are out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on proxy server(http-proxy-config)')
         async def test_0077(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "bearer", "url": S.url("/authenticate"),
+                              "credentials": {"password": "passwordfoo"}}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert msg["payload"]["token"] == "passwordfoo"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='digest authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on server - digest MD5')
+        @pytest.mark.it('should authenticate on proxy server')
+        async def test_0078(self):
+            _delete_proxy_setting()
+            os.environ["http_proxy"] = f"http://foouser:barpassword@localhost:{S.proxy_auth_port}"
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/proxyAuthenticate")}, {"payload": "foo"})
+            assert msg["statusCode"] == 200
+            assert "headers" in msg["payload"]
+            assert S.proxy_auth.records
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should authenticate on proxy server(http-proxy-config)')
         async def test_0079(self):
-            pass
+            _delete_proxy_setting()
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/proxyAuthenticate"), "proxy": "3"},
+                             {"payload": "foo"},
+                             _proxy_node(url=f"http://localhost:{S.proxy_auth_port}",
+                                         credentials={"username": "foouser", "password": "barpassword"}))
+            assert msg["statusCode"] == 200
+            assert "headers" in msg["payload"]
+            assert S.proxy_auth.records
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='digest authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on server - digest MD5 sess')
+        @pytest.mark.it('should authenticate on server - digest MD5')
         async def test_0080(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "digest", "url": S.url("/authenticate-digest-md5"),
+                              "credentials": {"user": "xxxuser", "password": DIGEST_PASSWORD}}, {"payload": "foo"})
+            assert msg["statusCode"] == 201
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='digest authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on server - digest MD5 qop')
+        @pytest.mark.it('should authenticate on server - digest MD5 sess')
         async def test_0081(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "digest",
+                              "url": S.url("/authenticate-digest-md5-sess"),
+                              "credentials": {"user": "xxxuser", "password": DIGEST_PASSWORD}}, {"payload": "foo"})
+            assert msg["statusCode"] == 201
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='digest authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on server - digest SHA-256')
+        @pytest.mark.it('should authenticate on server - digest MD5 qop')
         async def test_0082(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "digest",
+                              "url": S.url("/authenticate-digest-md5-qop"),
+                              "credentials": {"user": "xxxuser", "password": DIGEST_PASSWORD}}, {"payload": "foo"})
+            assert msg["statusCode"] == 201
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='digest authentication is out of scope for the embedded runtime')
-        @pytest.mark.it('should authenticate on server - digest SHA-512-256')
+        @pytest.mark.it('should authenticate on server - digest SHA-256')
         async def test_0083(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "digest",
+                              "url": S.url("/authenticate-digest-sha-256"),
+                              "credentials": {"user": "xxxuser", "password": DIGEST_PASSWORD}}, {"payload": "foo"})
+            assert msg["statusCode"] == 201
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should authenticate on server - digest SHA-512-256')
+        async def test_0084(self):
+            msg = await _run({"method": "GET", "ret": "obj", "authType": "digest",
+                              "url": S.url("/authenticate-digest-sha-512-256"),
+                              "credentials": {"user": "xxxuser", "password": DIGEST_PASSWORD}}, {"payload": "foo"})
+            assert msg["statusCode"] == 201
 
     @pytest.mark.describe('file-upload')
     class TestFileUpload:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='multipart file upload is out of scope for the embedded runtime')
         @pytest.mark.it('should upload a file')
-        async def test_0084(self):
-            pass
+        async def test_0085(self):
+            make_payload = _function("4", "msg.payload = {file: {value: new Uint8Array([72, 101, 108, 108, 111, 32, 87, 111, 114, 108, 100]), "
+                                          "options: {filename: 'file.txt'}}, other: 123}; return msg;", "1")
+            node = {"method": "POST", "ret": "obj", "url": S.url("/file-upload"), "headers": [
+                {"keyType": "Content-Type", "keyValue": "", "valueType": "multipart/form-data", "valueValue": ""},
+            ]}
+            msg = await _run(node, {}, make_payload, inject="4")
+            assert msg["payload"]["body"] == {"other": "123"}
+            files = msg["payload"]["files"]
+            assert len(files) == 1
+            assert files[0]["fieldname"] == "file"
+            assert files[0]["originalname"] == "file.txt"
+            assert files[0]["buffer"] == {"type": "Buffer", "data": [72, 101, 108, 108, 111, 32, 87, 111, 114, 108, 100]}
 
     @pytest.mark.describe('redirect-cookie')
     class TestRedirectCookie:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
         @pytest.mark.it('should send cookies to the same domain when redirected(no cookies)')
-        async def test_0085(self):
-            pass
-
-        @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
-        @pytest.mark.it('should not send cookies to the different domain when redirected(no cookies)')
         async def test_0086(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToSameDomain")}, {})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToSameDomain")
+            cookies2 = received.get(f"localhost:{S.port}/redirectReturn")
+            assert not cookies1
+            assert cookies2 == {"redirectToSameDomainCookie": "same1"}
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://localhost:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["value"] == "same1"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
-        @pytest.mark.it('should send cookies to the same domain when redirected(msg.cookies)')
+        @pytest.mark.it('should not send cookies to the different domain when redirected(no cookies)')
         async def test_0087(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToDifferentDomain")}, {})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToSameDomain")  # sic: upstream checks this path
+            cookies2 = received.get(f"127.0.0.1:{S.port}/redirectReturn")
+            assert not cookies1
+            assert not cookies2
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://127.0.0.1:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["value"] == "different1"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
-        @pytest.mark.it('should not send cookies to the different domain when redirected(msg.cookies)')
+        @pytest.mark.it('should send cookies to the same domain when redirected(msg.cookies)')
         async def test_0088(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToSameDomain")},
+                             {"cookies": {"requestCookie": "request1"}})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToSameDomain")
+            cookies2 = received.get(f"localhost:{S.port}/redirectReturn")
+            assert cookies1 == {"requestCookie": "request1"}
+            assert cookies2 == {"requestCookie": "request1", "redirectToSameDomainCookie": "same1"}
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://localhost:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["value"] == "same1"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
-        @pytest.mark.it('should send cookies to the same domain when redirected(msg.headers.cookie)')
+        @pytest.mark.it('should not send cookies to the different domain when redirected(msg.cookies)')
         async def test_0089(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToDifferentDomain")},
+                             {"cookies": {"requestCookie": "request1"}})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToDifferentDomain")
+            cookies2 = received.get(f"127.0.0.1:{S.port}/redirectReturn")
+            assert cookies1 == {"requestCookie": "request1"}
+            assert not cookies2
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://127.0.0.1:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["value"] == "different1"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect cookie jars are out of scope for the embedded runtime')
-        @pytest.mark.it('should not send cookies to the different domain when redirected(msg.headers.cookie)')
+        @pytest.mark.it('should send cookies to the same domain when redirected(msg.headers.cookie)')
         async def test_0090(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToSameDomain")},
+                             {"headers": {"cookie": "requestCookie=request1"}})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToSameDomain")
+            cookies2 = received.get(f"localhost:{S.port}/redirectReturn")
+            assert cookies1 == {"requestCookie": "request1"}
+            assert cookies2 == {"requestCookie": "request1", "redirectToSameDomainCookie": "same1"}
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://localhost:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToSameDomainCookie"]["value"] == "same1"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='redirect metadata is out of scope for the embedded runtime')
-        @pytest.mark.it('should return all redirect information when redirected multiple times')
+        @pytest.mark.it('should not send cookies to the different domain when redirected(msg.headers.cookie)')
         async def test_0091(self):
-            pass
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectToDifferentDomain")},
+                             {"headers": {"cookie": "requestCookie=request1"}})
+            received = S.received_cookies()
+            cookies1 = received.get(f"localhost:{S.port}/redirectToDifferentDomain")
+            cookies2 = received.get(f"127.0.0.1:{S.port}/redirectReturn")
+            assert cookies1 == {"requestCookie": "request1"}
+            assert not cookies2
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://127.0.0.1:{S.port}/redirectReturn"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectToDifferentDomain"]["value"] == "different1"
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should return all redirect information when redirected multiple times')
+        async def test_0092(self):
+            msg = await _run({"method": "GET", "ret": "obj", "url": S.url("/redirectMultipleTimes")},
+                             {"headers": {"cookie": "requestCookie=request1"}})
+            redirect1 = msg["redirectList"][0]
+            assert redirect1["location"] == f"http://localhost:{S.port}/redirectToDifferentDomain"
+            assert redirect1["cookies"]["redirectMultipleTimes"]["Path"] == "/"
+            assert redirect1["cookies"]["redirectMultipleTimes"]["value"] == "multiple1"
+            redirect2 = msg["redirectList"][1]
+            assert redirect2["location"] == f"http://127.0.0.1:{S.port}/redirectReturn"
+            assert redirect2["cookies"]["redirectToDifferentDomain"]["Path"] == "/"
+            assert redirect2["cookies"]["redirectToDifferentDomain"]["value"] == "different1"
 
     @pytest.mark.describe('should parse broken headers')
-    class TestBrokenHeaders:
+    class TestShouldParseBrokenHeaders:
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='insecure HTTP parser configuration is out of scope for the embedded runtime')
         @pytest.mark.it('should accept broken headers')
-        async def test_0092(self):
-            pass
+        async def test_0093(self):
+            msg = await _run({"method": "GET", "ret": "obj", "url": f"http://localhost:{S.broken_port}/",
+                              "insecureHTTPParser": True}, {"payload": "foo"})
+            assert msg["payload"] == "HelloWorld"
 
         @pytest.mark.asyncio
-        @pytest.mark.skip(reason='insecure HTTP parser configuration is out of scope for the embedded runtime')
         @pytest.mark.it('should reject broken headers')
-        async def test_0093(self):
-            pass
-
+        async def test_0094(self):
+            msg = await _run({"method": "GET", "ret": "obj", "url": f"http://localhost:{S.broken_port}/"},
+                             {"payload": "foo"})
+            assert re.search(r"RequestError: Parse Error", msg["payload"])

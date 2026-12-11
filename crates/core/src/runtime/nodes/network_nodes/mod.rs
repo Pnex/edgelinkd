@@ -61,5 +61,8 @@ pub mod proxy_helper;
 mod http_proxy_config;
 mod tls_config;
 
+#[cfg(feature = "nodes_http")]
+mod tls_client;
+
 #[cfg(feature = "nodes_tcp")]
 mod tcp_session;

@@ -1,186 +1,76 @@
-use std::collections::HashMap;
+// Licensed under the Apache License, Version 2.0
+// Port of Node-RED's `@node-red/nodes/core/network/21-httprequest.js`.
+
+//! The `http request` node.
+//!
+//! Upstream sends the request with got. got's part is here too: the cookie jar, the redirects
+//! (`redirectList`), the digest retry and the errors (`RequestError`, `TimeoutError`). The
+//! transport is `client`, a HTTP/1.1 client of our own (D16).
+
+mod client;
+mod cookies;
+mod digest;
+mod form_data;
+mod js;
+
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use mustache::{Data, MapBuilder};
-use serde::Deserialize;
-
+use super::http_proxy_config::HttpProxyConfigNode;
+use super::proxy_helper::{ProxyMode, ProxyOptions, ProxyUrlInput, get_proxy_for_url};
+use super::tls_client;
+use super::tls_config::{TlsConfigNode, TlsOptions};
 use crate::runtime::flow::Flow;
 use crate::runtime::nodes::*;
+use client::{HttpError, Proxy};
 use pnex_flow_macro::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-#[derive(Default)]
-enum HttpMethod {
-    #[default]
-    Get,
-    Post,
-    Put,
-    Delete,
-    Patch,
-    Options,
-    Head,
-    #[serde(rename = "use")]
-    Use, // Use method from message
+/// got's `redirectCodes`.
+const REDIRECT_CODES: [u16; 7] = [300, 301, 302, 303, 304, 307, 308];
+const MAX_REDIRECTS: usize = 21;
+
+#[derive(Deserialize, Debug, Clone, Default)]
+struct HeaderConfig {
+    #[serde(rename = "keyType", default)]
+    key_type: String,
+    #[serde(rename = "keyValue", default)]
+    key_value: String,
+    #[serde(rename = "valueType", default)]
+    value_type: String,
+    #[serde(rename = "valueValue", default)]
+    value_value: String,
 }
 
-impl HttpMethod {
-    fn as_str(&self) -> &'static str {
-        match self {
-            HttpMethod::Get => "GET",
-            HttpMethod::Post => "POST",
-            HttpMethod::Put => "PUT",
-            HttpMethod::Delete => "DELETE",
-            HttpMethod::Patch => "PATCH",
-            HttpMethod::Options => "OPTIONS",
-            HttpMethod::Head => "HEAD",
-            HttpMethod::Use => "USE",
-        }
-    }
-
-    fn from_str(s: &str) -> Option<Self> {
-        match s.to_uppercase().as_str() {
-            "GET" => Some(HttpMethod::Get),
-            "POST" => Some(HttpMethod::Post),
-            "PUT" => Some(HttpMethod::Put),
-            "DELETE" => Some(HttpMethod::Delete),
-            "PATCH" => Some(HttpMethod::Patch),
-            "OPTIONS" => Some(HttpMethod::Options),
-            "HEAD" => Some(HttpMethod::Head),
-            "USE" => Some(HttpMethod::Use),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[derive(Default)]
-enum ReturnType {
-    #[default]
-    Txt, // Return as string
-    Bin, // Return as buffer
-    Obj, // Parse as JSON
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum AuthType {
-    None,
-    /// Upstream default (`n.authType || "basic"`).
-    #[default]
-    Basic,
-    Bearer,
-    Digest,
-}
-
-impl<'de> serde::Deserialize<'de> for AuthType {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        use serde::de::Error;
-        let s: Option<String> = Option::deserialize(deserializer)?;
-        match s.as_deref().map(str::to_lowercase).as_deref() {
-            Some("none") => Ok(AuthType::None),
-            // Upstream `n.authType || "basic"`: with no credentials, basic sends no header.
-            None | Some("") | Some("basic") => Ok(AuthType::Basic),
-            Some("bearer") => Ok(AuthType::Bearer),
-            Some("digest") => Ok(AuthType::Digest),
-            Some(other) => Err(D::Error::unknown_variant(other, &["none", "basic", "bearer", "digest"])),
-        }
-    }
-}
-
-#[derive(Debug)]
-#[flow_node("http request", red_name = "httprequest")]
-struct HttpRequestNode {
-    base: BaseFlowNodeState,
-    config: HttpRequestNodeConfig,
-}
-
-impl HttpRequestNode {
-    fn build(
-        _flow: &Flow,
-        state: BaseFlowNodeState,
-        config: &RedFlowNodeConfig,
-        _options: Option<&config::Config>,
-    ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
-        let http_config = HttpRequestNodeConfig::deserialize(&config.rest)?;
-        if http_config.auth_type == AuthType::Digest {
-            return Err(crate::PnexFlowError::NotSupported(
-                "Digest authentication for HTTP Request nodes is not supported yet".to_owned(),
-            )
-            .into());
-        }
-        if http_config.tls.as_ref().is_some_and(|tls| !tls.is_empty()) {
-            return Err(crate::PnexFlowError::NotSupported(
-                "TLS configuration for HTTP Request nodes is not supported".to_owned(),
-            )
-            .into());
-        }
-
-        let node = HttpRequestNode { base: state, config: http_config };
-        Ok(Box::new(node))
-    }
-}
-
-#[allow(dead_code)]
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Default)]
 struct HttpRequestNodeConfig {
-    /// URL for the HTTP request (can be templated)
     #[serde(default)]
-    url: String,
-
-    /// HTTP method
+    url: Option<String>,
     #[serde(default)]
-    method: HttpMethod,
-
-    /// Return type
+    method: Option<String>,
     #[serde(default)]
-    ret: ReturnType,
-
-    /// Authentication type
+    ret: Option<String>,
     #[serde(rename = "authType", default)]
-    auth_type: AuthType,
-
-    /// Request timeout in milliseconds
-    #[serde(rename = "reqTimeout")]
-    req_timeout: Option<u64>,
-
-    /// Whether to persist connections (keep-alive)
+    auth_type: Option<String>,
     #[serde(default)]
-    persist: bool,
-
-    /// Whether to follow redirects
-    #[serde(rename = "followRedirects")]
-    follow_redirects: Option<bool>,
-
-    /// Where to put payload for GET requests
-    #[serde(rename = "paytoqs")]
-    pay_to_qs: Option<String>, // "query", "body", or none
-
-    /// Whether to send errors to catch nodes only
+    paytoqs: Option<serde_json::Value>,
     #[serde(default)]
-    senderr: bool,
-
-    /// Custom headers
+    senderr: Option<bool>,
     #[serde(default)]
-    headers: Vec<HeaderConfig>,
-
-    /// TLS configuration
+    headers: Option<Vec<HeaderConfig>>,
+    #[serde(default)]
+    persist: Option<bool>,
+    #[serde(default)]
     tls: Option<String>,
-
-    /// Proxy configuration
-    proxy: Option<String>,
-
-    /// Whether to use insecure HTTP parser
-    #[serde(rename = "insecureHTTPParser", default)]
-    insecure_http_parser: bool,
-
     #[serde(default)]
-    credentials: HttpRequestCredentials,
+    proxy: Option<String>,
+    #[serde(rename = "insecureHTTPParser", default)]
+    insecure_http_parser: Option<bool>,
+    #[serde(default)]
+    credentials: Option<HttpRequestCredentials>,
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -197,620 +87,866 @@ impl std::fmt::Debug for HttpRequestCredentials {
     }
 }
 
-#[derive(Deserialize, Debug, Clone)]
-struct HeaderConfig {
-    #[serde(rename = "keyType")]
-    key_type: String,
-    #[serde(rename = "keyValue")]
-    key_value: String,
-    #[serde(rename = "valueType")]
-    value_type: String,
-    #[serde(rename = "valueValue")]
-    value_value: String,
+/// The `http proxy` node, as `getProxy` and the request read it.
+#[derive(Debug, Clone)]
+struct ProxyNode {
+    url: Option<String>,
+    noproxy: Vec<String>,
+    credentials: Option<(String, String)>,
 }
 
-impl Default for HttpRequestNodeConfig {
-    fn default() -> Self {
-        Self {
-            url: String::new(),
-            method: HttpMethod::Get,
-            ret: ReturnType::Txt,
-            auth_type: AuthType::Basic,
-            req_timeout: None,
-            persist: false,
-            follow_redirects: None,
-            pay_to_qs: None,
-            senderr: false,
-            headers: Vec::new(),
-            tls: None,
-            proxy: None,
-            insecure_http_parser: false,
-            credentials: HttpRequestCredentials::default(),
-        }
+/// The TLS client of the node: its `tls-config`, with the options `addTLSOptions` gave.
+#[derive(Debug)]
+struct TlsNode {
+    options: TlsOptions,
+    config: Arc<rustls::ClientConfig>,
+}
+
+#[derive(Debug)]
+#[flow_node("http request", red_name = "httprequest")]
+struct HttpRequestNode {
+    base: BaseFlowNodeState,
+    node_url: Option<String>,
+    is_templated: bool,
+    node_method: String,
+    /// `n.method`, which decides about `msg.method` and its warning.
+    configured_method: Option<String>,
+    ret: String,
+    auth_type: String,
+    paytoqs: bool,
+    paytobody: bool,
+    senderr: bool,
+    headers: Vec<HeaderConfig>,
+    insecure_parser: bool,
+    req_timeout: u64,
+    tls: Option<TlsNode>,
+    /// `n.proxy` names a node. `Some(None)`: the node does not exist (`getNode() || {}`).
+    proxy_node: Option<Option<ProxyNode>>,
+    proxy_options: ProxyOptions,
+    /// The proxy of the configured URL, found when the node starts.
+    prox: String,
+    pool: Option<client::Pool>,
+    credentials: std::sync::Mutex<HttpRequestCredentials>,
+    count: AtomicUsize,
+}
+
+fn js_parse_int(text: &str) -> Option<u64> {
+    let digits: String = text.trim_start().chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+fn read_proxy_options(settings: Option<&config::Config>) -> ProxyOptions {
+    let Some(settings) = settings else { return ProxyOptions::default() };
+    let flag = |key: &str| settings.get_bool(&format!("proxyOptions.{key}")).unwrap_or(false);
+    ProxyOptions {
+        mode: match settings.get_string("proxyOptions.mode").as_deref() {
+            Ok("legacy") => ProxyMode::Legacy,
+            _ => ProxyMode::Strict,
+        },
+        lower_case_only: flag("lowerCaseOnly"),
+        favour_upper_case: flag("favourUpperCase"),
+        exclude_npm: flag("excludeNpm"),
+        env: None,
     }
 }
 
 impl HttpRequestNode {
-    async fn handle_request(&self, msg: MsgHandle) -> crate::Result<()> {
-        let msg_guard = msg.read().await;
-
-        // Determine URL
-        let url = if !self.config.url.is_empty() {
-            let url = &self.config.url;
-            if url.contains("{{") {
-                // Template substitution using mustache like Node-RED
-                self.substitute_template(url, &msg_guard)
-            } else {
-                self.config.url.clone()
-            }
-        } else if let Some(url_val) = msg_guard.get("url") {
-            if let Some(url_str) = url_val.as_str() {
-                url_str.to_string()
-            } else {
-                log::error!("HTTP request: Invalid URL in message");
-                return Err(crate::PnexFlowError::BadArgument("url").into());
-            }
-        } else {
-            log::error!("HTTP request: No URL provided");
-            return Err(crate::PnexFlowError::BadArgument("url").into());
+    fn build(
+        flow: &Flow,
+        state: BaseFlowNodeState,
+        config: &RedFlowNodeConfig,
+        options: Option<&config::Config>,
+    ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
+        let n = HttpRequestNodeConfig::deserialize(&config.rest)?;
+        let engine = flow.engine();
+        let global = |id: &str| {
+            let id: ElementId = id.parse().ok()?;
+            engine.as_ref()?.find_global_node_by_id(&id)
         };
 
-        // Validate URL
-        let url = self.normalize_url(url)?;
-
-        // Determine method
-        let method = if self.config.method == HttpMethod::Use {
-            if let Some(method_val) = msg_guard.get("method") {
-                if let Some(method_str) = method_val.as_str() {
-                    HttpMethod::from_str(method_str).unwrap_or(HttpMethod::Get)
-                } else {
-                    HttpMethod::Get
+        let tls = match n.tls.as_deref().filter(|id| !id.is_empty()) {
+            Some(id) => match global(id) {
+                Some(node) => {
+                    let tls_node = node.as_any().downcast_ref::<TlsConfigNode>().ok_or_else(|| {
+                        crate::PnexFlowError::invalid_operation(&format!("node {id} is not a tls-config node"))
+                    })?;
+                    let options = tls_node.tls_options();
+                    Some(TlsNode { config: tls_client::client_config(&options)?, options })
                 }
-            } else {
-                HttpMethod::Get
-            }
-        } else {
-            self.config.method
+                None => None,
+            },
+            None => None,
         };
 
-        // Determine timeout
-        let timeout = if let Some(req_timeout) = msg_guard.get("requestTimeout") {
-            if let Some(timeout_val) = req_timeout.as_number() {
-                if let Some(timeout_ms) = timeout_val.as_u64() {
-                    if timeout_ms > 0 {
-                        Duration::from_millis(timeout_ms)
-                    } else {
-                        Duration::from_secs(120) // default
-                    }
-                } else {
-                    Duration::from_secs(120)
-                }
-            } else {
-                Duration::from_secs(120)
-            }
-        } else if let Some(timeout_ms) = self.config.req_timeout {
-            Duration::from_millis(timeout_ms)
-        } else {
-            Duration::from_secs(120)
+        let proxy_node = n.proxy.as_deref().filter(|id| !id.is_empty()).map(|id| {
+            global(id).and_then(|node| {
+                let proxy = node.as_any().downcast_ref::<HttpProxyConfigNode>()?;
+                Some(ProxyNode {
+                    url: proxy.url.clone(),
+                    noproxy: proxy.noproxy.clone(),
+                    credentials: proxy
+                        .credentials
+                        .as_ref()
+                        .map(|c| (c.username.clone().unwrap_or_default(), c.password.clone().unwrap_or_default())),
+                })
+            })
+        });
+
+        let req_timeout = options
+            .and_then(|s| s.get_string("httpRequestTimeout").ok())
+            .map(|v| js_parse_int(&v).filter(|v| *v > 0).unwrap_or(120_000))
+            .unwrap_or(120_000);
+        let paytoqs = matches!(&n.paytoqs, Some(serde_json::Value::Bool(true)))
+            || matches!(&n.paytoqs, Some(serde_json::Value::String(s)) if s == "query");
+        let paytobody = matches!(&n.paytoqs, Some(serde_json::Value::String(s)) if s == "body");
+        let node_url = n.url.clone().filter(|u| !u.is_empty());
+
+        let mut node = HttpRequestNode {
+            base: state,
+            is_templated: node_url.as_deref().is_some_and(|u| u.contains("{{")),
+            node_url,
+            node_method: n.method.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "GET".to_owned()),
+            configured_method: n.method.clone().filter(|m| !m.is_empty()),
+            ret: n.ret.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| "txt".to_owned()),
+            auth_type: n.auth_type.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| "basic".to_owned()),
+            paytoqs,
+            paytobody,
+            senderr: n.senderr.unwrap_or(false),
+            headers: n.headers.clone().unwrap_or_default(),
+            insecure_parser: n.insecure_http_parser.unwrap_or(false),
+            req_timeout,
+            tls,
+            proxy_node,
+            proxy_options: read_proxy_options(options),
+            prox: String::new(),
+            pool: n.persist.unwrap_or(false).then(client::Pool::default),
+            credentials: std::sync::Mutex::new(n.credentials.unwrap_or_default()),
+            count: AtomicUsize::new(0),
         };
+        if let Some(url) = node.node_url.clone() {
+            node.prox = node.get_proxy(&url);
+        }
+        Ok(Box::new(node))
+    }
 
-        // Build headers
-        let mut headers = HashMap::new();
+    /// `getProxy(url)`: the proxy of the `http proxy` node, else of the environment.
+    fn get_proxy(&self, url: &str) -> String {
+        let mut options = self.proxy_options.clone();
+        if let Some(Some(proxy)) = &self.proxy_node {
+            let mut env = std::collections::HashMap::new();
+            env.insert("no_proxy".to_owned(), proxy.noproxy.join(","));
+            if let Some(url) = &proxy.url {
+                env.insert("http_proxy".to_owned(), url.clone());
+                env.insert("https_proxy".to_owned(), url.clone());
+            }
+            options.env = Some(env);
+        } else if let Some(None) = &self.proxy_node {
+            // `proxyConfig` is `{}`: its `url` is undefined, so no proxy.
+            options.env = Some(std::collections::HashMap::new());
+        }
+        get_proxy_for_url(&ProxyUrlInput::Str(url.to_owned()), &options)
+    }
 
-        // Add headers from message
-        if let Some(msg_headers) = msg_guard.get("headers")
-            && let Some(headers_obj) = msg_headers.as_object()
+    fn warn(&self, text: &str) {
+        log::warn!("[http request:{}] {text}", self.name());
+        self.publish_node_log("WARN", text.to_owned());
+    }
+
+    async fn status(&self, fill: Option<StatusFill>, shape: Option<StatusShape>, text: Option<String>) {
+        self.report_status(StatusObject { fill, shape, text }, CancellationToken::new()).await;
+    }
+
+    /// `node.error(text, msg)`.
+    async fn error(&self, text: String, msg: MsgHandle) {
+        self.publish_node_log("ERROR", text.clone());
+        self.report_error(text, msg, CancellationToken::new()).await;
+    }
+
+    async fn handle(&self, msg: MsgHandle) -> crate::Result<()> {
+        self.count.fetch_add(1, Ordering::SeqCst);
+        self.status(Some(StatusFill::Blue), Some(StatusShape::Dot), Some("httpin.status.requesting".to_owned())).await;
+        match self.prepare(&msg).await {
+            Ok(Some(prepared)) => self.request(msg, prepared).await,
+            Ok(None) => Ok(()),
+            // A JavaScript exception in the input handler: Node-RED reports it with the message.
+            Err(text) => {
+                self.error(text, msg).await;
+                Ok(())
+            }
+        }
+    }
+
+    /// Everything before `got(url, opts)`. `Ok(None)`: the node already reported and is done.
+    async fn prepare(&self, msg: &MsgHandle) -> Result<Option<Prepared>, String> {
+        let mut guard = msg.write().await;
+        let msg_url = guard.get("url").filter(|u| js::truthy(u)).map(js::string);
+        if let (Some(msg_url), Some(node_url)) = (&msg_url, &self.node_url)
+            && msg_url != node_url
         {
-            for (key, value) in headers_obj {
-                if let Some(value_str) = value.as_str() {
-                    headers.insert(key.clone(), value_str.to_string());
-                }
+            self.warn("common.errors.nooverride");
+        }
+        let mut url = match (&self.node_url, self.is_templated) {
+            (Some(template), true) => render_mustache(template, &guard),
+            (Some(node_url), false) => node_url.clone(),
+            (None, _) => msg_url.unwrap_or_default(),
+        };
+        if url.is_empty() {
+            drop(guard);
+            self.error("httpin.errors.no-url".to_owned(), msg.clone()).await;
+            return Ok(None);
+        }
+        if url.contains("://") && !url.starts_with("http") {
+            self.warn("httpin.errors.invalid-transport");
+            self.status(
+                Some(StatusFill::Red),
+                Some(StatusShape::Ring),
+                Some("httpin.errors.invalid-transport".to_owned()),
+            )
+            .await;
+            return Ok(None);
+        }
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            url = format!("{}{url}", if self.tls.is_some() { "https://" } else { "http://" });
+        }
+        let proxy_url = if Some(&url) != self.node_url.as_ref() { self.get_proxy(&url) } else { self.prox.clone() };
+        url = escape_stray_percent(&url);
+
+        let mut method = self.node_method.to_uppercase();
+        let msg_method = guard.get("method").filter(|m| js::truthy(m)).map(js::string);
+        if let (Some(msg_method), Some(n_method)) = (&msg_method, &self.configured_method) {
+            if n_method != "use" {
+                self.warn("common.errors.nooverride");
+            } else {
+                method = msg_method.to_uppercase();
             }
         }
 
-        // Add configured headers (these take precedence)
-        for header_config in &self.config.headers {
-            if let (Some(key), Some(value)) = self.evaluate_header_config(header_config, &msg_guard) {
-                if value.is_empty() {
-                    headers.remove(&key); // Empty value removes header
-                } else {
-                    headers.insert(key, value);
-                }
+        let mut timeout = self.req_timeout;
+        if let Some(value) = guard.get("requestTimeout") {
+            let ms = js::number(value);
+            if ms.is_nan() {
+                self.warn("httpin.errors.timeout-isnan");
+            } else if ms < 1.0 {
+                self.warn("httpin.errors.timeout-isnegative");
+            } else {
+                timeout = ms as u64;
             }
         }
 
-        // Handle authentication
-        self.add_auth_headers(&mut headers, &url)?;
+        let mut headers = Headers::default_names();
+        if let Some(Variant::Object(msg_headers)) = guard.get_mut("headers")
+            && let Some(sum) = msg_headers.shift_remove("x-node-red-request-node")
+            && js::string(&sum) == js::hash_sum(&Variant::Object(msg_headers.clone()))
+        {
+            guard.remove("headers");
+        }
+        if let Some(Variant::Object(msg_headers)) = guard.get("headers") {
+            for (name, value) in msg_headers {
+                let name = headers.normalise_known(name);
+                headers.update(&name, Some(value.clone()));
+            }
+        }
+        for header in &self.headers {
+            let name = match header.key_type.as_str() {
+                "other" => Some(header.key_value.clone()),
+                "msg" => guard.get_nav(&header.key_value).map(js::string),
+                key_type => Some(key_type.to_owned()),
+            };
+            let Some(name) = name.filter(|n| !n.is_empty()) else { continue };
+            let value = match header.value_type.as_str() {
+                "other" => Some(Variant::String(header.value_value.clone())),
+                "msg" => guard.get_nav(&header.value_value).cloned(),
+                value_type => Some(Variant::String(value_type.to_owned())),
+            };
+            let name = headers.normalise_known(&name);
+            headers.update(&name, value);
+        }
 
-        // Prepare request body and URL (for GET with payload)
-        let (final_url, body) = self.prepare_request_data(url, method, &msg_guard)?;
+        let follow_redirects = guard.get("followRedirects").map(js::truthy).unwrap_or(true);
+        let parsed = url::Url::parse(&url).map_err(|_| "TypeError: Invalid URL".to_owned())?;
+        let mut jar = cookies::Jar::default();
+        if let Some(cookie) = headers.get("cookie") {
+            for (name, value) in cookies::parse(&js::string(&cookie), false) {
+                jar.set(&cookies::serialize(&name, &value, false).map_err(|e| format!("TypeError: {e}"))?, &parsed);
+            }
+            headers.remove("cookie");
+        }
+        if let Some(Variant::Object(msg_cookies)) = guard.get("cookies") {
+            for (name, value) in msg_cookies {
+                let serialized = match value {
+                    Variant::Null => continue,
+                    Variant::Object(cookie) => match cookie.get("value") {
+                        Some(Variant::Null) => continue,
+                        v => {
+                            let v = v.map(js::string).unwrap_or_else(|| "undefined".to_owned());
+                            let encode = !matches!(cookie.get("encode"), Some(Variant::Bool(false)));
+                            cookies::serialize(name, &v, encode)
+                        }
+                    },
+                    v => cookies::serialize(name, &js::string(v), true),
+                };
+                jar.set(&serialized.map_err(|e| format!("TypeError: {e}"))?, &parsed);
+            }
+        }
 
-        // Set content-type and content-length if needed
-        if let Some(ref body_data) = body {
-            if !headers.contains_key("content-type") && !headers.contains_key("Content-Type") {
-                match msg_guard.get("payload").unwrap_or(&Variant::Null) {
-                    Variant::Object(_) | Variant::Array(_) => {
-                        headers.insert("Content-Type".to_string(), "application/json".to_string());
+        let mut auth = None;
+        {
+            let mut creds = self.credentials.lock().map_err(|e| e.to_string())?;
+            if !parsed.username().is_empty() && creds.user.as_deref().unwrap_or_default().is_empty() {
+                creds.user = Some(parsed.username().to_owned());
+            }
+            if parsed.password().is_some_and(|p| !p.is_empty())
+                && creds.password.as_deref().unwrap_or_default().is_empty()
+            {
+                creds.password = parsed.password().map(str::to_owned);
+            }
+            if creds.user.is_some() || creds.password.is_some() {
+                match self.auth_type.as_str() {
+                    "basic" if js_set(&creds.user) || js_set(&creds.password) => {
+                        let pair = format!(
+                            "{}:{}",
+                            creds.user.as_deref().unwrap_or_default(),
+                            creds.password.as_deref().unwrap_or_default()
+                        );
+                        let token = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, pair);
+                        headers.set("Authorization", format!("Basic {token}"));
                     }
-                    Variant::String(_) => {
-                        headers.insert("Content-Type".to_string(), "text/plain; charset=utf-8".to_string());
-                    }
-                    Variant::Number(_) | Variant::Bool(_) => {
-                        headers.insert("Content-Type".to_string(), "text/plain; charset=utf-8".to_string());
-                    }
+                    "digest" => auth = Some(creds.clone()),
+                    "bearer" => headers
+                        .set("Authorization", format!("Bearer {}", creds.password.as_deref().unwrap_or_default())),
                     _ => {}
                 }
             }
-
-            if !headers.contains_key("content-length") && !headers.contains_key("Content-Length") {
-                headers.insert("Content-Length".to_string(), body_data.len().to_string());
-            }
         }
 
-        // Handle cookies
-        if let Some(cookies) = msg_guard.get("cookies")
-            && let Some(cookies_obj) = cookies.as_object()
+        let payload = guard.get("payload").cloned();
+        let mut body = None;
+        if method != "GET"
+            && method != "HEAD"
+            && let Some(payload) = &payload
         {
-            let cookie_header = self.build_cookie_header(cookies_obj);
-            if !cookie_header.is_empty() {
-                headers.insert("Cookie".to_string(), cookie_header);
-            }
-        }
-
-        drop(msg_guard); // Release the read lock
-
-        // Make the HTTP request
-        log::debug!("HTTP request: {} {}", method.as_str(), final_url);
-
-        match self.make_http_request(method, &final_url, headers, body, timeout).await {
-            Ok(response) => {
-                self.send_response(msg, response).await?;
-            }
-            Err(e) => {
-                self.handle_error(msg, e).await?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn substitute_template(&self, template: &str, msg: &crate::runtime::model::Msg) -> String {
-        // Use mustache template rendering like Node-RED
-        match self.create_template_context(msg) {
-            Ok(context) => {
-                match mustache::compile_str(template) {
-                    Ok(template_compiled) => {
-                        match template_compiled.render_data_to_string(&context) {
-                            Ok(rendered) => rendered,
-                            Err(e) => {
-                                log::warn!("HTTP request: Template rendering error: {e}");
-                                template.to_string() // Fallback to original template
-                            }
+            let content_type = headers.get("content-type").map(|v| js::string(&v));
+            if content_type.as_deref() == Some("multipart/form-data") && js::is_object(payload) {
+                let (form, form_type) = form_data::build(payload)?;
+                headers.remove("content-type");
+                headers.set("content-type", form_type);
+                headers.set("content-length", form.len().to_string());
+                body = Some(form);
+            } else {
+                let data = match payload {
+                    Variant::String(s) => s.clone().into_bytes(),
+                    Variant::Bytes(b) => b.clone(),
+                    Variant::Number(n) => js::number_string(n).into_bytes(),
+                    other if content_type.as_deref() == Some("application/x-www-form-urlencoded") => {
+                        js::querystring(other).into_bytes()
+                    }
+                    other => {
+                        if content_type.is_none() {
+                            headers.set(&headers.ct_set.clone(), "application/json".to_owned());
                         }
+                        serde_json::to_string(other).map_err(|e| e.to_string())?.into_bytes()
                     }
-                    Err(e) => {
-                        log::warn!("HTTP request: Template compilation error: {e}");
-                        template.to_string() // Fallback to original template
-                    }
-                }
-            }
-            Err(e) => {
-                log::warn!("HTTP request: Template context error: {e}");
-                template.to_string() // Fallback to original template
-            }
-        }
-    }
-
-    /// Create template context from message (similar to TemplateNode)
-    fn create_template_context(&self, msg: &crate::runtime::model::Msg) -> crate::Result<Data> {
-        let mut context_map = MapBuilder::new();
-
-        // Convert message to JSON for easier handling
-        let msg_json = serde_json::to_value(msg)?;
-
-        // Add all message properties to context
-        if let serde_json::Value::Object(obj) = msg_json {
-            for (key, value) in obj {
-                // Convert serde_json::Value to string for mustache
-                let value_str = match value {
-                    serde_json::Value::String(s) => s,
-                    serde_json::Value::Number(n) => n.to_string(),
-                    serde_json::Value::Bool(b) => b.to_string(),
-                    serde_json::Value::Null => "null".to_string(),
-                    _ => value.to_string(),
                 };
-                context_map = context_map.insert_str(key, value_str);
-            }
-        }
-
-        // Add environment variables as a HashMap that can be serialized
-        let env_vars: std::collections::HashMap<String, String> = std::env::vars().collect();
-        context_map = context_map
-            .insert("env", &env_vars)
-            .map_err(|e| crate::PnexFlowError::invalid_operation(&format!("Template context error: {e}")))?;
-
-        Ok(context_map.build())
-    }
-
-    fn normalize_url(&self, mut url: String) -> crate::Result<String> {
-        // Add protocol if missing
-        if !url.contains("://") {
-            if url.starts_with("//") {
-                url = format!("http:{url}");
-            } else if !url.starts_with("http") {
-                url = format!("http://{url}");
-            }
-        }
-
-        // Validate protocol
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err(crate::PnexFlowError::BadArgument("invalid protocol").into());
-        }
-
-        // Basic URL encoding fixes for query parameters
-        if let Some(query_start) = url.find('?') {
-            let (base_url, query) = url.split_at(query_start + 1);
-            let fixed_query = query.replace(' ', "%20");
-            url = format!("{}{}", &base_url[..base_url.len() - 1], fixed_query);
-        }
-
-        Ok(url)
-    }
-
-    fn evaluate_header_config(
-        &self,
-        header: &HeaderConfig,
-        msg: &crate::runtime::model::Msg,
-    ) -> (Option<String>, Option<String>) {
-        let key = match header.key_type.as_str() {
-            "msg" => {
-                if let Some(key_val) = msg.get(&header.key_value) {
-                    key_val.as_str().map(|s| s.to_string())
-                } else {
-                    None
+                if headers.get("content-length").is_none() {
+                    headers.set(&headers.cl_set.clone(), data.len().to_string());
                 }
-            }
-            "other" => Some(header.key_value.clone()),
-            _ => Some(header.key_type.clone()),
-        };
-
-        let value = match header.value_type.as_str() {
-            "msg" => {
-                if let Some(val) = msg.get(&header.value_value) {
-                    val.as_str().map(|s| s.to_string())
-                } else {
-                    None
-                }
-            }
-            "other" => Some(header.value_value.clone()),
-            _ => Some(header.value_type.clone()),
-        };
-
-        (key, value)
-    }
-
-    /// Upstream: the node credentials, else the user and password of the URL.
-    // shortcut: upstream keeps the URL's user and password in the node for the next messages;
-    // here each message uses its own URL. Same result unless a later URL has no user.
-    fn add_auth_headers(&self, headers: &mut HashMap<String, String>, url: &str) -> crate::Result<()> {
-        let parsed = url::Url::parse(url).ok();
-        let mut user = self.config.credentials.user.clone().filter(|u| !u.is_empty());
-        let mut password = self.config.credentials.password.clone().filter(|p| !p.is_empty());
-        if let Some(parsed) = &parsed {
-            if user.is_none() && !parsed.username().is_empty() {
-                user = Some(parsed.username().to_owned());
-            }
-            if password.is_none() {
-                password = parsed.password().map(str::to_owned);
+                body = Some(data);
             }
         }
-        match self.config.auth_type {
-            AuthType::None | AuthType::Digest => {}
-            AuthType::Basic => {
-                if user.is_some() || password.is_some() {
-                    let pair = format!("{}:{}", user.unwrap_or_default(), password.unwrap_or_default());
-                    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, pair);
-                    headers.insert("Authorization".to_string(), format!("Basic {encoded}"));
-                }
-            }
-            AuthType::Bearer => {
-                if user.is_some() || password.is_some() {
-                    headers.insert("Authorization".to_string(), format!("Bearer {}", password.unwrap_or_default()));
-                }
-            }
-        }
-        Ok(())
-    }
 
-    fn prepare_request_data(
-        &self,
-        mut url: String,
-        method: HttpMethod,
-        msg: &crate::runtime::model::Msg,
-    ) -> crate::Result<(String, Option<Vec<u8>>)> {
-        let payload = msg.get("payload");
-
-        if method == HttpMethod::Get {
-            if let Some(pay_to) = &self.config.pay_to_qs {
-                if pay_to == "query" {
-                    // Add payload to query string
-                    if let Some(payload) = payload {
-                        let query_string = self.payload_to_query_string(payload)?;
-                        if !query_string.is_empty() {
-                            if url.contains('?') {
-                                url.push('&');
-                            } else {
-                                url.push('?');
-                            }
-                            url.push_str(&query_string);
-                        }
-                    }
-                    return Ok((url, None));
-                } else if pay_to == "body" {
-                    // Add payload to body (unusual for GET but supported)
-                    if let Some(payload) = payload {
-                        let body = self.serialize_payload(payload)?;
-                        return Ok((url, Some(body)));
-                    }
-                }
-            }
-            return Ok((url, None));
-        }
-
-        // For other methods, put payload in body
-        if let Some(payload) = payload {
-            let body = self.serialize_payload(payload)?;
-            Ok((url, Some(body)))
-        } else {
-            Ok((url, None))
-        }
-    }
-
-    fn payload_to_query_string(&self, payload: &Variant) -> crate::Result<String> {
-        match payload {
-            Variant::Object(obj) => {
-                let mut params = Vec::new();
-                for (key, value) in obj {
-                    let value_str = match value {
-                        Variant::String(s) => s.clone(),
-                        Variant::Number(n) => n.to_string(),
-                        Variant::Bool(b) => b.to_string(),
-                        _ => serde_json::to_string(value).unwrap_or_default(),
-                    };
-                    params.push(format!("{}={}", urlencoding::encode(key), urlencoding::encode(&value_str)));
-                }
-                Ok(params.join("&"))
-            }
-            _ => Err(crate::PnexFlowError::BadArgument("payload must be object for query string").into()),
-        }
-    }
-
-    fn serialize_payload(&self, payload: &Variant) -> crate::Result<Vec<u8>> {
-        match payload {
-            Variant::String(s) => Ok(s.as_bytes().to_vec()),
-            Variant::Array(arr) => {
-                // Check if this is a buffer (array of numbers 0-255)
-                if arr.iter().all(|v| {
-                    if let Some(n) = v.as_number() {
-                        if let Some(byte_val) = n.as_u64() { byte_val <= 255 } else { false }
-                    } else {
-                        false
-                    }
-                }) {
-                    let bytes: Vec<u8> =
-                        arr.iter().filter_map(|v| v.as_number()).filter_map(|n| n.as_u64()).map(|n| n as u8).collect();
-                    Ok(bytes)
-                } else {
-                    // Not a buffer, serialize as JSON
-                    let json_str = serde_json::to_string(payload)?;
-                    Ok(json_str.as_bytes().to_vec())
-                }
-            }
-            _ => {
-                let json_str = serde_json::to_string(payload)?;
-                Ok(json_str.as_bytes().to_vec())
-            }
-        }
-    }
-
-    fn build_cookie_header(&self, cookies: &VariantObjectMap) -> String {
-        let mut cookie_parts = Vec::new();
-
-        for (name, value) in cookies {
-            let cookie_value = match value {
-                Variant::String(s) => s.clone(),
-                Variant::Object(obj) => {
-                    if let Some(val) = obj.get("value") {
-                        if let Some(val_str) = val.as_str() {
-                            val_str.to_string()
-                        } else {
-                            continue;
-                        }
-                    } else {
-                        continue;
-                    }
-                }
-                _ => continue,
-            };
-
-            cookie_parts.push(format!("{name}={cookie_value}"));
-        }
-
-        cookie_parts.join("; ")
-    }
-
-    async fn make_http_request(
-        &self,
-        method: HttpMethod,
-        url: &str,
-        headers: HashMap<String, String>,
-        body: Option<Vec<u8>>,
-        timeout: Duration,
-    ) -> Result<HttpRequestResponse, Box<dyn std::error::Error + Send + Sync>> {
-        // Create HTTP client
-        let client = reqwest::Client::builder().timeout(timeout).build()?;
-
-        // Build request
-        let mut request_builder = match method {
-            HttpMethod::Get => client.get(url),
-            HttpMethod::Post => client.post(url),
-            HttpMethod::Put => client.put(url),
-            HttpMethod::Delete => client.delete(url),
-            HttpMethod::Patch => client.patch(url),
-            HttpMethod::Head => client.head(url),
-            HttpMethod::Options => client.request(reqwest::Method::OPTIONS, url),
-            HttpMethod::Use => client.get(url), // fallback
-        };
-
-        // Add headers
-        for (key, value) in headers {
-            request_builder = request_builder.header(key, value);
-        }
-
-        // Add body if present
-        if let Some(body_data) = body {
-            request_builder = request_builder.body(body_data);
-        }
-
-        // Execute request
-        let response = request_builder.send().await?;
-
-        let status_code = response.status().as_u16();
-        let response_headers: HashMap<String, String> = response
-            .headers()
-            .iter()
-            .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
-            .collect();
-
-        let response_url = response.url().to_string();
-        let body_bytes = response.bytes().await?;
-
-        Ok(HttpRequestResponse { status_code, headers: response_headers, url: response_url, body: body_bytes.to_vec() })
-    }
-
-    async fn send_response(&self, msg: MsgHandle, response: HttpRequestResponse) -> crate::Result<()> {
-        let mut msg_guard = msg.write().await;
-
-        // Set response data
-        msg_guard.set("statusCode".to_string(), Variant::Number(serde_json::Number::from(response.status_code)));
-
-        // Convert headers
-        let mut headers_obj = VariantObjectMap::new();
-        for (key, value) in response.headers {
-            headers_obj.insert(key, Variant::String(value));
-        }
-        msg_guard.set("headers".to_string(), Variant::Object(headers_obj));
-
-        msg_guard.set("responseUrl".to_string(), Variant::String(response.url));
-
-        // Process response body based on return type
-        let payload = match self.config.ret {
-            ReturnType::Bin => {
-                // Return as buffer (array of bytes)
-                let bytes: Vec<Variant> =
-                    response.body.iter().map(|&b| Variant::Number(serde_json::Number::from(b))).collect();
-                Variant::Array(bytes)
-            }
-            ReturnType::Txt => {
-                // Return as string
-                match String::from_utf8(response.body.clone()) {
-                    Ok(text) => Variant::String(text),
-                    Err(_) => {
-                        // If not valid UTF-8, return as buffer
-                        let bytes: Vec<Variant> =
-                            response.body.iter().map(|&b| Variant::Number(serde_json::Number::from(b))).collect();
-                        Variant::Array(bytes)
-                    }
-                }
-            }
-            ReturnType::Obj => {
-                // Try to parse as JSON
-                if response.status_code == 204 {
-                    // No content - return empty object
-                    Variant::Object(VariantObjectMap::new())
-                } else {
-                    match String::from_utf8(response.body.clone()) {
-                        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
-                            Ok(json_val) => Self::json_value_to_variant(json_val),
-                            Err(_) => {
-                                log::warn!("HTTP request: Failed to parse response as JSON");
-                                Variant::String(text)
-                            }
-                        },
-                        Err(_) => {
-                            // Not valid UTF-8
-                            let bytes: Vec<Variant> =
-                                response.body.iter().map(|&b| Variant::Number(serde_json::Number::from(b))).collect();
-                            Variant::Array(bytes)
-                        }
-                    }
-                }
-            }
-        };
-
-        msg_guard.set("payload".to_string(), payload);
-
-        drop(msg_guard);
-
-        // Send message
-        self.fan_out_one(Envelope { port: 0, msg }, CancellationToken::new()).await?;
-
-        Ok(())
-    }
-
-    async fn handle_error(&self, msg: MsgHandle, error: Box<dyn std::error::Error + Send + Sync>) -> crate::Result<()> {
-        log::error!("HTTP request error: {error}");
-
-        let mut msg_guard = msg.write().await;
-
-        // Set error information
-        msg_guard.set("payload".to_string(), Variant::String(error.to_string()));
-
-        // Try to extract status code from error if it's a reqwest error
-        if let Some(reqwest_error) = error.downcast_ref::<reqwest::Error>()
-            && let Some(status) = reqwest_error.status()
+        if method == "GET"
+            && let Some(payload) = &payload
         {
-            msg_guard.set("statusCode".to_string(), Variant::Number(serde_json::Number::from(status.as_u16())));
+            if self.paytoqs {
+                if !js::is_object(payload) {
+                    drop(guard);
+                    self.error("httpin.errors.invalid-payload".to_owned(), msg.clone()).await;
+                    return Ok(None);
+                }
+                let query = js::querystring(payload);
+                if url.contains('?') {
+                    url.push_str(if url.ends_with('?') { "" } else { "&" });
+                } else {
+                    url.push('?');
+                }
+                url.push_str(&query);
+            } else if self.paytobody {
+                body = match payload {
+                    Variant::String(s) => Some(s.clone().into_bytes()),
+                    Variant::Bytes(b) => Some(b.clone()),
+                    Variant::Number(n) => Some(js::number_string(n).into_bytes()),
+                    other if js::is_object(other) => {
+                        Some(serde_json::to_string(other).map_err(|e| e.to_string())?.into_bytes())
+                    }
+                    _ => None,
+                };
+            }
+        }
+        headers.restore_case();
+
+        let mut proxy = None;
+        if !proxy_url.is_empty() {
+            let shape = regex::Regex::new(r"(?i)^(https?://)?(.+)?:([0-9]+)?").expect("regex");
+            match (shape.is_match(&proxy_url), url::Url::parse(&proxy_url)) {
+                (true, Ok(proxy_parsed)) => {
+                    let decode = |s: &str| cookies::decode_uri_component(s).unwrap_or_else(|| s.to_owned());
+                    let auth = match &self.proxy_node {
+                        Some(Some(ProxyNode { credentials: Some((user, pass)), .. })) => {
+                            (!user.is_empty() || !pass.is_empty()).then(|| (user.clone(), pass.clone()))
+                        }
+                        _ => (!proxy_parsed.username().is_empty() || proxy_parsed.password().is_some()).then(|| {
+                            (decode(proxy_parsed.username()), decode(proxy_parsed.password().unwrap_or_default()))
+                        }),
+                    };
+                    proxy = Some(Proxy { url: proxy_parsed, auth });
+                }
+                _ => self.warn(&format!("Bad proxy url: {proxy_url}")),
+            }
         }
 
-        drop(msg_guard);
+        let (tls, servername) = match &self.tls {
+            Some(tls) => (tls.config.clone(), tls.options.servername.clone()),
+            None => {
+                let reject = match guard.get("rejectUnauthorized") {
+                    None => None,
+                    Some(Variant::Bool(b)) => Some(*b),
+                    Some(Variant::String(s)) if s.eq_ignore_ascii_case("true") => Some(true),
+                    Some(Variant::String(s)) if s.eq_ignore_ascii_case("false") => Some(false),
+                    Some(_) => {
+                        self.warn("httpin.errors.rejectunauthorized-invalid");
+                        None
+                    }
+                };
+                let config = if reject == Some(false) {
+                    tls_client::insecure_client_config()
+                } else {
+                    tls_client::default_client_config()
+                };
+                (config, None)
+            }
+        };
 
-        if !self.config.senderr {
-            // Send error message normally
-            self.fan_out_one(Envelope { port: 0, msg }, CancellationToken::new()).await?;
-        }
-        // If senderr is true, errors only go to catch nodes (handled by framework)
-
-        Ok(())
+        Ok(Some(Prepared {
+            url,
+            method,
+            headers: headers.into_strings(),
+            body,
+            jar,
+            follow_redirects,
+            timeout: Duration::from_millis(timeout),
+            digest: auth,
+            proxy,
+            tls,
+            servername,
+        }))
     }
 
-    fn json_value_to_variant(value: serde_json::Value) -> Variant {
-        match value {
-            serde_json::Value::Null => Variant::Null,
-            serde_json::Value::Bool(b) => Variant::Bool(b),
-            serde_json::Value::Number(n) => Variant::Number(n),
-            serde_json::Value::String(s) => Variant::String(s),
-            serde_json::Value::Array(arr) => {
-                let variants: Vec<Variant> = arr.into_iter().map(Self::json_value_to_variant).collect();
-                Variant::Array(variants)
-            }
-            serde_json::Value::Object(obj) => {
-                let mut map = VariantObjectMap::new();
-                for (k, v) in obj {
-                    map.insert(k, Self::json_value_to_variant(v));
+    /// `got(url, opts).then(...).catch(...)`.
+    async fn request(&self, msg: MsgHandle, prepared: Prepared) -> crate::Result<()> {
+        let url_text = prepared.url.clone();
+        match self.perform(prepared).await {
+            Ok(outcome) => {
+                let warn_json = {
+                    let mut guard = msg.write().await;
+                    let headers = response_headers(&outcome.response.headers);
+                    let set_cookie = headers.get("set-cookie").cloned();
+                    guard.set("statusCode".to_owned(), Variant::Number(outcome.response.status.into()));
+                    guard.set("responseUrl".to_owned(), Variant::String(outcome.url.to_string()));
+                    guard.set("redirectList".to_owned(), Variant::Array(outcome.redirects));
+                    guard.set("retry".to_owned(), Variant::Number(0.into()));
+                    if let Some(set_cookie) = set_cookie {
+                        guard.set("responseCookies".to_owned(), extract_cookies(&set_cookie));
+                    }
+                    let sum = js::hash_sum(&Variant::Object(headers.clone()));
+                    let mut headers = headers;
+                    headers.insert("x-node-red-request-node".to_owned(), Variant::String(sum));
+                    guard.set("headers".to_owned(), Variant::Object(headers));
+                    let body = outcome.response.body;
+                    let (payload, warn_json) = match self.ret.as_str() {
+                        "bin" => (Variant::Bytes(body), false),
+                        ret => {
+                            let mut text = String::from_utf8_lossy(&body).into_owned();
+                            if ret == "obj" {
+                                if outcome.response.status == 204 {
+                                    text = "{}".to_owned();
+                                }
+                                match serde_json::from_str::<serde_json::Value>(&text) {
+                                    Ok(value) => (Variant::from(value), false),
+                                    Err(_) => (Variant::String(text), true),
+                                }
+                            } else {
+                                (Variant::String(text), false)
+                            }
+                        }
+                    };
+                    guard.set("payload".to_owned(), payload);
+                    warn_json
+                };
+                if warn_json {
+                    self.warn("httpin.errors.json-error");
                 }
-                Variant::Object(map)
+                if self.count.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    self.status(None, None, None).await;
+                }
+                self.fan_out_one(Envelope { port: 0, msg }, CancellationToken::new()).await
             }
+            Err(err) => {
+                let timed_out = matches!(err.code.as_deref(), Some("ETIMEDOUT" | "ESOCKETTIMEDOUT"));
+                if timed_out {
+                    self.error("common.notification.errors.no-response".to_owned(), msg.clone()).await;
+                    self.status(
+                        Some(StatusFill::Red),
+                        Some(StatusShape::Ring),
+                        Some("common.notification.errors.no-response".to_owned()),
+                    )
+                    .await;
+                } else {
+                    self.error(err.to_string(), msg.clone()).await;
+                    self.status(Some(StatusFill::Red), Some(StatusShape::Ring), err.code.clone()).await;
+                }
+                {
+                    let mut guard = msg.write().await;
+                    guard.set("payload".to_owned(), Variant::String(format!("{err} : {url_text}")));
+                    match &err.code {
+                        Some(code) => guard.set("statusCode".to_owned(), Variant::String(code.clone())),
+                        None => {
+                            guard.remove("statusCode");
+                        }
+                    }
+                }
+                self.count.fetch_sub(1, Ordering::SeqCst);
+                if !self.senderr {
+                    self.fan_out_one(Envelope { port: 0, msg }, CancellationToken::new()).await?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// got: send, follow redirects with the cookie jar, retry once on a digest challenge.
+    async fn perform(&self, mut p: Prepared) -> Result<Outcome, HttpError> {
+        let mut url =
+            url::Url::parse(&p.url).map_err(|e| HttpError::request(e.to_string(), Some("ERR_INVALID_URL")))?;
+        let mut redirects = Vec::new();
+        let mut digest_sent = false;
+        loop {
+            let mut headers = p.headers.clone();
+            let cookie = p.jar.header_for(&url);
+            if !cookie.is_empty() {
+                headers.push(("cookie".to_owned(), cookie));
+            }
+            if p.body.is_some() && !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-length")) {
+                headers.push(("content-length".to_owned(), p.body.as_ref().map(Vec::len).unwrap_or(0).to_string()));
+            }
+            let route = client::Route {
+                tls: p.tls.clone(),
+                servername: p.servername.as_deref(),
+                proxy: p.proxy.as_ref(),
+                insecure_parser: self.insecure_parser,
+                pool: self.pool.as_ref(),
+            };
+            let req = client::Request { method: &p.method, url: &url, headers: &headers, body: p.body.as_deref() };
+            let response =
+                tokio::time::timeout(p.timeout, client::send(&req, &route)).await.map_err(|_| HttpError {
+                    name: "TimeoutError",
+                    message: format!("Timeout awaiting 'request' for {}ms", p.timeout.as_millis()),
+                    code: Some("ETIMEDOUT".to_owned()),
+                })??;
+            let set_cookies: Vec<&str> = response
+                .headers
+                .iter()
+                .filter(|(n, _)| n.eq_ignore_ascii_case("set-cookie"))
+                .map(|(_, v)| v.as_str())
+                .collect();
+            for set_cookie in &set_cookies {
+                p.jar.set(set_cookie, &url);
+            }
+
+            if response.status == 401
+                && !digest_sent
+                && let Some(creds) = &p.digest
+            {
+                let challenge = response.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("www-authenticate"));
+                if let Some((_, challenge)) = challenge {
+                    let mut path = url.path().to_owned();
+                    if let Some(query) = url.query() {
+                        path.push('?');
+                        path.push_str(query);
+                    }
+                    let undefined = |v: &Option<String>| v.clone().unwrap_or_else(|| "undefined".to_owned());
+                    match digest::build_header(
+                        &undefined(&creds.user),
+                        &undefined(&creds.password),
+                        &p.method,
+                        &path,
+                        challenge,
+                    ) {
+                        Ok(value) => {
+                            p.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("authorization"));
+                            p.headers.push(("authorization".to_owned(), value));
+                        }
+                        Err(e) => {
+                            self.warn(&format!("Digest authentication failed: {e}"));
+                            return Ok(Outcome { response, url, redirects });
+                        }
+                    }
+                }
+                digest_sent = true;
+                continue;
+            }
+
+            let location =
+                response.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("location")).map(|(_, v)| v.clone());
+            if let Some(location) = location.filter(|_| p.follow_redirects && REDIRECT_CODES.contains(&response.status))
+            {
+                if redirects.len() >= MAX_REDIRECTS {
+                    return Err(HttpError {
+                        name: "MaxRedirectsError",
+                        message: format!("Redirected {MAX_REDIRECTS} times. Aborting."),
+                        code: Some("ERR_TOO_MANY_REDIRECTS".to_owned()),
+                    });
+                }
+                let next =
+                    url.join(&location).map_err(|e| HttpError::request(e.to_string(), Some("ERR_INVALID_URL")))?;
+                if next.scheme() != "http" && next.scheme() != "https" {
+                    return Err(HttpError::request(format!("Cannot redirect to {next}"), None));
+                }
+                if response.status == 303 && p.method != "GET" && p.method != "HEAD" {
+                    p.method = "GET".to_owned();
+                    p.body = None;
+                    p.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("content-length"));
+                }
+                if next.host_str() != url.host_str() || next.port_or_known_default() != url.port_or_known_default() {
+                    p.headers.retain(|(n, _)| {
+                        !["host", "cookie", "authorization"].iter().any(|h| n.eq_ignore_ascii_case(h))
+                    });
+                }
+                let mut info = VariantObjectMap::new();
+                info.insert("location".to_owned(), Variant::String(location));
+                if !set_cookies.is_empty() {
+                    let list = set_cookies.iter().map(|c| Variant::String((*c).to_owned())).collect();
+                    info.insert("cookies".to_owned(), extract_cookies(&Variant::Array(list)));
+                }
+                redirects.push(Variant::Object(info));
+                url = next;
+                continue;
+            }
+            return Ok(Outcome { response, url, redirects });
         }
     }
 }
 
-#[derive(Debug)]
-struct HttpRequestResponse {
-    status_code: u16,
-    headers: HashMap<String, String>,
+fn js_set(value: &Option<String>) -> bool {
+    value.as_deref().is_some_and(|v| !v.is_empty())
+}
+
+struct Prepared {
     url: String,
-    body: Vec<u8>,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    jar: cookies::Jar,
+    follow_redirects: bool,
+    timeout: Duration,
+    digest: Option<HttpRequestCredentials>,
+    proxy: Option<Proxy>,
+    tls: Arc<rustls::ClientConfig>,
+    servername: Option<String>,
+}
+
+struct Outcome {
+    response: client::Response,
+    url: url::Url,
+    redirects: Vec<Variant>,
+}
+
+/// `opts.headers`: an object whose keys keep their insertion order and case.
+#[derive(Default)]
+struct Headers {
+    entries: Vec<(String, Variant)>,
+    ct_set: String,
+    cl_set: String,
+}
+
+impl Headers {
+    /// `normaliseKnownHeader`: `content-type` and `content-length` are kept in lower case, and
+    /// the case the user gave is restored at the end.
+    fn normalise_known(&mut self, name: &str) -> String {
+        let lower = name.to_lowercase();
+        match lower.as_str() {
+            "content-type" => {
+                self.ct_set = name.to_owned();
+                lower
+            }
+            "content-length" => {
+                self.cl_set = name.to_owned();
+                lower
+            }
+            _ => name.to_owned(),
+        }
+    }
+
+    /// `updateHeader`: replace every key equal but for the case. A falsy value removes it.
+    fn update(&mut self, name: &str, value: Option<Variant>) {
+        self.entries.retain(|(n, _)| n.to_lowercase() != name.to_lowercase());
+        if let Some(value) = value.filter(js::truthy) {
+            self.entries.push((name.to_owned(), value));
+        }
+    }
+
+    /// `opts.headers[name] = value`.
+    fn set(&mut self, name: &str, value: String) {
+        match self.entries.iter_mut().find(|(n, _)| n == name) {
+            Some(entry) => entry.1 = Variant::String(value),
+            None => self.entries.push((name.to_owned(), Variant::String(value))),
+        }
+    }
+
+    /// `opts.headers[name]`, with the exact name.
+    fn get(&self, name: &str) -> Option<Variant> {
+        self.entries.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+    }
+
+    fn remove(&mut self, name: &str) {
+        self.entries.retain(|(n, _)| n != name);
+    }
+
+    /// "revert to user supplied Capitalisation if needed".
+    fn restore_case(&mut self) {
+        for (lower, set) in [("content-type", self.ct_set.clone()), ("content-length", self.cl_set.clone())] {
+            let set = if set.is_empty() {
+                if lower == "content-type" { "Content-Type".to_owned() } else { "Content-Length".to_owned() }
+            } else {
+                set
+            };
+            if set != lower
+                && let Some(value) = self.get(lower)
+            {
+                self.remove(lower);
+                self.entries.push((set, value));
+            }
+        }
+    }
+
+    /// One header line per value: an array gives several lines, as in Node.js.
+    fn into_strings(self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (name, value) in self.entries {
+            match value {
+                Variant::Array(items) => out.extend(items.iter().map(|v| (name.clone(), js::string(v)))),
+                other => out.push((name, js::string(&other))),
+            }
+        }
+        out
+    }
+}
+
+impl Headers {
+    fn default_names() -> Self {
+        Headers { entries: Vec::new(), ct_set: "Content-Type".to_owned(), cl_set: "Content-Length".to_owned() }
+    }
+}
+
+/// The response headers as Node.js `IncomingMessage.headers`: lower-case names, `set-cookie` as
+/// an array, duplicates joined with ", " except the headers Node.js keeps only once.
+fn response_headers(raw: &[(String, String)]) -> VariantObjectMap {
+    const SINGLE: [&str; 18] = [
+        "age",
+        "authorization",
+        "content-length",
+        "content-type",
+        "etag",
+        "expires",
+        "from",
+        "host",
+        "if-modified-since",
+        "if-unmodified-since",
+        "last-modified",
+        "location",
+        "max-forwards",
+        "proxy-authorization",
+        "referer",
+        "retry-after",
+        "server",
+        "user-agent",
+    ];
+    let mut out = VariantObjectMap::new();
+    for (name, value) in raw {
+        let name = name.to_lowercase();
+        match out.get_mut(&name) {
+            None if name == "set-cookie" => {
+                out.insert(name, Variant::Array(vec![Variant::String(value.clone())]));
+            }
+            None => {
+                out.insert(name, Variant::String(value.clone()));
+            }
+            Some(Variant::Array(items)) => items.push(Variant::String(value.clone())),
+            Some(_) if SINGLE.contains(&name.as_str()) => {}
+            Some(Variant::String(existing)) => {
+                let separator = if name == "cookie" { "; " } else { ", " };
+                existing.push_str(separator);
+                existing.push_str(value);
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+/// `extractCookies(setCookie)`: each cookie, with its attributes and its `value`.
+fn extract_cookies(set_cookie: &Variant) -> Variant {
+    let mut out = VariantObjectMap::new();
+    let Variant::Array(items) = set_cookie else {
+        return Variant::Object(out);
+    };
+    for item in items {
+        let Variant::String(text) = item else { continue };
+        let Some(eq) = text.find('=') else { continue };
+        let key = text[..eq].trim();
+        if key.is_empty() {
+            continue;
+        }
+        let mut parsed = cookies::parse(text, true);
+        let value = parsed.shift_remove(key).unwrap_or_default();
+        let mut cookie: VariantObjectMap = parsed.into_iter().map(|(k, v)| (k, Variant::String(v))).collect();
+        cookie.insert("value".to_owned(), Variant::String(value));
+        out.insert(key.to_owned(), Variant::Object(cookie));
+    }
+    Variant::Object(out)
+}
+
+/// The query string fix of upstream: a `%` that does not start an escape becomes `%25`.
+fn escape_stray_percent(url: &str) -> String {
+    let Some((host_path, query)) = url.split_once('?') else {
+        return url.to_owned();
+    };
+    if query.is_empty() {
+        return url.to_owned();
+    }
+    let bytes = query.as_bytes();
+    let mut out = String::with_capacity(query.len());
+    for (i, ch) in query.char_indices() {
+        if ch == '%'
+            && !(bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
+        {
+            out.push_str("%25");
+        } else {
+            out.push(ch);
+        }
+    }
+    format!("{host_path}?{out}")
+}
+
+/// `mustache.render(nodeUrl, msg)`.
+// shortcut: the mustache crate escapes `& < > " '` only, mustache.js also escapes `/ = \``.
+// Port the mustache.js escape table if a URL template needs it.
+fn render_mustache(template: &str, msg: &Msg) -> String {
+    let data = serde_json::to_value(msg).ok().and_then(|v| mustache::to_data(v).ok());
+    match (mustache::compile_str(template), data) {
+        (Ok(compiled), Some(data)) => compiled.render_data_to_string(&data).unwrap_or_else(|_| template.to_owned()),
+        _ => template.to_owned(),
+    }
 }
 
 #[async_trait::async_trait]
@@ -821,34 +957,44 @@ impl FlowNodeBehavior for HttpRequestNode {
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
         while !stop_token.is_cancelled() {
-            tokio::select! {
-                _ = stop_token.cancelled() => {
-                    log::debug!("HTTP request: Stop token cancelled");
-                    break;
-                }
-                msg_result = self.recv_msg(stop_token.clone()) => {
-                    match msg_result {
-                        Ok(msg) => {
-                            if let Err(e) = self.handle_request(msg).await {
-                                log::error!("HTTP request: Error handling request: {e}");
-                            }
-                        }
-                        Err(e) => {
-                            log::error!("HTTP request: Error receiving message: {e}");
-                            break;
-                        }
-                    }
-                }
-            }
+            let cancel = stop_token.clone();
+            with_uow(self.as_ref(), cancel.child_token(), |node, msg| async move { node.handle(msg).await }).await;
         }
-
-        log::debug!("HTTP request: Node stopped");
+        self.status(None, None, None).await;
     }
 }
-
-// Helper functions - removed base64_encode as we use the base64 crate instead
 
 // Credential fields, as `registerType` declares them in `21-httprequest.js`.
 inventory::submit! {
     crate::runtime::credentials::CredentialsDefinition { type_name: "http request", fields: &[("user", "text"), ("password", "password")] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stray_percent_signs_are_escaped() {
+        assert_eq!(escape_stray_percent("http://a/b?a=hello%20there&b=20%"), "http://a/b?a=hello%20there&b=20%25");
+        assert_eq!(escape_stray_percent("http://a/b%zz"), "http://a/b%zz");
+    }
+
+    #[test]
+    fn response_headers_follow_node() {
+        let raw = vec![
+            ("Set-Cookie".to_owned(), "a=1".to_owned()),
+            ("set-cookie".to_owned(), "b=2".to_owned()),
+            ("X-A".to_owned(), "1".to_owned()),
+            ("x-a".to_owned(), "2".to_owned()),
+            ("Content-Type".to_owned(), "text/plain".to_owned()),
+            ("content-type".to_owned(), "text/html".to_owned()),
+        ];
+        let headers = response_headers(&raw);
+        assert_eq!(
+            headers["set-cookie"],
+            Variant::Array(vec![Variant::String("a=1".into()), Variant::String("b=2".into())])
+        );
+        assert_eq!(headers["x-a"], Variant::String("1, 2".into()));
+        assert_eq!(headers["content-type"], Variant::String("text/plain".into()));
+    }
 }

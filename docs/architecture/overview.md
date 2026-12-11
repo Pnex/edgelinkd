@@ -137,7 +137,9 @@ sequenceDiagram
 
 - **D15 Credentials as Upstream, crypto of pnex-rust**: `flows_cred.json` in the Upstream format (AES-256-CTR). The cipher comes from `aws-lc-rs`, the crypto library of pnex-rust. It is in all builds.
 
-Next free number: **D16**.
+- **D16 HTTP client of our own for `http request`**: a HTTP/1.1 client on `httparse` and `rustls` replaces `reqwest`. It keeps the header case of the user and rejects bare LF line ends, as Node.js does. `reqwest` cannot do these two things.
+
+Next free number: **D17**.
 
 ## 6. Remaining work
 

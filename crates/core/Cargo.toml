@@ -78,7 +78,13 @@ notify = { version = "^8.0", optional = true }
 rumqttc = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, optional = true, features = ["rustls-tls-native-roots"] }
 futures-util.workspace = true
-reqwest = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
+httparse = { workspace = true, optional = true }
+md-5 = { workspace = true, optional = true }
+mime_guess = { workspace = true, optional = true }
+httpdate = { workspace = true, optional = true }
 axum.workspace = true
 jsonata-core = { optional = true, workspace = true }
 
@@ -110,7 +116,7 @@ nodes_storage = ["nodes_storage_watch"]
 nodes_file_encodings = ["dep:encoding_rs"]
 file_encodings_legacy = []
 nodes_mqtt = ["rumqttc"]
-nodes_http = ["tokio/net", "reqwest", "urlencoding"]
+nodes_http = ["tokio/net", "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots", "dep:httparse", "dep:md-5", "dep:mime_guess", "dep:httpdate", "urlencoding"]
 nodes_tcp = ["tokio/net"]
 nodes_udp = ["tokio/net", "dep:socket2", "dep:if-addrs"]
 nodes_websocket = ["tokio-tungstenite"]
