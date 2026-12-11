@@ -68,6 +68,12 @@ impl<'js> js::FromJs<'js> for Variant {
                                 message: Some(format!("Failed to create Regex from: '{re_str}'")),
                             }),
                         }
+                    } else if let Some(arr) = jo.as_typed_array::<u8>() {
+                        // A Uint8Array (Node.js `Buffer` is one): QuickJS types it as an object.
+                        match arr.as_bytes() {
+                            Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
+                            None => Err(js::Error::FromJs { from: "Uint8Array", to: "Variant::Bytes", message: None }),
+                        }
                     } else if let Some(buf) = jo.as_array_buffer() {
                         match buf.as_bytes() {
                             Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
@@ -108,7 +114,8 @@ impl<'js> js::IntoJs<'js> for Variant {
 
             Variant::Bool(b) => b.into_js(ctx),
 
-            Variant::Bytes(bytes) => Ok(js::ArrayBuffer::new(ctx.clone(), bytes)?.into_value()),
+            // Node-RED gives a `Buffer`, which is a Uint8Array.
+            Variant::Bytes(bytes) => Ok(js::TypedArray::<u8>::new(ctx.clone(), bytes)?.into_value()),
 
             Variant::Number(num) => {
                 // Integers must be tested before floats: `serde_json::Number::as_f64` also answers
