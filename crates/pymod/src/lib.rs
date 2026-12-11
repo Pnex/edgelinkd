@@ -15,6 +15,7 @@ use pnex_flow_core::runtime::node_log_channel::NodeLogMessage;
 use pnex_flow_core::runtime::status_channel::StatusMessage;
 mod context;
 mod credentials;
+mod flows_util;
 mod json;
 mod proxy;
 mod red_log;
@@ -25,6 +26,10 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_flows_once, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_for_once, m)?)?;
     m.add_function(wrap_pyfunction!(redeploy_flows, m)?)?;
+    m.add_function(wrap_pyfunction!(flows_util::flows_diff_nodes, m)?)?;
+    m.add_function(wrap_pyfunction!(flows_util::flows_parse_config, m)?)?;
+    m.add_function(wrap_pyfunction!(flows_util::flows_diff_configs, m)?)?;
+    m.add_function(wrap_pyfunction!(flows_util::flows_map_env_var_properties, m)?)?;
     m.add_function(wrap_pyfunction!(take_node_logs, m)?)?;
     m.add_function(wrap_pyfunction!(take_debug_messages, m)?)?;
     m.add_function(wrap_pyfunction!(take_status_messages, m)?)?;

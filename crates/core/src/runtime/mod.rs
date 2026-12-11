@@ -5,6 +5,7 @@ pub mod engine;
 pub mod engine_events;
 pub mod eval;
 pub mod flow;
+pub mod flows_util;
 pub mod group;
 pub mod http_registry;
 pub mod model;
