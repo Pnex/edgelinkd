@@ -185,16 +185,21 @@ impl<'js> NodeClass {
     fn send(self, msgs: Value<'js>, cloning: Opt<bool>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let cloning = cloning.unwrap_or(true);
         let async_ctx = ctx.clone();
-        if let Err(err) = self.send_msgs_internal(async_ctx, msgs, cloning) {
-            // TODO report error
-            log::warn!("Failed to send msg(s): {err}");
-        }
-        Ok(())
+        // A message that cannot be converted throws in the script, as in Node-RED.
+        self.send_msgs_internal(async_ctx, msgs, cloning)
+            .map_err(|err| rquickjs::Exception::throw_message(&ctx, &err.to_string()))
     }
 
     #[qjs(skip)]
     fn send_msgs_internal(&self, ctx: Ctx<'js>, msgs: rquickjs::Value<'js>, cloning: bool) -> crate::Result<()> {
-        let node = self.node.upgrade().clone().ok_or(rquickjs::Error::UnrelatedRuntime)? as Arc<dyn FlowNodeBehavior>;
+        let function_node = self.node.upgrade().ok_or(rquickjs::Error::UnrelatedRuntime)?;
+        // Upstream `sendResults`: a value that is not a message is a node error, the others go on.
+        let is_message = |value: &Value<'js>| {
+            value.as_object().is_some_and(|o| !o.is_array() && !o.is_array_buffer() && !o.is_typed_array::<u8>())
+        };
+        let not_a_message =
+            || function_node.publish_node_log("ERROR", "function.error.non-message-returned".to_owned());
+        let node = function_node.clone() as Arc<dyn FlowNodeBehavior>;
 
         // Node-RED `Node.send`: the messages of one call without an id get the same new one.
         let sent_id = Msg::generate_id();
@@ -210,7 +215,12 @@ impl<'js> NodeClass {
                         // The second-level array is msgs in single port.
                         for msg in msgs_in_port.iter() {
                             let msg: Value<'js> = msg?;
-                            if msg.is_object() {
+                            if msg.is_null() || msg.is_undefined() {
+                                continue;
+                            }
+                            if !is_message(&msg) {
+                                not_a_message();
+                            } else {
                                 let msg_value =
                                     if cloning && is_first { util::deep_clone(ctx.clone(), msg)? } else { msg };
                                 is_first = false;
@@ -221,7 +231,7 @@ impl<'js> NodeClass {
                                 msgs_to_send.push(envelope);
                             }
                         }
-                    } else if msgs_in_port.is_object() {
+                    } else if is_message(&msgs_in_port) {
                         // This port has only one msg
                         let msg_value = if cloning && is_first {
                             util::deep_clone(ctx.clone(), msgs_in_port)?
@@ -234,8 +244,8 @@ impl<'js> NodeClass {
                             msg: MsgHandle::new(with_sent_id(Msg::from_js(&ctx, msg_value)?, sent_id)),
                         };
                         msgs_to_send.push(envelope);
-                    } else {
-                        log::warn!("Unknown msg type: {port}");
+                    } else if rquickjs::Coerced::<bool>::from_js(&ctx, msgs_in_port)?.0 {
+                        not_a_message();
                     }
                 }
 
@@ -249,7 +259,9 @@ impl<'js> NodeClass {
                 });
             }
 
-            rquickjs::Type::Object => {
+            _ if msgs.is_null() || msgs.is_undefined() => {}
+
+            rquickjs::Type::Object if is_message(&msgs) => {
                 let immediate = if cloning {
                     Some(MsgHandle::new(with_sent_id(Msg::from_js(&ctx, msgs.clone())?, sent_id)))
                 } else {
@@ -276,7 +288,9 @@ impl<'js> NodeClass {
             }
 
             _ => {
-                return Err(PnexFlowError::InvalidOperation(format!("Unsupported: {:?}", msgs.type_of())).into());
+                if rquickjs::Coerced::<bool>::from_js(&ctx, msgs)?.0 {
+                    not_a_message();
+                }
             }
         }
         Ok(())
