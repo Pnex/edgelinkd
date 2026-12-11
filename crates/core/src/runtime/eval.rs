@@ -265,3 +265,43 @@ fn evaluate_jsonata(
 mod tests {
     // use super::*;
 }
+
+/// Upstream `mapEnvVarProperties` (`flows/util.js`): before a node is built, each string of its
+/// configuration that is exactly `${NAME}` or `$(NAME)` becomes the value of the setting `NAME`.
+/// An unknown name leaves the string as it is. The value keeps its type (number, boolean, ...).
+pub fn map_env_var_properties(value: &mut serde_json::Value, resolve: &dyn Fn(&str) -> Option<Variant>) {
+    match value {
+        serde_json::Value::String(s) => {
+            let name = s
+                .strip_prefix("${")
+                .and_then(|rest| rest.strip_suffix('}'))
+                .or_else(|| s.strip_prefix("$(").and_then(|rest| rest.strip_suffix(')')));
+            if let Some(name) = name.filter(|name| !name.is_empty() && !name.chars().any(char::is_whitespace))
+                && let Some(found) = resolve(name)
+                && let Ok(json) = serde_json::to_value(&found)
+            {
+                *value = json;
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|item| map_env_var_properties(item, resolve)),
+        serde_json::Value::Object(map) => map.values_mut().for_each(|item| map_env_var_properties(item, resolve)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod env_var_properties_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn replaces_whole_env_var_strings_and_keeps_the_type() {
+        let mut config = json!({"a": "${A}", "b": "$(B)", "c": ["x ${A}", "${A}", {"d": "${NONE}"}], "e": "${ A}"});
+        map_env_var_properties(&mut config, &|name| match name {
+            "A" => Some(Variant::String("aa".into())),
+            "B" => Some(Variant::Number(42.into())),
+            _ => None,
+        });
+        assert_eq!(config, json!({"a": "aa", "b": 42, "c": ["x ${A}", "aa", {"d": "${NONE}"}], "e": "${ A}"}));
+    }
+}

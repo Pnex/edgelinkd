@@ -304,7 +304,18 @@ impl Engine {
             );
 
             let global_node = match meta_node.factory {
-                NodeFactory::Global(factory) => factory(self, &global_config, settings)?,
+                NodeFactory::Global(factory) => {
+                    // Upstream `createNode` maps `${NAME}` settings of config nodes too.
+                    // shortcut: from the global settings only, also for a config node in a tab,
+                    // whose flow is not built yet. Resolve from the tab when a user needs it.
+                    let mut global_config = global_config.clone();
+                    let credentials = global_config.rest.as_object_mut().and_then(|rest| rest.remove("credentials"));
+                    crate::runtime::eval::map_env_var_properties(&mut global_config.rest, &|name| self.get_env(name));
+                    if let (Some(credentials), Some(rest)) = (credentials, global_config.rest.as_object_mut()) {
+                        rest.insert("credentials".to_owned(), credentials);
+                    }
+                    factory(self, &global_config, settings)?
+                }
                 _ => {
                     return Err(PnexFlowError::NotSupported(format!(
                         "Must be a global node: Node(id={0}, type='{1}')",

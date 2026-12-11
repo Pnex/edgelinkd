@@ -410,6 +410,7 @@ impl Flow {
                         }
                     }
 
+                    let node_config = &self.map_env_var_properties(node_config);
                     match factory(self, node_state, node_config, settings) {
                         Ok(node) => {
                             log::debug!("------ The node {node} has been built.");
@@ -572,6 +573,35 @@ impl Flow {
 
     pub fn get_env(&self, key: &str) -> Option<Variant> {
         self.inner.envs.evalute_env(key)
+    }
+
+    /// Upstream `createNode`: `${NAME}` settings in the configuration, from the group of the node or
+    /// this flow. The credentials are not mapped.
+    fn map_env_var_properties(&self, node_config: &RedFlowNodeConfig) -> RedFlowNodeConfig {
+        let mut config = node_config.clone();
+        let group = node_config.g.as_ref().and_then(|gid| self.inner.groups.get(gid).map(|g| g.value().clone()));
+        let path = format!("{}/{}", self.get_path(), node_config.id);
+        let resolve = |name: &str| match name {
+            "NR_NODE_ID" => Some(Variant::String(node_config.id.to_string())),
+            "NR_NODE_NAME" => Some(Variant::String(node_config.name.clone())),
+            "NR_NODE_PATH" => Some(Variant::String(path.clone())),
+            _ => match &group {
+                Some(group) => group.get_env(name),
+                None => self.get_env(name),
+            },
+        };
+        let credentials = config.rest.as_object_mut().and_then(|rest| rest.remove("credentials"));
+        crate::runtime::eval::map_env_var_properties(&mut config.rest, &resolve);
+        let mut name = serde_json::Value::String(config.name.clone());
+        crate::runtime::eval::map_env_var_properties(&mut name, &resolve);
+        config.name = match name {
+            serde_json::Value::String(name) => name,
+            other => other.to_string(),
+        };
+        if let (Some(credentials), Some(rest)) = (credentials, config.rest.as_object_mut()) {
+            rest.insert("credentials".to_owned(), credentials);
+        }
+        config
     }
 
     pub async fn start(&self) -> crate::Result<()> {

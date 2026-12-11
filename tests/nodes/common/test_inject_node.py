@@ -221,7 +221,7 @@ class TestInjectNode:
         flows = [
             {"id": "100", "type": "tab"},  # flow 1
             {"id": "1", "z": "100", "type": "inject", "name": "NAME", "once": True, "onceDelay": 0.0, "repeat": "",
-             "topic": "t1", "payload": r"${NR_NODE_NAME}", "payloadType": "env", "wires": [["2"]]},
+             "topic": "t1", "payload": r"${NR_NODE_NAME}", "payloadType": "str", "wires": [["2"]]},
             {"id": "2", "z": "100", "type": "test-once"},
         ]
         injections = []
@@ -236,7 +236,7 @@ class TestInjectNode:
             {"id": "100", "type": "tab"},  # flow 1
             {"id": "0000000000000001", "z": "100", "type": "inject", "name": "NAME",
              "once": True, "onceDelay": 0.0, "repeat": "",
-             "topic": "t1", "payload": r"${NR_NODE_ID}", "payloadType": "env", "wires": [["2"]]},
+             "topic": "t1", "payload": r"${NR_NODE_ID}", "payloadType": "str", "wires": [["2"]]},
             {"id": "2", "z": "100", "type": "test-once"},
         ]
         injections = []
@@ -251,7 +251,7 @@ class TestInjectNode:
             {"id": "100", "type": "tab"},  # flow 1
             {"id": "0000000000000001", "z": "100", "type": "inject", "name": "NAME",
              "once": True, "onceDelay": 0.0, "repeat": "",
-             "topic": "t1", "payload": r"${NR_NODE_PATH}", "payloadType": "env", "wires": [["2"]]},  # CHECKME
+             "topic": "t1", "payload": r"${NR_NODE_PATH}", "payloadType": "str", "wires": [["2"]]},
             {"id": "2", "z": "100", "type": "test-once"},
         ]
         injections = []
@@ -266,7 +266,7 @@ class TestInjectNode:
             {"id": "0000000000000001", "z": "100", "type": "inject", "name": "NAME",
              "once": True, "onceDelay": 0.0, "repeat": "",
              # CHECKME
-             "topic": "t1", "payload": r"${NR_FLOW_NAME}", "payloadType": "env",
+             "topic": "t1", "payload": r"${NR_FLOW_NAME}", "payloadType": "str",
              "wires": [["2"]]},
             {"id": "2", "z": "100", "type": "test-once"},
         ]
@@ -282,7 +282,7 @@ class TestInjectNode:
             {"id": "0000000000000001", "z": "100", "type": "inject", "name": "NAME",
              "once": True, "onceDelay": 0.0, "repeat": "",
              # CHECKME
-             "topic": "t1", "payload": r"${NR_FLOW_ID}", "payloadType": "env",
+             "topic": "t1", "payload": r"${NR_FLOW_ID}", "payloadType": "str",
              "wires": [["2"]]},
             {"id": "2", "z": "100", "type": "test-once"},
         ]
@@ -296,7 +296,7 @@ class TestInjectNode:
         flows = [
             {"id": "100", "type": "tab"},  # flow 1
             {"id": "1", "z": "100", "g": "1000", "type": "inject", "name": "NAME", "once": True, "onceDelay": 0.0, "repeat": "",
-                "topic": "t1", "payload": "${NR_GROUP_NAME}", "payloadType": "env", "wires": [["2"]]},
+                "topic": "t1", "payload": "${NR_GROUP_NAME}", "payloadType": "str", "wires": [["2"]]},
             {"id": "1000", "type": "group", "name": "GROUP", "z": "100"},
             {"id": "2", "z": "100", "type": "test-once"}
         ]
@@ -310,7 +310,7 @@ class TestInjectNode:
         flows = [
             {"id": "100", "type": "tab"},  # flow 1
             {"id": "1", "z": "100", "g": "1000", "type": "inject", "name": "NAME", "once": True, "onceDelay": 0.0, "repeat": "",
-                "topic": "t1", "payload": "${NR_GROUP_ID}", "payloadType": "env", "wires": [["2"]]},
+                "topic": "t1", "payload": "${NR_GROUP_ID}", "payloadType": "str", "wires": [["2"]]},
             {"id": "1000", "type": "group", "name": "GROUP", "z": "100"},
             {"id": "2", "z": "100", "type": "test-once"}
         ]
