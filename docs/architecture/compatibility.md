@@ -96,6 +96,9 @@ Known Out-of-scope features:
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
 | `$moment` in JSONata | expression error |
 | TLS keys and PKCS#12 files encrypted with 3DES, RC2 or RC4 (AES only) | `NotSupported` at the connection. Node.js 18 and later also refuse RC2 and RC4 |
+| Several context stores and no `default` (Node-RED takes the first store) | configuration error at start. The settings table has no order |
+
+Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
 
@@ -106,3 +109,4 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Upgrade to the latest Node-RED release (D12): see `roadmap.md`.
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
+- Admin API context routes (`/context/...`): they return empty data. Connect them to the context manager.

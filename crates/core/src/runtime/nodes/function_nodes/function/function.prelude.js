@@ -1244,3 +1244,116 @@ Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
         intervals.clear();
     }});
 })();
+
+// The context objects of Node-RED `lib/nodes/context/index.js` (`createContext`), over the native
+// contexts. The native side reads and writes the store; this side has the argument forms, the
+// callbacks and the key checks, and makes `flow` and `global` fixed, hidden properties.
+(function () {
+    function validateContextKey(key) {
+        const keys = Array.isArray(key) ? key : [key];
+        if (!keys.length) { return false; }
+        for (const k of keys) {
+            if (typeof k !== "string" || !k.length) { return false; }
+        }
+        return true;
+    }
+
+    function createContext(native) {
+        const obj = {};
+        Object.defineProperties(obj, {
+            get: {
+                value: function (key, storage, callback) {
+                    if (!callback && typeof storage === 'function') {
+                        callback = storage;
+                        storage = undefined;
+                    }
+                    if (callback && typeof callback !== 'function') {
+                        throw new Error("Callback must be a function");
+                    }
+                    if (!validateContextKey(key)) {
+                        const err = Error("Invalid context key");
+                        if (callback) { return callback(err); }
+                        throw err;
+                    }
+                    let result;
+                    try {
+                        result = native.__get(key, storage);
+                    } catch (err) {
+                        if (callback) { return callback(err); }
+                        throw err;
+                    }
+                    if (callback) {
+                        if (Array.isArray(key)) {
+                            callback.apply(null, [undefined].concat(result));
+                        } else {
+                            callback(undefined, result);
+                        }
+                        return;
+                    }
+                    return result;
+                }
+            },
+            set: {
+                value: function (key, value, storage, callback) {
+                    if (!callback && typeof storage === 'function') {
+                        callback = storage;
+                        storage = undefined;
+                    }
+                    if (callback && typeof callback !== 'function') {
+                        throw new Error("Callback must be a function");
+                    }
+                    if (!validateContextKey(key)) {
+                        const err = Error("Invalid context key");
+                        if (callback) { return callback(err); }
+                        throw err;
+                    }
+                    try {
+                        native.__set(key, value, storage);
+                    } catch (err) {
+                        if (callback) { return callback(err); }
+                        throw err;
+                    }
+                    if (callback) { callback(undefined); }
+                }
+            },
+            keys: {
+                value: function (storage, callback) {
+                    if (typeof storage === 'function') {
+                        callback = storage;
+                        storage = undefined;
+                    }
+                    if (callback && typeof callback !== 'function') {
+                        throw new Error("Callback must be a function");
+                    }
+                    let keys;
+                    try {
+                        keys = native.__keys(storage);
+                    } catch (err) {
+                        if (callback) { return callback(err); }
+                        throw err;
+                    }
+                    if (callback) {
+                        callback(undefined, keys);
+                        return;
+                    }
+                    return keys;
+                }
+            }
+        });
+        return obj;
+    }
+
+    const globalContext = createContext(globalThis.__pnex_flowGlobalContext);
+    // Node-RED copies the `functionGlobalContext` values onto the global context object.
+    const seed = globalThis.__pnex_flowGlobalContext.__seed();
+    if (seed && typeof seed === 'object') {
+        for (const key of Object.keys(seed)) { globalContext[key] = seed[key]; }
+    }
+    const flowContext = createContext(globalThis.__pnex_flowFlowContext);
+    const nodeContext = createContext(globalThis.__pnex_flowNodeContext);
+    Object.defineProperty(nodeContext, 'flow', { value: flowContext });
+    Object.defineProperty(nodeContext, 'global', { value: globalContext });
+    globalThis.__pnex_flowGlobalContext = globalContext;
+    globalThis.__pnex_flowFlowContext = flowContext;
+    globalThis.__pnex_flowNodeContext = nodeContext;
+})();

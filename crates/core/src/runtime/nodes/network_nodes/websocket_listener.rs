@@ -37,7 +37,7 @@ impl WebSocketListenerNode {
             type_str: "websocket-listener",
             ordering: config.ordering,
             disabled: config.disabled,
-            context: engine.get_context_manager().new_context(engine.context(), config.id.to_string()),
+            context: engine.get_context_manager().new_context(None, config.id.to_string()),
         };
         Ok(Box::new(Self { base: state, endpoint }))
     }

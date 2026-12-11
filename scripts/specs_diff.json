@@ -228,6 +228,11 @@
         "category": "context storage",
         "nodes": [
             [
+                "context",
+                "context/test_context_index.py",
+                "test/unit/@node-red/runtime/lib/nodes/context/index_spec.js"
+            ],
+            [
                 "localfilesystem",
                 "context/test_localfilesystem_store.py",
                 "test/unit/@node-red/runtime/lib/nodes/context/localfilesystem_spec.js"

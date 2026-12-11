@@ -47,7 +47,7 @@ impl HttpProxyConfigNode {
         config: &RedGlobalNodeConfig,
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn GlobalNodeBehavior>> {
-        let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
+        let context = engine.get_context_manager().new_context(None, config.id.to_string());
         let n = HttpProxyConfigNodeConfig::deserialize(&config.rest)?;
         let credentials = config.rest.get("credentials").map(HttpProxyCredentials::deserialize).transpose()?;
         let node = HttpProxyConfigNode {

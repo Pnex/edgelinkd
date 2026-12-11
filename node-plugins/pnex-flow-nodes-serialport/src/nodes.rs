@@ -35,7 +35,7 @@ impl SerialPortNode {
         _: Option<&config::Config>,
     ) -> Result<Box<dyn GlobalNodeBehavior>> {
         let settings = Settings::parse(&config.rest).map_err(|error| PnexFlowError::invalid_operation(&error))?;
-        let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
+        let context = engine.get_context_manager().new_context(None, config.id.to_string());
         let (commands, receiver) = mpsc::channel(64);
         let (events, _) = broadcast::channel(256);
         Ok(Box::new(Self {

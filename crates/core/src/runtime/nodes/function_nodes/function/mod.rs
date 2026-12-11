@@ -364,8 +364,6 @@ impl FunctionNode {
                 let global = __pnex_flowGlobalContext; 
                 let flow = __pnex_flowFlowContext; 
                 let context = __pnex_flowNodeContext; 
-                context.flow = flow;
-                context.global = global;
                 \n{}\n
             }}
 
@@ -374,8 +372,6 @@ impl FunctionNode {
                 let flow = __pnex_flowFlowContext; 
                 let context = __pnex_flowNodeContext; 
                 let __msgid__ = msg._msgid; 
-                context.flow = flow;
-                context.global = global;
                 \n{}\n
             }}
                 
@@ -383,8 +379,6 @@ impl FunctionNode {
                 let global = __pnex_flowGlobalContext; 
                 let flow = __pnex_flowFlowContext; 
                 let context = __pnex_flowNodeContext; 
-                context.flow = flow;
-                context.global = global;
                 \n{}\n
             }}
             ",

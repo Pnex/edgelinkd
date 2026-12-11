@@ -17,7 +17,7 @@ impl UnknownGlobalNode {
         config: &RedGlobalNodeConfig,
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn GlobalNodeBehavior>> {
-        let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
+        let context = engine.get_context_manager().new_context(None, config.id.to_string());
         let node = Self {
             base: BaseGlobalNodeState {
                 id: config.id,

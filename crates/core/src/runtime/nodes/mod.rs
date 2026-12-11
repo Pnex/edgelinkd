@@ -874,7 +874,7 @@ mod tests {
     fn make_test_node(ports: Vec<Port>) -> Arc<FanOutTestNode> {
         let engine = build_test_engine(json!([{ "id": "100", "type": "tab", "label": "Fan-out test flow" }])).unwrap();
         let flow = engine.get_flow(&"100".parse().expect("valid flow id")).expect("The flow must be loaded");
-        let context = engine.get_context_manager().new_context(engine.context(), "fan-out-test".to_owned());
+        let context = engine.get_context_manager().new_context(None, "fan-out-test".to_owned());
         let (msg_tx, msg_rx) = tokio::sync::mpsc::channel(NODE_MSG_CHANNEL_CAPACITY);
 
         let base = BaseFlowNodeState {

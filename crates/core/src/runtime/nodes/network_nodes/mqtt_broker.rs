@@ -294,7 +294,7 @@ impl MqttBrokerNode {
             name: config.name.clone(),
             type_str: "mqtt-broker",
             ordering: config.ordering,
-            context: engine.get_context_manager().new_context(engine.context(), config.id.to_string()),
+            context: engine.get_context_manager().new_context(None, config.id.to_string()),
             disabled: config.disabled,
         };
         let node = MqttBrokerNode {

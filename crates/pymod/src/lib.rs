@@ -27,6 +27,9 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(take_debug_messages, m)?)?;
     m.add_function(wrap_pyfunction!(take_status_messages, m)?)?;
     m.add_class::<context::PyContextStore>()?;
+    m.add_class::<context::PyContextManager>()?;
+    m.add_class::<context::PyContext>()?;
+    m.add_function(wrap_pyfunction!(context::take_context_store_calls, m)?)?;
     m.add_class::<credentials::PyCredentials>()?;
     m.add_function(wrap_pyfunction!(proxy::proxy_for_url, m)?)?;
 

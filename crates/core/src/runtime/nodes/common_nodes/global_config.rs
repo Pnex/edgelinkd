@@ -31,7 +31,7 @@ impl GlobalConfigNode {
             engine.add_envs(&envs);
         }
 
-        let context = engine.get_context_manager().new_context(engine.context(), config.id.to_string());
+        let context = engine.get_context_manager().new_context(None, config.id.to_string());
         let node = Self {
             base: BaseGlobalNodeState {
                 id: config.id,

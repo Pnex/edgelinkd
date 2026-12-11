@@ -1,11 +1,12 @@
-use rquickjs::{Ctx, Function, IntoJs, Value, class::Trace};
-use rquickjs::{Exception, prelude::*};
+use rquickjs::{Array, Ctx, Exception, IntoJs, Value, class::Trace, prelude::*};
 
 use crate::runtime::context::Context as RedContext;
 use crate::utils::async_util::SyncWaitableFuture;
 
 use super::{UndefinableVariant, Variant};
 
+/// The native side of a context object. The prelude wraps it in the object of Node-RED's
+/// `createContext` (argument forms, callbacks, key checks), which user code sees.
 #[derive(Clone, Trace)]
 #[rquickjs::class(frozen)]
 pub(super) struct ContextClass {
@@ -17,6 +18,22 @@ unsafe impl<'js> rquickjs::JsLifetime<'js> for ContextClass {
     type Changed<'to> = ContextClass;
 }
 
+fn store_name(store: Opt<Value<'_>>) -> rquickjs::Result<Option<String>> {
+    match store.0 {
+        Some(value) if value.is_string() => Ok(Some(value.get()?)),
+        _ => Ok(None),
+    }
+}
+
+fn throw(ctx: &Ctx<'_>, err: anyhow::Error) -> rquickjs::Error {
+    Exception::throw_message(ctx, &err.to_string())
+}
+
+/// A JavaScript value to store: `undefined` is `None`, which deletes the key.
+fn to_value(value: Value<'_>) -> rquickjs::Result<Option<Variant>> {
+    if value.is_undefined() { Ok(None) } else { Ok(Some(value.get()?)) }
+}
+
 #[allow(non_snake_case)]
 #[rquickjs::methods]
 impl ContextClass {
@@ -25,110 +42,69 @@ impl ContextClass {
         ContextClass { red_ctx }
     }
 
-    #[qjs(rename = "get")]
-    pub fn get<'js>(
-        self,
-        keys: Value<'js>,
-        store: Opt<rquickjs::String<'js>>,
-        cb: Opt<Function<'js>>,
-        ctx: Ctx<'js>,
-    ) -> rquickjs::Result<Value<'js>> {
-        let keys: String = keys.get()?;
-
-        if let Some(cb) = cb.0 {
-            let async_ctx = ctx.clone();
-            // User provides the callback, we do it in async
-            ctx.spawn(async move {
-                let store = store.0.and_then(|x| x.get::<String>().ok());
-                match self.red_ctx.get_one(store.as_deref(), keys.as_ref(), &[]).await {
-                    Some(ctx_value) => {
-                        let args = (Value::new_undefined(async_ctx.clone()), ctx_value.into_js(&async_ctx));
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                    None => {
-                        let args = (Value::new_undefined(async_ctx.clone()), Value::new_undefined(async_ctx.clone()));
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                }
-            });
-            Ok(Value::new_undefined(ctx.clone()))
+    /// `get(key)` or `get([keys])`, in one store. Throws on a store error.
+    #[qjs(rename = "__get")]
+    pub fn get<'js>(self, keys: Value<'js>, store: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let store = store_name(store)?;
+        if keys.is_array() {
+            let keys: Vec<String> = keys.get()?;
+            let values = async move { self.red_ctx.get_values(&keys, store.as_deref()).await }
+                .wait()
+                .map_err(|e| throw(&ctx, e))?;
+            let array = Array::new(ctx.clone())?;
+            for (index, value) in values.into_iter().enumerate() {
+                array.set(index, UndefinableVariant(value).into_js(&ctx)?)?;
+            }
+            Ok(array.into_value())
         } else {
-            // No callback, we do it in sync
-            let store = store.0.and_then(|x| x.get::<String>().ok());
-            let ctx_value = async move { self.red_ctx.get_one(store.as_deref(), keys.as_ref(), &[]).await }.wait();
-            UndefinableVariant(ctx_value).into_js(&ctx)
+            let key: String = keys.get()?;
+            let value = async move { self.red_ctx.get_value(&key, store.as_deref(), &[]).await }
+                .wait()
+                .map_err(|e| throw(&ctx, e))?;
+            UndefinableVariant(value).into_js(&ctx)
         }
     }
 
-    #[qjs(rename = "set")]
+    /// `set(key, value)` or `set([keys], [values])`, in one store. Throws on a store error.
+    #[qjs(rename = "__set")]
     pub fn set<'js>(
         self,
         keys: Value<'js>,
-        values: Value<'js>,
-        store: Opt<rquickjs::String<'js>>,
-        cb: Opt<Function<'js>>,
+        value: Value<'js>,
+        store: Opt<Value<'js>>,
         ctx: Ctx<'js>,
     ) -> rquickjs::Result<()> {
-        let keys: String = keys.get()?;
-        let values: Variant = values.get()?;
-
-        if let Some(cb) = cb.0 {
-            let async_ctx = ctx.clone();
-            // User provides the callback, we do it in async
-            ctx.spawn(async move {
-                let store = store.0.and_then(|x| x.get::<String>().ok());
-                match self.red_ctx.set_one(store.as_deref(), keys.as_ref(), Some(values), &[]).await {
-                    Ok(()) => {
-                        let args = (Value::new_undefined(async_ctx.clone()),);
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                    Err(e) => {
-                        let args = (Exception::from_message(async_ctx.clone(), &e.to_string()).into_js(&async_ctx),);
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                }
-            });
-        } else {
-            // No callback, we do it in sync
-            let store = store.0.and_then(|x| x.get::<String>().ok());
-            async move { self.red_ctx.set_one(store.as_deref(), keys.as_ref(), Some(values), &[]).await }
+        let store = store_name(store)?;
+        if keys.is_array() {
+            let keys: Vec<String> = keys.get()?;
+            // Node-RED `memory.js`: a value that is not an array is the value of the first key.
+            let values = match value.as_array() {
+                Some(array) => array.iter::<Value>().map(|v| to_value(v?)).collect::<rquickjs::Result<Vec<_>>>()?,
+                None => vec![to_value(value)?],
+            };
+            async move { self.red_ctx.set_values(&keys, &values, store.as_deref()).await }
                 .wait()
-                .map_err(|e| ctx.throw(format!("{e}").into_js(&ctx).unwrap()))?;
+                .map_err(|e| throw(&ctx, e))
+        } else {
+            let key: String = keys.get()?;
+            let value = to_value(value)?;
+            async move { self.red_ctx.set_value(&key, value, store.as_deref(), &[]).await }
+                .wait()
+                .map_err(|e| throw(&ctx, e))
         }
-        Ok(())
     }
 
-    #[qjs(rename = "keys")]
-    pub fn keys<'js>(
-        self,
-        store: Opt<rquickjs::String<'js>>,
-        cb: Opt<Function<'js>>,
-        ctx: Ctx<'js>,
-    ) -> rquickjs::Result<Value<'js>> {
-        let async_ctx = ctx.clone();
-        if let Some(cb) = cb.0 {
-            // User provides the callback, we do it in async
-            ctx.spawn(async move {
-                let store = store.0.and_then(|x| x.get::<String>().ok());
-                match self.red_ctx.keys(store.as_deref()).await {
-                    Some(ctx_keys) => {
-                        let args = (Value::new_undefined(async_ctx.clone()), ctx_keys.into_js(&async_ctx));
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                    None => {
-                        let args = (Value::new_undefined(async_ctx.clone()), Value::new_undefined(async_ctx.clone()));
-                        cb.call::<_, ()>(args).unwrap();
-                    }
-                }
-            });
-            Ok(Value::new_undefined(ctx.clone()))
-        } else {
-            // No callback, we do it in sync
-            let store = store.0.and_then(|x| x.get::<String>().ok());
-            match async move { self.red_ctx.keys(store.as_deref()).await }.wait() {
-                Some(ctx_keys) => ctx_keys.into_js(&ctx),
-                None => Ok(Value::new_undefined(ctx.clone())),
-            }
-        }
+    /// `keys()`, in one store. Throws on a store error.
+    #[qjs(rename = "__keys")]
+    pub fn keys<'js>(self, store: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let store = store_name(store)?;
+        let keys = async move { self.red_ctx.keys_of(store.as_deref()).await }.wait().map_err(|e| throw(&ctx, e))?;
+        keys.into_js(&ctx)
+    }
+
+    /// `functionGlobalContext`, for the global context.
+    #[qjs(rename = "__seed")]
+    pub fn seed<'js>(self, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        UndefinableVariant(self.red_ctx.seed()).into_js(&ctx)
     }
 }

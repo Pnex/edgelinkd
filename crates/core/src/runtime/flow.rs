@@ -284,7 +284,9 @@ impl Flow {
         };
         let envs = envs_builder.build();
 
-        let context = engine.get_context_manager().new_context(engine.context(), flow_config.id.to_string());
+        // `$parent` in a subflow names the context of the flow that holds the subflow instance.
+        let parent_context = subflow_instance.as_ref().and_then(|x| x.flow()).map(|f| f.context().clone());
+        let context = engine.get_context_manager().new_context(parent_context.as_ref(), flow_config.id.to_string());
         let args = FlowSettings::load(options)?;
 
         let inner_flow = InnerFlow {
@@ -752,9 +754,7 @@ impl Flow {
             .build();
         // Node-RED scopes a node context as `"<node id>:<flow id>"`, which is also what decides
         // where a persistent store files it (see `runtime::context::localfilesystem`).
-        let context = engine
-            .get_context_manager()
-            .new_context(&self.inner.context, format!("{}:{}", node_config.id, self.inner.id));
+        let context = engine.get_context_manager().new_context(None, format!("{}:{}", node_config.id, self.inner.id));
 
         Ok(BaseFlowNodeState {
             id: node_config.id,
