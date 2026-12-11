@@ -501,16 +501,14 @@ impl FlowNodeBehavior for MqttOutNode {
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
         while !stop_token.is_cancelled() {
             let node = self.clone();
+            let stop = stop_token.clone();
 
             with_uow(node.as_ref(), stop_token.clone(), |node, msg| async move {
                 let msg_guard = msg.read().await;
-
-                match node.handle_action(&msg_guard).await {
-                    Ok(()) => {
-                        // Success - message handled
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
+                // A publish waits for the broker connection: a stop must not wait for it too.
+                tokio::select! {
+                    result = node.handle_action(&msg_guard) => result,
+                    _ = stop.cancelled() => Err(crate::PnexFlowError::TaskCancelled.into()),
                 }
             })
             .await;
