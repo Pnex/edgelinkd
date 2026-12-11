@@ -2,7 +2,7 @@ use super::*;
 
 impl Engine {
     pub async fn start(&self) -> crate::Result<()> {
-        log::info!("-- Starting engine...");
+        crate::runtime::red_log::info("Starting flows");
         let mut shutdown_lock = self.inner.shutdown.try_write()?;
         if !(*shutdown_lock) {
             return Err(PnexFlowError::invalid_operation("already started."));
@@ -32,7 +32,7 @@ impl Engine {
         }
 
         *shutdown_lock = false;
-        log::info!("-- All flows started.");
+        crate::runtime::red_log::info("Started flows");
         Ok(())
     }
 
@@ -41,7 +41,7 @@ impl Engine {
         if *shutdown_lock {
             return Err(PnexFlowError::invalid_operation("not started."));
         }
-        log::info!("-- Stopping engine...");
+        crate::runtime::red_log::info("Stopping flows");
 
         self.inner.stop_token.read().await.cancel();
         self.inner.request_sessions.close_all();
@@ -57,7 +57,7 @@ impl Engine {
 
         *shutdown_lock = true;
         self.publish_event(EngineEvent::EngineStopped);
-        log::info!("-- Engine flows stopped.");
+        crate::runtime::red_log::info("Stopped flows");
         Ok(())
     }
 

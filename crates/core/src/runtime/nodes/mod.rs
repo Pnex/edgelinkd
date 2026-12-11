@@ -405,6 +405,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     async fn recv_msg(&self, stop_token: CancellationToken) -> crate::Result<MsgHandle> {
         let msg = self.get_base().msg_rx.recv_msg(stop_token).await?;
         self.get_base().metrics.received();
+        self.red_metric("receive", &msg).await;
         if self.get_base().on_received.receiver_count() > 0 {
             self.get_base().on_received.send(msg.clone())?;
         }
@@ -413,6 +414,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
 
     async fn notify_uow_completed(&self, msg: MsgHandle, cancel: CancellationToken) {
         self.get_base().metrics.completed();
+        self.red_metric("done", &msg).await;
         let (node_id, flow) = { (self.id(), self.get_base().flow.upgrade()) };
         if let Some(flow) = flow {
             flow.notify_node_uow_completed(&node_id, msg, cancel).await;
@@ -438,6 +440,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
         }
 
         let port = &self.get_base().ports[envelope.port];
+        self.red_metric("send", &envelope.msg).await;
 
         let msgs = envelope.msg.fan_copies(port.wires.len()).await;
         for (wire, msg_to_send) in port.wires.iter().zip(msgs) {
@@ -517,7 +520,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
             false
         };
         if !handled {
-            log::error!("[{}:{}] {}", self.type_str(), self.name(), log_message);
+            self.red_log(crate::runtime::red_log::ERROR, log_message);
         }
     }
 
@@ -525,15 +528,11 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     /// receive a message that has only `error`.
     async fn report_error_text(&self, log_message: String, cancel: CancellationToken) {
         self.publish_node_log("ERROR", log_message.clone());
-        let node = self.flow().and_then(|flow| flow.get_node_by_id(&self.id()).map(|node| (flow, node)));
-        let handled = match node {
-            Some((flow, node)) => {
-                flow.handle_error(node.as_ref(), &log_message, None, None, cancel).await.unwrap_or(false)
-            }
-            None => false,
-        };
-        if !handled {
-            log::error!("[{}:{}] {}", self.type_str(), self.name(), log_message);
+        // The log line went out with the node log event above: only the catch nodes are left.
+        if let Some((flow, node)) =
+            self.flow().and_then(|flow| flow.get_node_by_id(&self.id()).map(|node| (flow, node)))
+        {
+            let _ = flow.handle_error(node.as_ref(), &log_message, None, None, cancel).await;
         }
     }
 
@@ -546,8 +545,41 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     ///
     /// Node-RED records these as `{level, id, type, msg, path}` and its mocha helper exposes them as
     /// `helper.log()`, which is what the ported specs assert on; the editor's console view shows the
-    /// same data. The human-readable line is written separately through the `log` crate.
+    /// same data. The line goes to the Node-RED log too (`red_log`), as `Node.log` does.
+    /// Upstream `Node.metric(event, msg)`, called on receive, send and done when a logger reports
+    /// metrics.
+    async fn red_metric(&self, event: &str, msg: &MsgHandle) {
+        if crate::runtime::red_log::metric() {
+            let msgid = msg.read().await.get("_msgid").and_then(|id| id.as_str().map(str::to_owned));
+            crate::runtime::red_log::node_metric(
+                &self.id().to_string(),
+                self.type_str(),
+                event,
+                msgid.as_deref(),
+                None,
+            );
+        }
+    }
+
+    /// Upstream `Node._log`: a message of this node to the Node-RED log.
+    fn red_log(&self, level: u8, msg: String) {
+        let mut log_msg = crate::runtime::red_log::LogMsg::new();
+        log_msg.insert("level".to_owned(), level.into());
+        log_msg.insert("msg".to_owned(), msg.into());
+        log_msg.insert("id".to_owned(), self.id().to_string().into());
+        log_msg.insert("type".to_owned(), self.type_str().into());
+        if !self.name().is_empty() {
+            log_msg.insert("name".to_owned(), self.name().into());
+        }
+        if let Some(flow) = self.flow() {
+            log_msg.insert("z".to_owned(), flow.id().to_string().into());
+            log_msg.insert("path".to_owned(), flow.get_path().into());
+        }
+        crate::runtime::red_log::log(log_msg);
+    }
+
     fn publish_node_log(&self, level: &str, msg: String) {
+        self.red_log(crate::runtime::red_log::level_of(level), msg.clone());
         if let Some(flow) = self.flow()
             && let Some(engine) = flow.engine()
         {

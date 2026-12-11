@@ -298,28 +298,22 @@ impl<'js> NodeClass {
 
     fn log(&self, text: Value<'js>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
-        let name = &node.get_base().name;
         let text = Self::log_text(&text, &ctx)?;
-        log::info!("[function:{}] {}", name, text);
         node.publish_node_log("INFO", text);
         Ok(())
     }
 
     fn warn(&self, text: Value<'js>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
-        let name = &node.get_base().name;
         let text = Self::log_text(&text, &ctx)?;
-        log::warn!("[function:{}] {}", name, text);
         node.publish_node_log("WARN", text);
         Ok(())
     }
 
     fn error(&self, text: Value<'js>, msg: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
-        let name = &node.get_base().name;
         // Node-RED: `logMessage = logMessage || ""`.
         let text = if text.is_null() || text.is_undefined() { String::new() } else { Self::log_text(&text, &ctx)? };
-        log::error!("[function:{}] {}", name, text);
         node.publish_node_log("ERROR", text.clone());
 
         // `node.error(err, msg)` reports through the flow as well, so a `catch` node sees the
@@ -342,18 +336,14 @@ impl<'js> NodeClass {
 
     fn debug(&self, text: Value<'js>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
-        let name = &node.get_base().name;
         let text = Self::log_text(&text, &ctx)?;
-        log::debug!("[function:{}] {}", name, text);
         node.publish_node_log("DEBUG", text);
         Ok(())
     }
 
     fn trace(&self, text: Value<'js>, ctx: Ctx<'js>) -> rquickjs::Result<()> {
         let node = self.node.upgrade().ok_or(rquickjs::Error::Exception)?;
-        let name = &node.get_base().name;
         let text = Self::log_text(&text, &ctx)?;
-        log::trace!("[function:{}] {}", name, text);
         node.publish_node_log("TRACE", text);
         Ok(())
     }

@@ -158,6 +158,9 @@ impl Engine {
         // need host settings read `std::env` themselves, out of user reach.
         let envs = RedEnvStoreBuilder::default().build();
 
+        // Node-RED `log.init(settings)`: the `logging` settings.
+        crate::runtime::red_log::init_from_config(elcfg.as_ref())?;
+
         let mut ctx_builder = ContextManagerBuilder::new();
         if let Some(ref cfg) = elcfg {
             let _ = ctx_builder.with_config(cfg)?; // Load the section in the configuration

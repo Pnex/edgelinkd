@@ -17,6 +17,7 @@ mod context;
 mod credentials;
 mod json;
 mod proxy;
+mod red_log;
 
 #[pymodule]
 fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -33,6 +34,19 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(context::take_context_store_calls, m)?)?;
     m.add_class::<credentials::PyCredentials>()?;
     m.add_function(wrap_pyfunction!(proxy::proxy_for_url, m)?)?;
+    for f in [
+        wrap_pyfunction!(red_log::log_init, m)?,
+        wrap_pyfunction!(red_log::log_log, m)?,
+        wrap_pyfunction!(red_log::log_level, m)?,
+        wrap_pyfunction!(red_log::log_metric, m)?,
+        wrap_pyfunction!(red_log::log_capture, m)?,
+        wrap_pyfunction!(red_log::log_add_recorder, m)?,
+        wrap_pyfunction!(red_log::log_remove_recorder, m)?,
+        wrap_pyfunction!(red_log::log_recorded, m)?,
+        wrap_pyfunction!(red_log::node_metric, m)?,
+    ] {
+        m.add_function(f)?;
+    }
 
     let stderr = log4rs::append::console::ConsoleAppender::builder()
         .target(log4rs::append::console::Target::Stderr)

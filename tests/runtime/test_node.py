@@ -7,7 +7,7 @@ tests drive that object through flows, and observe the flow side (`catch`, `comp
 nodes, node logs) where upstream reads its stubs.
 
 Not ported, because PNeX Flow does not have the feature yet: the message hooks (`RED.hooks`:
-`onReceive`, `postReceive`, `onComplete`) and the metric log events (`Node.metric`).
+`onReceive`, `postReceive`, `onComplete`).
 """
 
 import pytest
@@ -314,3 +314,31 @@ class TestNode:
         @pytest.mark.it('publishes status for plain number')
         async def test_status_number(self):
             assert await self._status('123') == {"text": "123"}
+
+    @pytest.mark.describe('#metric')
+    class TestMetric:
+        """`Node.metric` is the Rust `red_log::node_metric`, driven through the bridge; a recording
+        log handler takes the place of the sinon stub of `Log.log`."""
+
+        @pytest.mark.it('produces a metric message')
+        def test_metric_message(self):
+            recorder = pnex_flow.log_add_recorder()
+            try:
+                pnex_flow.node_metric("123", "abc", "test.metric", {"payload": "foo", "_msgid": "987654321"}, "15mb")
+                [loginfo] = pnex_flow.log_recorded(recorder)
+            finally:
+                pnex_flow.log_remove_recorder(recorder)
+            loginfo.pop("timestamp")
+            assert loginfo == {"value": "15mb", "level": 99, "nodeid": "123", "event": "node.abc.test.metric",
+                               "msgid": "987654321"}
+
+    @pytest.mark.describe('#metric')
+    class TestMetricValue:
+
+        @pytest.mark.it('returns metric value if eventname undefined')
+        def test_metric_enabled(self):
+            assert isinstance(pnex_flow.node_metric("123", "abc", None, {"payload": "foo"}, "15mb"), bool)
+
+        @pytest.mark.it('returns not defined if eventname defined')
+        def test_metric_event(self):
+            assert pnex_flow.node_metric("123", "abc", "info", {"payload": "foo", "_msgid": "987654321"}, "15mb") is None

@@ -28,6 +28,7 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Upstream**: the pinned Node-RED checkout `3rd-party/node-red`. It is the behaviour reference.
 - **Spec test**: one upstream mocha `it()` test, ported to pytest in `tests/`.
 - **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
+- **Node-RED log**: the log of the Nodes and of the Engine, filtered by the `logging` settings, as Upstream `@node-red/util/lib/log.js` (`crates/core/src/runtime/red_log.rs`).
 
 ```mermaid
 ---
@@ -110,6 +111,31 @@ sequenceDiagram
 
 **Danger:** Keep `.config.runtime.json` with `flows_cred.json`. Without the generated key, the Credentials cannot be decrypted and are lost.
 
+### 3.5 Node-RED log
+
+The Nodes and the Engine write their messages to the Node-RED log (D17). Rust internals write to the `log` crate only.
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    node[Node: log, warn, error] --> redlog[Node-RED log]
+    engine[Engine: start, stop] --> redlog
+    redlog -->|logging.console filter| console[Console logger]
+    redlog --> handler[Rust handlers]
+    console -->|target node-red| logcrate[log crate]
+    logcrate --> host[log4rs or the pnex-rust logger]
+```
+
+1. The Engine reads the `logging` settings when it loads. `console` is the console logger, with `level` (`off`, `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `audit`, `metric`), `metrics` and `audit`. An unknown level is `info`.
+2. A logger other than `console` needs a `handler`. Upstream gives a JavaScript function. PNeX Flow fails with `NotSupported` for a `handler`, and ignores a logger without one, as Upstream.
+3. The console logger formats the Upstream line, for example `11 Dec 14:30:00 - [info] [function:name] text`. It writes the line to the `log` crate with the target `node-red`.
+4. The `pnex-flow` binary prints the target `node-red` as it is, on stderr. `--verbose 0` stops it. A `log_path` file of log4rs must let the target through.
+5. When a logger reports metrics, each Node logs `node.<type>.receive`, `node.<type>.send` and `node.<type>.done`.
+6. The Editor settings do not contain `logging`, as in Upstream.
+
 ## 4. Requirements
 
 1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
@@ -139,7 +165,9 @@ sequenceDiagram
 
 - **D16 HTTP client of our own for `http request`**: a HTTP/1.1 client on `httparse` and `rustls` replaces `reqwest`. It keeps the header case of the user and rejects bare LF line ends, as Node.js does. `reqwest` cannot do these two things.
 
-Next free number: **D17**.
+- **D17 One Node-RED log, through the `log` crate**: the Node-RED log filters with the `logging` settings, then writes the Upstream line to the `log` crate (target `node-red`). The host prints it once. The stdout of pnex-rust stays free for its events.
+
+Next free number: **D18**.
 
 ## 6. Remaining work
 

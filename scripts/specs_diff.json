@@ -258,6 +258,11 @@
                 "test/unit/@node-red/util/lib/events_spec.js"
             ],
             [
+                "@node-red/util/log",
+                "util/test_log.py",
+                "test/unit/@node-red/util/lib/log_spec.js"
+            ],
+            [
                 "@node-red/util/i18n",
                 "util/test_i18n.py",
                 "test/unit/@node-red/util/lib/i18n_spec.js"

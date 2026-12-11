@@ -187,7 +187,6 @@ pub struct RedSystemSettings {
     #[serde(rename = "editorTheme")]
     pub editor_theme: EditorTheme,
     pub context: ContextConfig,
-    pub logging: LoggingConfig,
     #[serde(default)]
     pub libraries: Vec<LibraryEntry>,
 }
@@ -293,19 +292,6 @@ pub struct ContextConfig {
     pub stores: Vec<String>,
 }
 
-/// Logging configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LoggingConfig {
-    pub console: ConsoleLogging,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConsoleLogging {
-    pub level: String,
-    pub metrics: bool,
-    pub audit: bool,
-}
-
 /// API error response
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiError {
@@ -330,7 +316,6 @@ impl Default for RedSystemSettings {
             ui_port: 1880,
             editor_theme: EditorTheme::default(),
             context: ContextConfig::default(),
-            logging: LoggingConfig::default(),
             libraries: Vec::<LibraryEntry>::default(),
         }
     }
@@ -365,12 +350,6 @@ impl Default for EditorTheme {
 impl Default for ContextConfig {
     fn default() -> Self {
         Self { default: "default".to_string(), stores: vec!["default".to_string()] }
-    }
-}
-
-impl Default for LoggingConfig {
-    fn default() -> Self {
-        Self { console: ConsoleLogging { level: "info".to_string(), metrics: false, audit: false } }
     }
 }
 
