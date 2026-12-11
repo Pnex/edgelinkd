@@ -52,10 +52,10 @@ tasks:
       - cargo clippy --all-features --tests --all
 
   specs:
-    desc: Regenerate the spec coverage report (tests/REDNODES-SPECS-DIFF.svg)
+    desc: Regenerate the spec coverage report (tests/REDNODES-SPECS-DIFF.md)
     deps: [build]
     cmds:
-      - uv run python scripts/specs_diff.py "{{.ROOT_DIR}}/3rd-party/node-red" --svg-output tests/REDNODES-SPECS-DIFF.svg
+      - PNEX_FLOW_FILE_ENCODINGS_LEGACY=1 uv run python scripts/specs_diff.py "{{.ROOT_DIR}}/3rd-party/node-red" -o tests/REDNODES-SPECS-DIFF.md --no-fail
 
   docs:lint:
     desc: Lint the docs (ASD-STE100, Vale)

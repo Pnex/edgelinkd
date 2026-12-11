@@ -11,10 +11,8 @@ import subprocess
 import sys
 import tempfile
 import platform
-from math import ceil, sqrt
 from pathlib import Path
 from datetime import datetime, timezone
-from xml.sax.saxutils import escape as xml_escape
 
 from colorama import init as colorama_init
 from colorama import Fore
@@ -323,165 +321,17 @@ def generate_markdown_table(rows):
     return table
 
 
-def _split_layout(items, x, y, width, height):
-    """Lay out weighted items with recursive, deterministic rectangles.
-
-    This is a compact slice-and-dice treemap. It keeps the hierarchy visible while leaving
-    each node enough room for its grid of leaf squares.
-    """
-    if not items:
-        return []
-    if len(items) == 1:
-        return [(items[0][0], x, y, width, height)]
-
-    total = sum(item[1] for item in items) or len(items)
-    target = total / 2
-    running = 0
-    split_at = 1
-    best_distance = float("inf")
-    for index, item in enumerate(items[:-1], start=1):
-        running += item[1]
-        distance = abs(target - running)
-        if distance < best_distance:
-            best_distance = distance
-            split_at = index
-
-    first = items[:split_at]
-    second = items[split_at:]
-    first_weight = sum(item[1] for item in first)
-    ratio = first_weight / total
-    if width >= height:
-        first_width = width * ratio
-        return (
-            _split_layout(first, x, y, first_width, height)
-            + _split_layout(second, x + first_width, y, width - first_width, height)
-        )
-    first_height = height * ratio
-    return (
-        _split_layout(first, x, y, width, first_height)
-        + _split_layout(second, x, y + first_height, width, height - first_height)
-    )
-
-
-def _test_grid_layout(count, x, y, width, height):
-    if count <= 0:
-        return []
-    gap = 1.0
-    available_width = max(width - gap, 1)
-    available_height = max(height - gap, 1)
-    columns = max(1, ceil(sqrt(count * available_width / available_height)))
-    rows = ceil(count / columns)
-    side = max(1, min(
-        (available_width - gap * (columns - 1)) / columns,
-        (available_height - gap * (rows - 1)) / rows,
-    ))
-    cells = []
-    for index in range(count):
-        column = index % columns
-        row = index // columns
-        cells.append((x + column * (side + gap), y + row * (side + gap), side))
-    return cells
-
-
-def _svg_text(text, x, y, size, fill="#263238", weight="normal", anchor="start"):
-    return (
-        f'<text x="{x:.2f}" y="{y:.2f}" font-family="system-ui,Segoe UI,sans-serif" '
-        f'font-size="{size}px" fill="{fill}" font-weight="{weight}" text-anchor="{anchor}">'
-        f"{xml_escape(str(text))}</text>"
-    )
-
-
-def generate_svg(report, totals, width=1800, height=1100):
-    """Generate a self-contained nested-squares SVG for a report."""
-    margin = 28
-    header_height = 92
-    chart_x = margin
-    chart_y = header_height
-    chart_width = width - margin * 2
-    chart_height = height - header_height - margin
-    category_items = [
-        (category["category"], sum(len(node["specs"]) for node in category["nodes"]) or 1)
-        for category in report
-    ]
-    category_rects = {item[0]: item[1:] for item in _split_layout(category_items, chart_x, chart_y, chart_width, chart_height)}
-    parts = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
-        'role="img" aria-labelledby="title description">',
-        '<title id="title">Node-RED specification coverage</title>',
-        '<desc id="description">Nested squares: each small square is one it test; frames group categories and nodes.</desc>',
-        f'<rect width="{width}" height="{height}" fill="#f5f7f9"/>',
-        _svg_text("Node-RED specification coverage", margin, 34, 26, weight="700"),
-        _svg_text(
-            f'{totals["covered"]} covered, {totals["skipped"]} skipped / {totals["js"]} upstream tests '
-            f'({totals["covered"] / totals["js"]:.1%} of upstream)',
-            margin,
-            64,
-            16,
-            fill="#546e7a",
-        ) if totals["js"] else _svg_text("No upstream tests found", margin, 64, 16, fill="#546e7a"),
-    ]
-
-    legend_x = width - margin
-    legend_y = 30
-    legend_entries = [("covered", "Covered"), ("skipped", "Skipped"), ("missing", "Missing"), ("extra", "Extra")]
-    for index, (status, label) in enumerate(legend_entries):
-        x = legend_x - (len(legend_entries) - index) * 112
-        parts.append(f'<rect x="{x:.2f}" y="{legend_y:.2f}" width="14" height="14" rx="2" fill="{STATUS_INFO[status]["color"]}"/>')
-        parts.append(_svg_text(label, x + 20, legend_y + 12, 13, fill="#455a64"))
-
+def category_summary_table(report):
+    """One row per category: upstream `it()` tests, covered, skipped (out of scope), missing."""
+    table = "| Category | Upstream tests | Covered | Out of scope | Missing |\n| --- | ---: | ---: | ---: | ---: |\n"
     for category in report:
-        category_name = category["category"]
-        category_x, category_y, category_width, category_height = category_rects[category_name]
-        parts.append(
-            f'<g class="category" data-category="{xml_escape(category_name)}">'
-            f'<title>{xml_escape(category_name)}</title>'
-            f'<rect x="{category_x:.2f}" y="{category_y:.2f}" width="{category_width:.2f}" height="{category_height:.2f}" '
-            'fill="#ffffff" fill-opacity="0.65" stroke="#455a64" stroke-width="2"/>'
-        )
-        if category_width >= 110 and category_height >= 28:
-            parts.append(_svg_text(category_name, category_x + 8, category_y + 20, 15, fill="#263238", weight="700"))
-
-        inner_x = category_x + 8
-        inner_y = category_y + 28
-        inner_width = max(category_width - 16, 1)
-        inner_height = max(category_height - 36, 1)
-        node_items = [(node["node"], max(len(node["specs"]), 1)) for node in category["nodes"]]
-        node_rects = {item[0]: item[1:] for item in _split_layout(node_items, inner_x, inner_y, inner_width, inner_height)}
-        for node in category["nodes"]:
-            node_name = node["node"]
-            node_x, node_y, node_width, node_height = node_rects[node_name]
-            parts.append(
-                f'<g class="node" data-node="{xml_escape(node_name)}">'
-                f'<title>{xml_escape(category_name)} / {xml_escape(node_name)}</title>'
-                f'<rect x="{node_x:.2f}" y="{node_y:.2f}" width="{node_width:.2f}" height="{node_height:.2f}" '
-                'fill="#eceff1" fill-opacity="0.72" stroke="#90a4ae" stroke-width="1.5"/>'
-            )
-            if node_width >= 76 and node_height >= 24:
-                parts.append(_svg_text(node_name, node_x + 5, node_y + 16, 12, fill="#37474f", weight="600"))
-            cell_x = node_x + 5
-            cell_y = node_y + (22 if node_height >= 24 else 3)
-            cell_width = max(node_width - 10, 1)
-            cell_height = max(node_height - (27 if node_height >= 24 else 8), 1)
-            for test, (x, y, side) in zip(node["specs"], _test_grid_layout(len(node["specs"]), cell_x, cell_y, cell_width, cell_height)):
-                status = test["status"]
-                title = f'{category_name} / {node_name} / {test["title"]} — {STATUS_INFO[status]["label"]}'
-                parts.append(
-                    f'<rect x="{x:.2f}" y="{y:.2f}" width="{side:.2f}" height="{side:.2f}" rx="1" '
-                    f'fill="{STATUS_INFO[status]["color"]}" stroke="#ffffff" stroke-width="0.5">'
-                    f'<title>{xml_escape(title)}</title></rect>'
-                )
-            parts.append("</g>")
-        parts.append("</g>")
-    parts.extend([
-        f'<rect x="{chart_x:.2f}" y="{chart_y:.2f}" width="{chart_width:.2f}" height="{chart_height:.2f}" '
-        'fill="none" stroke="#263238" stroke-width="2" pointer-events="none"/>',
-        "</svg>",
-    ])
-    return "\n".join(parts) + "\n"
+        totals = report_totals([category])
+        table += (f"| {category['category']} | {totals['js']} | {totals['covered']} | "
+                  f"{totals['skipped']} | {totals['missing']} |\n")
+    return table
 
 
-def write_report(markdown_path, svg_path, report, totals, svg_width, svg_height):
+def write_report(markdown_path, report, totals):
     if markdown_path:
         markdown_file = Path(markdown_path)
         markdown_file.parent.mkdir(parents=True, exist_ok=True)
@@ -496,11 +346,7 @@ def write_report(markdown_path, svg_path, report, totals, svg_width, svg_height)
                 f"{totals['missing']} missing, {totals['extra']} extra "
                 f"({totals['covered']}/{totals['js']} upstream tests executed).\n\n"
             )
-            if svg_path:
-                svg_link = os.path.relpath(svg_path, markdown_file.parent).replace(os.sep, "/")
-                md_file.write(f"![Nested squares coverage chart]({svg_link})\n\n")
-            md_file.write("The nested-squares chart uses one small square per `it()` test. "
-                          "Frames group categories and nodes; green is covered, gray is skipped, red is missing, and blue is extra.\n\n")
+            md_file.write(category_summary_table(report) + "\n")
             first_section = True
             for category in report:
                 if not first_section:
@@ -510,10 +356,6 @@ def write_report(markdown_path, svg_path, report, totals, svg_width, svg_height)
                 for node in category["nodes"]:
                     md_file.write(f"### {node['node']}\n")
                     md_file.write(generate_markdown_table(node["specs"]))
-    if svg_path:
-        svg_file = Path(svg_path)
-        svg_file.parent.mkdir(parents=True, exist_ok=True)
-        svg_file.write_text(generate_svg(report, totals, svg_width, svg_height), encoding="utf-8")
 
 
 def _git_value(args, default=None):
@@ -565,13 +407,11 @@ def write_json_report(json_path, report, totals, nr_path, label=None, commit=Non
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Compare Node-RED and PNeX Flow it() specs and optionally write Markdown and a nested-squares SVG chart.")
+        description="Compare Node-RED and PNeX Flow it() specs and optionally write a Markdown report.")
     parser.add_argument('NR_PATH', type=str,
                         help="Path to the directory of Node-RED")
     parser.add_argument('-o', "--output", type=str, default=None,
                         help="The output path to a Markdown file")
-    parser.add_argument('--svg-output', type=str, default=None,
-                        help="Write a nested-squares SVG chart to this path")
     parser.add_argument('--json-output', type=str, default=None,
                         help="Write a machine-readable JSON report to this path")
     parser.add_argument('--label', type=str, default=None,
@@ -580,14 +420,7 @@ if __name__ == "__main__":
                         help="Commit SHA to store in the JSON report")
     parser.add_argument('--no-fail', action='store_true',
                         help="Return success even when upstream tests are missing")
-    parser.add_argument('--svg-width', type=int, default=1400,
-                        help="SVG canvas width in pixels (default: 1400)")
-    parser.add_argument('--svg-height', type=int, default=900,
-                        help="SVG canvas height in pixels (default: 900)")
     args = parser.parse_args()
-
-    if args.svg_width < 400 or args.svg_height < 300:
-        parser.error("--svg-width must be at least 400 and --svg-height at least 300")
 
     colorama_init()
 
@@ -648,7 +481,7 @@ if __name__ == "__main__":
     pc = "{:>{}.1%}".format(totals["covered"] / totals["js"], 8) if totals["js"] else "     n/a"
     print(f"Percent:\t{pc}")
 
-    write_report(args.output, args.svg_output, report, totals, args.svg_width, args.svg_height)
+    write_report(args.output, report, totals)
     if args.json_output:
         write_json_report(args.json_output, report, totals, args.NR_PATH, args.label, args.commit)
 

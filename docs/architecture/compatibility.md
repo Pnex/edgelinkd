@@ -38,7 +38,7 @@ flowchart LR
 1. Implement the Node in Rust.
 2. Port the Upstream `it()` tests to pytest, with the same titles.
 3. Register the pair in `scripts/specs_diff.json`.
-4. Regenerate the Coverage report: `python scripts/specs_diff.py 3rd-party/node-red --svg-output tests/REDNODES-SPECS-DIFF.svg`.
+4. Regenerate the Coverage report: `task specs`. It writes `tests/REDNODES-SPECS-DIFF.md`.
 
 `specs_diff.py` collects with `-p no:skip`, so a Skip counts as covered. The `reason=` string is the only record of the gap. The Coverage report is an audit, not a target: 100 % is not a goal.
 
@@ -75,7 +75,7 @@ The Editor files of the Plug-ins come from `3rd-party/node-red-nodes`. Node.js i
 1. A test title must be equal to its Upstream title.
 2. A Skip must never apply to a Supported feature.
 3. An Out-of-scope feature that the Editor can produce must fail at deploy or at runtime, with `PnexFlowError::NotSupported` or a Node error.
-4. Do not edit `tests/REDNODES-SPECS-DIFF.svg` by hand.
+4. Do not edit `tests/REDNODES-SPECS-DIFF.md` by hand.
 
 ## 5. Decisions
 
@@ -93,6 +93,8 @@ Known Out-of-scope features:
 | Third-party login (`POST /auth/token`) | HTTP 501, `error: "not_supported"` |
 | Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 501 (`palette.md`) |
 | Serial CTS/DSR output control | configuration error at deploy |
+| External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
+| `$moment` in JSONata | expression error |
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
 

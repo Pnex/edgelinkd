@@ -44,7 +44,7 @@ Where scope decisions are recorded:
 | Place | What it records |
 |---|---|
 | `docs/architecture/compatibility.md` | scope, out-of-scope list, upgrade procedure |
-| `tests/REDNODES-SPECS-DIFF.svg` (generated) | spec coverage overview |
+| `tests/REDNODES-SPECS-DIFF.md` (generated) | spec coverage of the registered nodes |
 | `@pytest.mark.skip(reason=...)` in `tests/` | a spec we deliberately do not support |
 | `PnexFlowError::NotSupported` at runtime | configuration that is recognised but out of scope |
 
@@ -60,7 +60,7 @@ All commands are also tasks: run `task` for the list (`Taskfile.yaml`). Python d
 | Node-RED spec tests (pytest) | `task pytest`, or `uv run pytest ./tests -v` after `cargo build --all` |
 | Format check (CI gate) | `cargo fmt --check` |
 | Lint (CI gate) | `cargo clippy --all-features --tests --all` |
-| Spec coverage report | `task specs`, or `uv run python scripts/specs_diff.py 3rd-party/node-red --svg-output tests/REDNODES-SPECS-DIFF.svg` |
+| Spec coverage report | `task specs` (registered nodes), `uv run python scripts/spec_inventory.py` (all upstream specs) |
 | Docs lint | `vale sync` one time, then `vale docs/ CLAUDE.md` |
 
 CI (`.github/workflows/CICD.yml`): `fmt-and-check` on each push. The Linux job also builds, runs the Rust tests and `uv run pytest ./tests -v`. Clippy runs for PRs to `main`. Windows and ARM jobs run on schedule or dispatch. Keep all of them green.
@@ -72,7 +72,7 @@ The spec coverage report is an **audit of what we support, not a target**. Read 
 1. **A supported node is not done without its spec tests.** Implement it in Rust *and* port the upstream `it()` tests to pytest, then register the pair in `scripts/specs_diff.json`. Start from the `port-node-red-node` skill (`.claude/skills/port-node-red-node/SKILL.md`). Do not port specs of out-of-scope behaviour to lift the numbers.
 2. **Test titles are a contract** (D7). `@pytest.mark.describe` / `@pytest.mark.it` texts must be equal to the upstream `describe()` / `it()` titles, character for character.
 3. **A `skip` means "out of scope", never "not fixed yet".** `specs_diff.py` collects with `-p no:skip`, so the `reason=` string is the only record of the gap. It must name the unsupported feature and why it is out of scope.
-4. **Never edit generated files by hand**: `tests/REDNODES-SPECS-DIFF.svg` (use the script) and `Cargo.lock` (let `cargo` update it).
+4. **Never edit generated files by hand**: `tests/REDNODES-SPECS-DIFF.md` (use `task specs`) and `Cargo.lock` (let `cargo` update it).
 5. **Run `cargo fmt` before you commit.** Root `rustfmt.toml`: 120 columns, `use_small_heuristics = "Max"`.
 6. **Keep clippy clean.** `cargo clippy -p pnex-flow-core --tests` is a fast local check.
 7. **Commits**: English, present tense, imperative, subject of 72 characters maximum. Do not mix unrelated changes in one commit.
