@@ -1,0 +1,391 @@
+"""Ported specs for the runtime `Flow` object.
+
+Upstream: `3rd-party/node-red/test/unit/@node-red/runtime/lib/flows/Flow_spec.js` (v5.0.9).
+The upstream spec registers stub node types and calls `Flow` methods. Here the stubs are real nodes:
+
+- `test`: a `function` node that logs `handled` for each message and `stopped` when it closes;
+- `handleStatus` / `handleError` of a node: a `function` node that calls `node.status()` or
+  `node.error()`;
+- a property that upstream reads on the node object (`foo`): the `to` value of a `change` node rule,
+  which the node then writes to `msg.payload`.
+
+The process environment of upstream (`getSetting: v => process.env[v]`) is the global environment:
+PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
+
+Not ported, because PNeX Flow does not have the feature yet:
+- the partial deploy (`rewires nodes specified by diff`, `stops specified nodes`);
+- the order of the flow-level config nodes (`instantiates config nodes in the right order`,
+  `detects dependency loops in config nodes`, `stops config nodes last`);
+- the `nodeCloseTimeout` setting (`Times out a node that fails to close`);
+- the error loop guard, `msg.error.source.count` (`prevents an error looping more than 10 times`);
+- environment variables of type `cred` (`global flow can access global-config defined environment
+  variables`);
+- the internal `Flow#getNode` and `Flow#send` API, which has no form in a flow;
+- the message hooks (`RED.hooks`), pending a decision.
+
+Known difference: `node.status()` keeps only `fill`, `shape` and `text`. Upstream also passes other
+properties to the `status` node (`random` in `passes a status event to the adjacent status node`).
+"""
+
+import pytest
+
+from tests import *
+
+
+def _id(name):
+    return red_id(f"flow_spec:{name}")
+
+
+T1 = _id("t1")
+
+
+def _node(key, /, wires=None, **extra):
+    return {"id": _id(key), "z": T1, "wires": [[_id(w) for w in port] for port in (wires or [])], **extra}
+
+
+def _test(key, /, wires=None, **extra):
+    return _node(key, wires, type="function", func="node.log('handled'); return msg;",
+                 finalize="node.log('stopped');", **extra)
+
+
+def _func(key, func, /, wires=None, **extra):
+    return _node(key, wires, type="function", func=func, **extra)
+
+
+def _group(key, /, parent=None, env=None):
+    group = {"id": _id(key), "z": T1, "type": "group", "env": env or []}
+    if parent:
+        group["g"] = _id(parent)
+    return group
+
+
+def _tagged(scoped, /, **extra):
+    """A `status`, `catch` or `complete` node, and a node that tags what it sends with its name."""
+    tag = _func(f"{scoped}-tag", f"msg.via = '{scoped}'; return msg;", wires=[["out"]])
+    return [_node(scoped, wires=[[f"{scoped}-tag"]], **extra), tag]
+
+
+def _collector():
+    return {"id": _id("out"), "z": T1, "type": "test-once"}
+
+
+def _count(logs, key, text):
+    return sum(1 for log in logs if log["id"] == _id(key) and log["msg"] == text)
+
+
+async def _run(flows, msgs, seconds=0.2):
+    return await run_flow_for_seconds(flows, [{"nid": _id(nid), "msg": msg} for nid, msg in msgs], seconds)
+
+
+def _by_via(msgs):
+    result = {}
+    for msg in msgs:
+        result.setdefault(msg.get("via"), []).append(msg)
+    return result
+
+
+def _change(key, to, /, group=None, tot="str"):
+    node = _node(key, [["out"]], type="change", rules=[
+        {"t": "set", "p": "payload", "pt": "msg", "to": to, "tot": tot},
+        {"t": "set", "p": "topic", "pt": "msg", "to": key, "tot": "str"}])
+    if group:
+        node["g"] = _id(group)
+    return node
+
+
+async def _payloads(flows, keys):
+    msgs = await run_flow_with_msgs_ntimes(flows, [{"nid": _id(k), "msg": {}} for k in keys], len(keys))
+    return {msg["topic"]: msg["payload"] for msg in msgs}
+
+
+def _env(pairs, type_="str"):
+    return [{"name": name, "value": value, "type": type_} for name, value in pairs]
+
+
+@pytest.mark.describe('Flow')
+class TestFlow:
+
+    @pytest.mark.describe('#constructor')
+    class TestConstructor:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('called with an empty flow')
+        async def test_called_with_an_empty_flow(self):
+            take_node_logs()
+            await pnex_flow.redeploy_flows([{"id": T1, "type": "tab"}], [{"id": T1, "type": "tab"}], 0.05,
+                                           TEST_PNEX_FLOW_CONFIG)
+            assert take_node_logs() == []
+
+    @pytest.mark.describe('#start')
+    class TestStart:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('instantiates an initial configuration and stops it')
+        async def test_instantiates_an_initial_configuration_and_stops_it(self):
+            flows = [{"id": T1, "type": "tab"}, _test("1", [["2"]], foo="a"), _test("2", [["3"]], foo="a"),
+                     _test("3", [["out"]], foo="a"), _test("4", foo="a"), _collector()]
+            take_node_logs()
+            await _run(flows, [("1", {"payload": "test"})])
+            logs = take_node_logs()
+            assert [_count(logs, k, "handled") for k in "1234"] == [1, 1, 1, 0]
+            assert [_count(logs, k, "stopped") for k in "1234"] == [1, 1, 1, 1]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('instantiates a node with environment variable property values')
+        async def test_instantiates_a_node_with_environment_variable_property_values(self):
+            flows = [
+                {"id": T1, "type": "tab"},
+                {"id": _id("gc"), "type": "global-config", "env": _env([("NODE_RED_TEST_VALUE", "a-value")])},
+                _change("1", "$(NODE_RED_TEST_VALUE)"),
+                _change("3", " $(NODE_RED_TEST_VALUE)"),
+                _change("4", "$(NODE_RED_TEST_VALUE) "),
+                _change("5", "$(NODE_RED_TEST_VALUE_NONE)"),
+                _collector(),
+            ]
+            # The `to` value sits in an object in an array (`rules`): the cases "2" and "6" of upstream.
+            assert await _payloads(flows, "1345") == {
+                "1": "a-value",
+                "3": " $(NODE_RED_TEST_VALUE)",
+                "4": "$(NODE_RED_TEST_VALUE) ",
+                "5": "$(NODE_RED_TEST_VALUE_NONE)",
+            }
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('ignores disabled nodes')
+        async def test_ignores_disabled_nodes(self):
+            flows = [{"id": T1, "type": "tab"}, _test("1", [["2", "out"]], foo="a"),
+                     _test("2", [["3"]], d=True, foo="a"), _test("3", foo="a"), _test("4", foo="a"),
+                     _test("5", d=True, foo="a"), _collector()]
+            take_node_logs()
+            await _run(flows, [("1", {"payload": "test"})])
+            logs = take_node_logs()
+            # The message does not reach 3, as 2 is disabled.
+            assert [_count(logs, k, "handled") for k in "13"] == [1, 0]
+            assert [_count(logs, k, "stopped") for k in "12345"] == [1, 0, 1, 1, 0]
+
+    @pytest.mark.describe('#stop')
+    class TestStop:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('stops all nodes')
+        async def test_stops_all_nodes(self):
+            async_test = _func("3", "return msg;", wires=[["out"]],
+                               finalize="await new Promise(r => setTimeout(r, 50)); node.log('stopped');")
+            flows = [{"id": T1, "type": "tab"}, _test("1", [["2"]], foo="a"), _test("2", [["3"]], foo="a"),
+                     async_test, _collector()]
+            take_node_logs()
+            await _run(flows, [("1", {"payload": "test"})])
+            logs = take_node_logs()
+            assert [_count(logs, k, "stopped") for k in "123"] == [1, 1, 1]
+
+    @pytest.mark.describe('#handleStatus')
+    class TestHandleStatus:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes a status event to the adjacent status node')
+        async def test_passes_a_status_event_to_the_adjacent_status_node(self):
+            flows = [{"id": T1, "type": "tab"},
+                     _func("1", "node.status({text: 'my-status', random: 'otherProperty'});", name="a"),
+                     *_tagged("sn", type="status"), *_tagged("sn2", type="status"), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"payload": "test"})]))
+            for via in ["sn", "sn2"]:
+                assert len(by_via[via]) == 1
+                status = by_via[via][0]["status"]
+                assert status["text"] == "my-status"
+                assert status["source"] == {"id": _id("1"), "type": "function", "name": "a"}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes a status event to the adjacent scoped status node ')
+        async def test_passes_a_status_event_to_the_adjacent_scoped_status_node(self):
+            flows = [{"id": T1, "type": "tab"}, _func("1", "node.status({text: 'my-status'});", name="a"),
+                     *_tagged("sn", type="status", scope=[_id("2")]),
+                     *_tagged("sn2", type="status", scope=[_id("1")]), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"payload": "test"})]))
+            assert "sn" not in by_via
+            assert len(by_via["sn2"]) == 1
+            status = by_via["sn2"][0]["status"]
+            assert status["text"] == "my-status"
+            assert status["source"] == {"id": _id("1"), "type": "function", "name": "a"}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes a status event to the group scoped status node')
+        async def test_passes_a_status_event_to_the_group_scoped_status_node(self):
+            flows = [{"id": T1, "type": "tab"}, _group("g1", parent="g3"), _group("g2"), _group("g3"),
+                     _func("1", "node.status({text: 'my-status'});", g=_id("g1"), name="a"),
+                     *_tagged("sn", type="status", g=_id("g1"), scope="group"),
+                     *_tagged("sn2", type="status", g=_id("g2"), scope="group"),
+                     *_tagged("sn3", type="status", g=_id("g3"), scope="group"),
+                     *_tagged("sn4", type="status", g=_id("g2")), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"payload": "test"})]))
+            assert len(by_via["sn"]) == 1
+            assert "sn2" not in by_via
+            assert len(by_via["sn3"]) == 1
+
+    @pytest.mark.describe('#handleError')
+    class TestHandleError:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes an error event to the adjacent catch node')
+        async def test_passes_an_error_event_to_the_adjacent_catch_node(self):
+            flows = [{"id": T1, "type": "tab"}, _func("1", "node.error('my-error', msg);", name="a"),
+                     *_tagged("sn", type="catch"), *_tagged("sn2", type="catch"),
+                     *_tagged("sn3", type="catch", uncaught=True), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"a": "foo"})]))
+            for via in ["sn", "sn2"]:
+                assert len(by_via[via]) == 1
+                error = by_via[via][0]["error"]
+                assert error["message"] == "my-error"
+                assert {k: error["source"][k] for k in ["id", "type", "name"]} == \
+                    {"id": _id("1"), "type": "function", "name": "a"}
+            # Node sn3 has uncaught:true - so should not get called
+            assert "sn3" not in by_via
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes an error event to the adjacent scoped catch node ')
+        async def test_passes_an_error_event_to_the_adjacent_scoped_catch_node(self):
+            flows = [{"id": T1, "type": "tab"}, _func("1", "node.error('my-error', msg);", name="a"),
+                     _func("3", "node.error('my-error-2', msg);"),
+                     *_tagged("sn", type="catch", scope=[_id("2")]), *_tagged("sn2", type="catch", scope=[_id("1")]),
+                     *_tagged("sn3", type="catch", uncaught=True), *_tagged("sn4", type="catch", uncaught=True),
+                     _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"a": "foo"})]))
+            assert "sn" not in by_via and "sn3" not in by_via and "sn4" not in by_via
+            assert by_via["sn2"][0]["error"]["message"] == "my-error"
+            assert by_via["sn2"][0]["error"]["source"]["id"] == _id("1")
+            # An error that sn and sn2 ignore goes to sn3 and sn4.
+            by_via = _by_via(await _run(flows, [("3", {"a": "foo-2"})]))
+            assert "sn" not in by_via and "sn2" not in by_via
+            assert len(by_via["sn3"]) == 1 and len(by_via["sn4"]) == 1
+            assert by_via["sn3"][0]["error"]["message"] == "my-error-2"
+            assert by_via["sn3"][0]["error"]["source"]["id"] == _id("3")
+            assert by_via["sn3"][0]["error"]["source"]["type"] == "function"
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes an error event to the group scoped catch node')
+        async def test_passes_an_error_event_to_the_group_scoped_catch_node(self):
+            flows = [{"id": T1, "type": "tab"}, _group("g1", parent="g3"), _group("g2"), _group("g3"),
+                     _func("1", "node.error('my-error', msg);", g=_id("g1"), name="a"),
+                     *_tagged("sn", type="catch", g=_id("g1"), scope="group"),
+                     *_tagged("sn2", type="catch", g=_id("g2"), scope="group"),
+                     *_tagged("sn3", type="catch", g=_id("g3"), scope="group"),
+                     *_tagged("sn4", type="catch", g=_id("g2")), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"a": "foo"})]))
+            assert len(by_via["sn"]) == 1
+            assert "sn2" not in by_via
+            assert len(by_via["sn3"]) == 1
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('group catch-all ignores handled errors regardless of catch node order')
+        async def test_group_catch_all_ignores_handled_errors_regardless_of_catch_node_order(self):
+            flows = [{"id": T1, "type": "tab"}, _group("g1"), _group("g2"),
+                     _func("1", "node.error('my-error', msg);", g=_id("g1"), name="a"),
+                     _func("3", "node.error('unhandled-error', msg);", g=_id("g1"), name="c"),
+                     *_tagged("c1-scoped", type="catch", g=_id("g1"), scope=[_id("1")]),
+                     *_tagged("c1-all", type="catch", g=_id("g1"), scope="group", uncaught=True),
+                     _func("2", "node.error('my-error', msg);", g=_id("g2"), name="b"),
+                     *_tagged("c2-all", type="catch", g=_id("g2"), scope="group", uncaught=True),
+                     *_tagged("c2-scoped", type="catch", g=_id("g2"), scope=[_id("2")]), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"a": "foo"}), ("2", {"a": "foo"})]))
+            # node-scoped catch handles the error in both groups
+            assert len(by_via["c1-scoped"]) == 1 and len(by_via["c2-scoped"]) == 1
+            # catch-all must ignore it in both groups, order notwithstanding
+            assert "c1-all" not in by_via and "c2-all" not in by_via
+            # regression guard: catch-all still fires when nothing else handles it
+            by_via = _by_via(await _run(flows, [("3", {"a": "bar"})]))
+            assert len(by_via["c1-all"]) == 1 and "c1-scoped" not in by_via
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('moves any existing error object sideways')
+        async def test_moves_any_existing_error_object_sideways(self):
+            flows = [{"id": T1, "type": "tab"}, _func("1", "node.error('my-error', msg);", name="a"),
+                     *_tagged("sn", type="catch"), _collector()]
+            msg = _by_via(await _run(flows, [("1", {"a": "foo", "error": "existing"})]))["sn"][0]
+            assert msg["_error"] == "existing"
+            assert msg["error"]["message"] == "my-error"
+            assert {k: msg["error"]["source"][k] for k in ["id", "type", "name"]} == \
+                {"id": _id("1"), "type": "function", "name": "a"}
+
+    @pytest.mark.describe('#handleComplete')
+    class TestHandleComplete:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('passes a complete event to the adjacent Complete node')
+        async def test_passes_a_complete_event_to_the_adjacent_complete_node(self):
+            flows = [{"id": T1, "type": "tab"}, _func("1", "return msg;", wires=[["2"]], name="a"),
+                     _func("2", "return msg;", wires=[["3"]]), _func("3", "return msg;", foo="a"),
+                     *_tagged("cn", type="complete", scope=[_id("1"), _id("3")]), _collector()]
+            by_via = _by_via(await _run(flows, [("1", {"payload": "hello world"})]))
+            assert len(by_via["cn"]) == 2
+
+    @pytest.mark.describe('#env')
+    class TestEnv:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('can instantiate a node with environment variable property values of group and tab')
+        async def test_can_instantiate_a_node_with_environment_variable_property_values_of_group_and_tab(self):
+            flows = [
+                {"id": _id("gc"), "type": "global-config", "env": _env([("V0", "gv0"), ("V1", "gv1"), ("V3", "gv3")])},
+                {"id": T1, "type": "tab", "env": _env([("V0", "t1v0"), ("V2", "t1v2")])},
+                _group("g1", env=_env([("V0", "g1v0"), ("V1", "g1v1")])),
+                _group("g2", parent="g1", env=_env([("V1", "g2v1")])),
+                _change("t1__V0", "${V0}"),
+                _change("t1g1V0", "${V0}", group="g1"),
+                _change("t1g1V1", "${V1}", group="g1"),
+                _change("t1g2V0", "${V0}", group="g2"),
+                _change("t1g2V1", "${V1}", group="g2"),
+                _change("t1g2V2", "${V2}", group="g2"),
+                _change("t1g2V3", "${V3}", group="g2"),
+                _change("t1__V1", "${V1}"),
+                _collector(),
+            ]
+            keys = ["t1__V0", "t1__V1", "t1g1V0", "t1g1V1", "t1g2V0", "t1g2V1", "t1g2V2", "t1g2V3"]
+            assert await _payloads(flows, keys) == {
+                "t1__V0": "t1v0", "t1__V1": "gv1", "t1g1V0": "g1v0", "t1g1V1": "g1v1",
+                "t1g2V0": "g1v0", "t1g2V1": "g2v1", "t1g2V2": "t1v2", "t1g2V3": "gv3",
+            }
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('can access environment variable property using $parent')
+        async def test_can_access_environment_variable_property_using_parent(self):
+            flows = [
+                {"id": _id("gc"), "type": "global-config", "env": _env([("V0", "gv0"), ("V1", "gv1")])},
+                {"id": T1, "type": "tab", "env": _env([("V0", "v0")])},
+                _group("g1", env=_env([("V0", "v1"), ("V1", "v2")])),
+                _group("g2", parent="g1", env=_env([("V1", "v3")])),
+                _change("1", "${$parent.V0}"),
+                _change("2", "${$parent.V0}", group="g1"),
+                _change("3", "${$parent.V1}", group="g1"),
+                _change("4", "${$parent.V1}", group="g2"),
+                _change("5", "${$parent.V1}"),
+                _collector(),
+            ]
+            assert await _payloads(flows, "12345") == {"1": "gv0", "2": "v0", "3": "gv1", "4": "v2", "5": "gv1"}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('can define environment variable using JSONata')
+        async def test_can_define_environment_variable_using_jsonata(self):
+            flows = [
+                {"id": T1, "type": "tab", "env": _env([("V0", "1+2")], "jsonata")},
+                _group("g1", env=_env([("V1", "2+3")], "jsonata")),
+                # `$(V0)` would put the number 3 in a `to` that the change node reads as a string: the
+                # `env` type reads the same variable.
+                _change("1", "V0", group="g1", tot="env"),
+                _change("2", "V1", group="g1", tot="env"),
+                _collector(),
+            ]
+            assert await _payloads(flows, "12") == {"1": 3, "2": 5}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('can access global environment variables defined as JSONata values')
+        async def test_can_access_global_environment_variables_defined_as_jsonata_values(self):
+            # The upstream body is the same as the test above.
+            flows = [
+                {"id": T1, "type": "tab", "env": _env([("V0", "1+2")], "jsonata")},
+                _group("g1", env=_env([("V1", "2+3")], "jsonata")),
+                # `$(V0)` would put the number 3 in a `to` that the change node reads as a string: the
+                # `env` type reads the same variable.
+                _change("1", "V0", group="g1", tot="env"),
+                _change("2", "V1", group="g1", tot="env"),
+                _collector(),
+            ]
+            assert await _payloads(flows, "12") == {"1": 3, "2": 5}

@@ -369,6 +369,11 @@ pub trait GlobalNodeBehavior: Send + Sync + FlowsElement {
 pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     fn get_base(&self) -> &BaseFlowNodeState;
 
+    /// The Node-RED type of the node, as the editor wrote it (`subflow:<id>` for a subflow instance).
+    fn red_type(&self) -> String {
+        self.type_str().to_owned()
+    }
+
     fn metrics(&self) -> NodeMetricsSnapshot {
         self.get_base().metrics.snapshot()
     }

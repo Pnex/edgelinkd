@@ -112,3 +112,7 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
 - Admin API context routes (`/context/...`): they return empty data. Connect them to the context manager.
+- The engine always stops and starts all the flows at a deploy. A partial deploy does not exist. `POST /flows` ignores the `Node-RED-Deployment-Type` header (`nodes`, `flows`). Use `flows_util::diff_configs` to restart only the changed nodes, or refuse the header.
+- An environment variable of type `cred` is dropped with a log warning. It must work or fail at deploy.
+- `node.status()` keeps only `fill`, `shape` and `text`. Upstream also gives the other properties to the `status` node.
+- The `nodeCloseTimeout` setting and the error loop guard (`msg.error.source.count`) do not exist.

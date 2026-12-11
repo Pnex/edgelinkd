@@ -219,6 +219,8 @@ fn preprocess_subflows(jv_root: JsonValue) -> crate::Result<JsonValue> {
         // the fixed subflow instance node
         {
             let mut new_instance = pack.instance.clone();
+            // Keep the type the editor wrote: status and error sources report it.
+            new_instance["_red_type"] = new_instance["type"].clone();
             new_instance["type"] = JsonValue::String(format!("subflow:{subflow_new_id}"));
             new_elements.push(new_instance);
         }
@@ -329,6 +331,17 @@ fn preprocess_subflows(jv_root: JsonValue) -> crate::Result<JsonValue> {
                     {
                         *pvalue = new_id.to_string();
                     }
+                }
+            }
+        }
+
+        // Replace the `status` property: the status output of the subflow
+        if let Some(JsonValue::Array(status_wires)) = node.get_mut("status").and_then(|s| s.get_mut("wires")) {
+            for wires_item in status_wires.iter_mut() {
+                if let Some(JsonValue::String(pvalue)) = wires_item.get_mut("id")
+                    && let Some(new_id) = id_map.get(pvalue.as_str())
+                {
+                    *pvalue = new_id.to_string();
                 }
             }
         }

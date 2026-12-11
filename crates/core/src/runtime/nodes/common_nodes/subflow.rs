@@ -9,6 +9,7 @@ use pnex_flow_macro::*;
 struct SubflowNode {
     base: BaseFlowNodeState,
     subflow_id: ElementId,
+    red_type: String,
 }
 
 impl SubflowNode {
@@ -26,7 +27,8 @@ impl SubflowNode {
             .with_context(|| format!("Bad subflow instance type: `{}`", config.type_name))?;
 
         //let subflow = flow.engine.upgrade().unwrap().flows
-        let node = SubflowNode { base: state, subflow_id };
+        let red_type = config.rest.get("_red_type").and_then(|t| t.as_str()).unwrap_or(&config.type_name).to_owned();
+        let node = SubflowNode { base: state, subflow_id, red_type };
         Ok(Box::new(node))
     }
 }
@@ -35,6 +37,10 @@ impl SubflowNode {
 impl FlowNodeBehavior for SubflowNode {
     fn get_base(&self) -> &BaseFlowNodeState {
         &self.base
+    }
+
+    fn red_type(&self) -> String {
+        self.red_type.clone()
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {

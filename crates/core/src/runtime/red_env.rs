@@ -33,6 +33,9 @@ impl WeakRedEnvs {
 struct RedEnvStore {
     parent: RwLock<Option<WeakRedEnvs>>,
     envs: DashMap<String, Variant>,
+    /// A node scope is not a level for `$parent.`: upstream `getSetting(node, key)` starts at the
+    /// flow or group of the node.
+    node_scope: bool,
 }
 
 impl RedEnvs {
@@ -51,11 +54,16 @@ impl RedEnvs {
     /// `process.env[name]` and never interpolates. `${}` handling belongs to
     /// [`RedEnvs::evalute_env`] (`evaluateNodeProperty(value, "env")`), not to a name lookup.
     pub fn get_raw_env(&self, key: &str) -> Option<Variant> {
-        if let Some(value) = self.inner.envs.get(key) {
-            Some(value.clone())
-        } else {
-            let parent = self.inner.parent.read().ok()?;
-            parent.as_ref().and_then(|p| p.upgrade()).and_then(|p| p.get_raw_env(key))
+        let parent = || self.inner.parent.read().ok()?.as_ref().and_then(|p| p.upgrade());
+        // Upstream `getSetting`: `$parent.NAME` skips this flow or group.
+        if !self.inner.node_scope
+            && let Some(name) = key.strip_prefix("$parent.")
+        {
+            return parent()?.get_raw_env(name);
+        }
+        match self.inner.envs.get(key) {
+            Some(value) => Some(value.clone()),
+            None => parent()?.get_raw_env(key),
         }
     }
 
@@ -116,9 +124,16 @@ where
 pub struct RedEnvStoreBuilder {
     parent: Option<WeakRedEnvs>,
     envs: HashMap<String, Variant>,
+    node_scope: bool,
 }
 
 impl RedEnvStoreBuilder {
+    /// The store of one node: `$parent.` lookups pass through it to the flow or group.
+    pub fn node_scope(mut self) -> Self {
+        self.node_scope = true;
+        self
+    }
+
     pub fn with_parent(mut self, parent: &RedEnvs) -> Self {
         self.parent = Some(parent.downgrade());
         self
@@ -195,7 +210,11 @@ impl RedEnvStoreBuilder {
     }
 
     pub fn build(self) -> RedEnvs {
-        let mut inner = RedEnvStore { parent: RwLock::new(self.parent), envs: DashMap::with_capacity(self.envs.len()) };
+        let mut inner = RedEnvStore {
+            parent: RwLock::new(self.parent),
+            envs: DashMap::with_capacity(self.envs.len()),
+            node_scope: self.node_scope,
+        };
         inner.envs.extend(self.envs);
 
         RedEnvs { inner: Arc::new(inner) }

@@ -412,6 +412,20 @@ impl Flow {
                         }
                     }
 
+                    // Wire the nodes that feed the status output of the subflow.
+                    if let Some((status_config, status_port)) =
+                        self.inner.subflow_state.as_ref().and_then(|ss| ss.status_port.as_ref())
+                    {
+                        for red_wire in status_config.wires.iter().filter(|x| x.id == node_state.id) {
+                            while node_state.ports.len() <= red_wire.port {
+                                node_state.ports.push(Port::empty());
+                            }
+                            node_state.ports[red_wire.port]
+                                .wires
+                                .push(PortWire { msg_sender: status_port.msg_tx.clone() });
+                        }
+                    }
+
                     let node_config = &self.map_env_var_properties(node_config);
                     match factory(self, node_state, node_config, settings) {
                         Ok(node) => {
@@ -452,10 +466,11 @@ impl Flow {
             catch_nodes.sort_by(|a, b| {
                 let a = a.as_any().downcast_ref::<CatchNode>().unwrap();
                 let b = b.as_any().downcast_ref::<CatchNode>().unwrap();
+                // Upstream `Flow#start`: the scoped catch nodes come first.
                 if a.scope.as_bool() && !b.scope.as_bool() {
-                    Ordering::Greater
-                } else if !a.scope.as_bool() && b.scope.as_bool() {
                     Ordering::Less
+                } else if !a.scope.as_bool() && b.scope.as_bool() {
+                    Ordering::Greater
                 } else if a.scope.as_bool() && b.scope.as_bool() {
                     Ordering::Equal
                 } else if a.uncaught && !b.uncaught {
@@ -677,9 +692,12 @@ impl Flow {
     async fn inject_msg_internal(&self, msg: MsgHandle, cancel: CancellationToken) -> crate::Result<()> {
         if let Some(subflow_state) = &self.inner.subflow_state {
             let in_nodes = subflow_state.in_nodes.read().expect("read in_nodes lock").clone();
-            let msgs = msg.fan_copies(in_nodes.len()).await;
-            for (node, msg) in in_nodes.iter().zip(msgs) {
+            let mut msgs = msg.fan_copies(in_nodes.len() + subflow_state.passthrough.len()).await.into_iter();
+            for (node, msg) in in_nodes.iter().zip(msgs.by_ref()) {
                 node.inject_msg(msg, cancel.clone()).await?;
+            }
+            for (tx, msg) in subflow_state.passthrough.iter().zip(msgs) {
+                PortWire { msg_sender: tx.clone() }.tx(msg, cancel.clone()).await?;
             }
             Ok(())
         } else {
@@ -733,6 +751,9 @@ impl Flow {
         };
 
         let mut envs_builder = RedEnvStoreBuilder::default();
+        if !node_config.type_name.starts_with("subflow:") {
+            envs_builder = envs_builder.node_scope();
+        }
         if let Some(ref g) = group {
             envs_builder = envs_builder.with_parent(&g.get_envs());
         } else {
@@ -789,13 +810,33 @@ impl Flow {
             let mut status_jv = serde_json::json!({ "status":  serde_json::to_value(status_obj)? });
             status_jv["status"]["source"] = serde_json::json!({
                     "id": node.id(),
-                    "type": node.type_str().to_string(),
+                    "type": node.red_type(),
                     "name": node.name(),
             });
             let msg = MsgHandle::with_body(Variant::from(status_jv));
             status_node.inject_msg(msg, cancel.clone()).await?;
         }
+        // Upstream `Subflow#handleStatus`: a status no status node of the subflow takes goes to the
+        // parent flow, with the subflow instance as the reporting node, unless the subflow has its
+        // own status output.
+        if candidates.is_empty()
+            && let Some((instance, parent)) = self.subflow_instance_and_parent()
+            && (!self.has_status_output() || node.id() == instance.id())
+        {
+            Box::pin(parent.handle_status(node, status_obj, Some(instance.as_ref()), cancel)).await?;
+        }
         Ok(())
+    }
+
+    /// The instance node of this subflow and the flow that holds it.
+    fn subflow_instance_and_parent(&self) -> Option<(Arc<dyn FlowNodeBehavior>, Flow)> {
+        let instance = self.inner.subflow_state.as_ref()?.instance_node.clone()?;
+        let parent = instance.flow()?;
+        Some((instance, parent))
+    }
+
+    fn has_status_output(&self) -> bool {
+        self.inner.subflow_state.as_ref().is_some_and(|ss| ss.status_port.is_some())
     }
 
     pub async fn handle_error(
@@ -807,7 +848,11 @@ impl Flow {
         cancel: CancellationToken,
     ) -> crate::Result<bool> {
         let catch_nodes = self.inner.catch_nodes.read().expect("`catch_nodes` read lock").clone();
-        let candidates = self.find_candidate_nodes::<CatchNode>(node, reporting_node, &catch_nodes)?;
+        let mut candidates = self.find_candidate_nodes::<CatchNode>(node, reporting_node, &catch_nodes)?;
+        // Upstream `Flow#handleError`: by distance, then the `uncaught` catch nodes last.
+        candidates.sort_by_key(|(distance, n)| {
+            (*distance, n.as_any().downcast_ref::<CatchNode>().is_some_and(|c| c.uncaught))
+        });
         /*
         let mut candidates = SmallVec::<[(usize, Arc<dyn FlowNodeBehavior>); 8]>::new();
         {
@@ -879,7 +924,7 @@ impl Flow {
             };
             let mut source = serde_json::json!({
                 "id": node.id(),
-                "type": node.type_str().to_string(),
+                "type": node.red_type(),
                 "count": 1, // TODO
             });
             // Node-RED leaves `name` out when the node has none.
@@ -890,11 +935,20 @@ impl Flow {
                 "message": log_message.to_string(),
                 "source": source,
             }));
+            // Upstream moves an existing `msg.error` to `msg._error`.
+            if let Some(existing) = error_msg.get("error").cloned() {
+                error_msg.set("_error".into(), existing);
+            }
             error_msg.set("error".into(), error_object);
             let error_msg = MsgHandle::new(error_msg);
             catch_node.inject_msg(error_msg, cancel.clone()).await?;
 
             handled = true;
+        }
+        // Upstream `Subflow#handleError`: an error no catch node of the subflow takes goes to the
+        // parent flow, with the subflow instance as the reporting node.
+        if !handled && let Some((instance, parent)) = self.subflow_instance_and_parent() {
+            handled = Box::pin(parent.handle_error(node, log_message, msg, Some(instance.as_ref()), cancel)).await?;
         }
         Ok(handled)
     }
