@@ -333,6 +333,16 @@
         "category": "editor api",
         "nodes": [
             [
+                "api/index",
+                "editor_api/test_api_index.py",
+                "test/unit/@node-red/editor-api/lib/index_spec.js"
+            ],
+            [
+                "api/util",
+                "editor_api/test_api_util.py",
+                "test/unit/@node-red/editor-api/lib/util_spec.js"
+            ],
+            [
                 "api/admin/index",
                 "editor_api/test_admin_index.py",
                 "test/unit/@node-red/editor-api/lib/admin/index_spec.js"
@@ -371,6 +381,46 @@
                 "api/admin/settings",
                 "editor_api/test_admin_settings.py",
                 "test/unit/@node-red/editor-api/lib/admin/settings_spec.js"
+            ],
+            [
+                "api/editor/comms",
+                "editor_api/test_editor_comms.py",
+                "test/unit/@node-red/editor-api/lib/editor/comms_spec.js"
+            ],
+            [
+                "api/editor/credentials",
+                "editor_api/test_editor_credentials.py",
+                "test/unit/@node-red/editor-api/lib/editor/credentials_spec.js"
+            ],
+            [
+                "api/editor/index",
+                "editor_api/test_editor_index.py",
+                "test/unit/@node-red/editor-api/lib/editor/index_spec.js"
+            ],
+            [
+                "api/editor/library",
+                "editor_api/test_editor_library.py",
+                "test/unit/@node-red/editor-api/lib/editor/library_spec.js"
+            ],
+            [
+                "api/editor/locales",
+                "editor_api/test_editor_locales.py",
+                "test/unit/@node-red/editor-api/lib/editor/locales_spec.js"
+            ],
+            [
+                "api/editor/settings",
+                "editor_api/test_editor_settings.py",
+                "test/unit/@node-red/editor-api/lib/editor/settings_spec.js"
+            ],
+            [
+                "api/editor/theme",
+                "editor_api/test_editor_theme.py",
+                "test/unit/@node-red/editor-api/lib/editor/theme_spec.js"
+            ],
+            [
+                "api/editor/ui",
+                "editor_api/test_editor_ui.py",
+                "test/unit/@node-red/editor-api/lib/editor/ui_spec.js"
             ]
         ]
     }
