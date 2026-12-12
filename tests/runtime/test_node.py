@@ -190,9 +190,9 @@ class TestNode:
             msgs = await run_flow_with_msgs_ntimes(flows, [{"payload": "hello world"}], 1)
             assert msgs[0]["payload"] == "hello world"
 
-        @pytest.mark.skip(reason="several `input` listeners on one node are out of scope: only a node written in "
-                                 "JavaScript can add them, and PNeX Flow has no Node.js module loader to load one "
-                                 "(the function node forbids `node.on('input')`, as upstream)")
+        @pytest.mark.skip(reason="several `input` listeners on one node need a node written in JavaScript and "
+                                 "loaded with the Node.js `require`: PNeX Flow nodes are Rust, and the function "
+                                 "node forbids `node.on('input')`, as upstream")
         @pytest.mark.asyncio
         @pytest.mark.it('calls parent flow handleComplete when multiple callbacks provided')
         async def test_complete_multiple_callbacks(self):

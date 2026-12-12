@@ -85,6 +85,12 @@ sequenceDiagram
 
 Each Node is one tokio task with a bounded input channel. A Node processes one Msg at a time, in order, as Node-RED does (D4). A Msg is an `Arc<RwLock<Msg>>`. The output port of a Node clones the handle for each Wire.
 
+A Msg is a tree of `Variant` values (D24). Next to the JSON values, a `Variant` can be a `Date`, a `RegExp`, a Buffer (`Bytes`), a number that is not finite (`NonFinite`: `NaN`, `Infinity`, `-Infinity`) or a JavaScript `Error` (`Error`: `name`, `message`, `stack`). JSON gives `null` for `NonFinite` and `{}` for `Error`, as `JSON.stringify` does. The debug sidebar shows them as Node-RED does.
+
+When a Node fails on a Msg (upstream `done(err)`), the Flow gives the error to its `catch` Nodes. When no `catch` Node handles it, the Node writes it to the Node-RED log at the `error` level. A Node of the flows JSON without `z` is in the flow `global`, as in the Node-RED test helper.
+
+A `file` Node that stops writes the Msgs of its queue first, as the upstream `close` does.
+
 ### 3.3 Node registration
 
 A Node type registers itself with the `#[flow_node]` macro and `inventory` (D5). There is no central list of Nodes: the `mod` declaration is sufficient. There is no dynamic loader. A Plug-in is a crate behind a cargo feature.
@@ -299,7 +305,9 @@ flowchart LR
 - **D22 Module list as Upstream**: the Registry keeps its modules and Node sets as Upstream `registry.js`. The first Node set keeps a Node type, another one gets `type_already_registered`.
 - **D23 Subflow modules from the user directory**: the Registry loads the JSON Subflow modules of `<userDir>/node_modules`. A package with a JavaScript Node is not loaded, and the log says it.
 
-Next free number: **D24**.
+- **D24 A message is a tree of data values**: no circular reference, no JavaScript function in a message or a context value (`compatibility.md`).
+
+Next free number: **D25**.
 
 ## 6. Remaining work
 

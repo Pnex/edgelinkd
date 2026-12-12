@@ -84,6 +84,7 @@ The Editor files of the Plug-ins come from `3rd-party/node-red-nodes`. Node.js i
 - **D8 Fail loudly**.
 - **D12 Upgrade with Upstream**.
 - **D20 Telemetry as Upstream, off until the user chooses** (`overview.md`).
+- **D24 A message is a tree of data values**: a message or context value cannot hold a circular reference or a JavaScript function. A function node that sends one gets the error `a circular reference cannot leave the JavaScript sandbox`.
 
 ## 6. Interfaces
 
@@ -103,6 +104,7 @@ Known Out-of-scope features:
 | A `logging` logger with a JavaScript `handler` | `NotSupported` when the Engine loads |
 | TLS keys and PKCS#12 files encrypted with 3DES, RC2 or RC4 (AES only) | `NotSupported` at the connection. Node.js 18 and later also refuse RC2 and RC4 |
 | Several context stores and no `default` (Node-RED takes the first store) | configuration error at start. The settings table has no order |
+| MQTT v5 properties (`userProperties`, `sessionExpiry`, `topicAliasMaximum`, the `properties` of `birth`, `close`, `will`) in the `msg.broker` of a `connect` action | node error `NotSupported`. The other broker options apply, as Upstream `setOptions` |
 
 Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flows`, `nodes`, `reload`). `Engine::deploy_flows` compares the new configuration with the running one (`flows_util::diff_configs`). A `nodes` deploy restarts the changed and removed nodes. A `flows` deploy also restarts the linked and rewired nodes. The other nodes keep running and get their new wires. Another value gives HTTP 400.
 
@@ -161,5 +163,4 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
 - The `http in` Node listens on its own port (`port`, default 1880), not on the server under `httpNodeRoot` as Upstream.
-- The MQTT `connect` action with `msg.broker` (a new broker configuration) gives `NotSupported`. Upstream changes the broker options.
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.

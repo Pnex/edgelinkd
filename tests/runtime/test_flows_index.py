@@ -138,8 +138,9 @@ class TestFlowsIndex:
             await pnex_flow.redeploy_flows(flows, flows, 0.05, TEST_PNEX_FLOW_CONFIG)
             assert _count(take_node_logs(), "t1-1", "started") == 0
 
-        @pytest.mark.skip(reason="node types registered at run time (`type-registered`): node types are Rust and "
-                                 "register at build time (D5), PNeX Flow has no loader for JavaScript node modules")
+        @pytest.mark.skip(reason="a node type registered at run time (`type-registered`) comes from a JavaScript "
+                                 "node module that npm installs and the Node.js `require` loads: PNeX Flow node "
+                                 "types are Rust, linked at build time (D5)")
         @pytest.mark.it('starts when missing nodes registered')
         def test_starts_when_missing_nodes_registered(self):
             pass
