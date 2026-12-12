@@ -6,9 +6,7 @@ The upstream spec drives the module with stubbed storage, credentials and `Flow`
 Not ported, because PNeX Flow does not have the feature yet:
 - the flow storage and credentials API of the module (`#setFlows` full deploy, `#load`, `#eachNode`,
   `#startFlows` "starts the loaded config", `#checkTypeInUse`, `#addFlow`): the web crate keeps the
-  flows, and these specs need a test harness for it;
-- the wait for missing node types (`does not start if nodes missing`): an unknown type starts as the
-  `unknown` node.
+  flows, and these specs need a test harness for it.
 """
 
 import pytest
@@ -58,6 +56,15 @@ class TestFlowsIndex:
 
     @pytest.mark.describe('#startFlows')
     class TestStartFlows:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('does not start if nodes missing')
+        async def test_does_not_start_if_nodes_missing(self):
+            flows = [_test("t1-1", "t1"), {"id": _id("t1-2"), "z": _id("t1"), "type": "missing", "wires": []},
+                     {"id": _id("t1"), "type": "tab"}]
+            take_node_logs()
+            await pnex_flow.redeploy_flows(flows, flows, 0.05, TEST_PNEX_FLOW_CONFIG)
+            assert _count(take_node_logs(), "t1-1", "started") == 0
 
         @pytest.mark.skip(reason="node types registered at run time (`type-registered`): node types are Rust and "
                                  "register at build time (D5), PNeX Flow has no loader for JavaScript node modules")

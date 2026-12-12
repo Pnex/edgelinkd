@@ -112,6 +112,14 @@ impl Engine {
         self.inner.removed_nodes.lock().expect("removed nodes lock").contains(id)
     }
 
+    /// The node types of the running configuration that the registry does not have
+    /// (upstream `activeFlowConfig.missingTypes`).
+    pub fn missing_types(&self) -> Vec<String> {
+        let config = self.inner.active_config.lock().expect("active config lock");
+        let types = config.as_ref().and_then(|c| c.get("missingTypes")).and_then(serde_json::Value::as_array);
+        types.into_iter().flatten().filter_map(|t| t.as_str().map(str::to_owned)).collect()
+    }
+
     pub(crate) fn register_flow_config_node(&self, node: Arc<dyn GlobalNodeBehavior>) {
         self.inner.flow_config_nodes.insert(node.id(), node);
     }

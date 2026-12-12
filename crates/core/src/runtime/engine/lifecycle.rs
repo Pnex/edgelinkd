@@ -12,6 +12,24 @@ impl Engine {
             return Err(PnexFlowError::invalid_operation("no flows loaded in the engine."));
         }
 
+        // Upstream `flows.start`: with node types that the runtime does not have, no flow starts.
+        // PNeX Flow registers its node types at build time (D5), so the wait never ends.
+        let missing = self.missing_types();
+        if !missing.is_empty() {
+            crate::runtime::red_log::info("Waiting for missing types to be registered:");
+            for node_type in missing.iter() {
+                crate::runtime::red_log::info(format!(" - {node_type}").as_str());
+            }
+            self.publish_event(EngineEvent::Custom {
+                event_type: "runtime-state".to_owned(),
+                data: serde_json::json!({
+                    "state": "stop", "error": "missing-types", "type": "warning",
+                    "text": "notification.warnings.missing-types", "types": missing,
+                }),
+            });
+            return Ok(());
+        }
+
         self.inner.request_sessions.reopen();
         let stop_token = {
             let mut token = self.inner.stop_token.write().await;
@@ -39,7 +57,8 @@ impl Engine {
     pub async fn stop(&self) -> crate::Result<()> {
         let mut shutdown_lock = self.inner.shutdown.try_write()?;
         if *shutdown_lock {
-            return Err(PnexFlowError::invalid_operation("not started."));
+            // Upstream `flows.stop`: nothing to do when the flows are not started.
+            return Ok(());
         }
         crate::runtime::red_log::info("Stopping flows");
 

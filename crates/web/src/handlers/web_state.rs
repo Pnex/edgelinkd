@@ -172,6 +172,9 @@ impl WebState {
                                         EngineEvent::FlowDeploymentCompleted => {
                                             comms.send_notification("success", "Flow deployment completed").await;
                                         }
+                                        EngineEvent::Custom { event_type, data } if event_type == "runtime-state" => {
+                                            comms.broadcast_message("notification/runtime-state", &data).await;
+                                        }
                                         EngineEvent::Custom { event_type, .. } => {
                                             comms.send_notification("info", &format!("Custom event: {event_type}")).await;
                                         }

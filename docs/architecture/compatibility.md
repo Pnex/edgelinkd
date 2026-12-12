@@ -104,6 +104,8 @@ Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flow
 
 Config nodes of a flow (a config node with a `z`): the flow builds them before its other nodes, in the order of the flows JSON. A config node that refers to another config node of the flow is built after it. A loop of references gives the deploy error `Circular config node dependency detected`. The flow stops its config nodes after its other nodes. `${NAME}` in a config node of a flow reads the environment of the flow.
 
+Missing node types: when the flows use a node type that the registry does not have, the engine does not start. It logs `Waiting for missing types to be registered:` and each type, and the editor gets the `runtime-state` notification with the error `missing-types`. A partial deploy needs a configuration without missing types.
+
 Flow settings: `runtime.flow.node_close_timeout` is the Node-RED `nodeCloseTimeout`, in milliseconds (default 15000). A stop waits this long for each node. A node that closes later reports `Error stopping node: Close timed out`. An error that a node raises again on the message of its own error stops at the tenth catch, with the warning `Message exceeded maximum number of catches`.
 
 Environment variables of type `cred` read the credentials of their owner: `credentials.map` of the `global-config` node, the credentials of the tab, the group or the subflow (instance first, then template).

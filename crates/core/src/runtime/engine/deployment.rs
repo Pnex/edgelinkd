@@ -73,6 +73,7 @@ impl Engine {
         let diff = flows_util::diff_configs(Some(&old_config).filter(|c| !c.is_null()), &new_config);
         let partial = deployment_type != DeploymentType::Full
             && !old_config.is_null()
+            && self.missing_types().is_empty()
             && !diff.global_config_changed
             && self.is_running();
         if partial {
