@@ -25,6 +25,10 @@ impl GlobalConfigNode {
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn GlobalNodeBehavior>> {
         if let Some(env_json) = config.rest.get("env") {
+            let mut env_json = env_json.clone();
+            let creds = config.rest.get("credentials").and_then(|c| c.get("map"));
+            crate::runtime::red_env::resolve_cred_entries(&mut env_json, creds);
+            let env_json = &env_json;
             // The builder evaluates the entries in dependency order, so an entry may refer to an
             // earlier one (`type: "env"`) and `type: "jsonata"` is evaluated here, at deploy time.
             let envs = RedEnvStoreBuilder::default().load_json(env_json).build();

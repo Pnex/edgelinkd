@@ -768,7 +768,8 @@ where
 
 fn preprocess_merge_subflow_env(flows: &mut JsonValue) -> crate::Result<()> {
     let elements = flows.as_array_mut().ok_or(PnexFlowError::BadArgument("flows"))?;
-    let mut subflows: HashMap<String, JsonValue> = HashMap::new();
+    // The template and its credentials, for the `cred` entries (upstream `Subflow` constructor).
+    let mut subflows: HashMap<String, (JsonValue, Option<JsonValue>)> = HashMap::new();
     for element in elements.iter() {
         if element.get_str("type") != Some("subflow") {
             continue;
@@ -776,16 +777,36 @@ fn preprocess_merge_subflow_env(flows: &mut JsonValue) -> crate::Result<()> {
         let Some(subflow_env) = element.get("env") else {
             continue;
         };
+        let template_creds = element.get("credentials").cloned();
+        let mut subflow_env = subflow_env.clone();
+        crate::runtime::red_env::resolve_cred_entries(&mut subflow_env, template_creds.as_ref());
         let subflow_id = element.get_str("id").ok_or_else(|| {
             PnexFlowError::BadFlowsJson("The subflow element must have a string 'id' property".to_owned())
         })?;
-        subflows.insert(subflow_id.to_string(), subflow_env.clone());
+        subflows.insert(subflow_id.to_string(), (subflow_env, template_creds));
     }
 
     for element in elements.iter_mut() {
         if let Some(("subflow", subflow_id)) = element.get_str("type").and_then(|x| x.split_once(':'))
-            && let Some(subflow_env) = subflows.get(subflow_id)
+            && let Some((subflow_env, template_creds)) = subflows.get(subflow_id)
         {
+            // An instance `cred` entry takes the instance credential, else the template one.
+            let instance_creds = element.get("credentials").cloned();
+            if let Some(instance_env) = element.get_mut("env") {
+                for entry in instance_env.as_array_mut().into_iter().flatten() {
+                    let name = entry.get_str("name").unwrap_or_default().to_owned();
+                    let in_template =
+                        subflow_env.as_array().is_some_and(|t| t.iter().any(|e| e.get_str("name") == Some(&name)));
+                    let creds = if instance_creds.as_ref().is_some_and(|c| c.get(&name).is_some()) || !in_template {
+                        instance_creds.as_ref()
+                    } else {
+                        template_creds.as_ref()
+                    };
+                    let mut one = JsonValue::Array(vec![entry.clone()]);
+                    crate::runtime::red_env::resolve_cred_entries(&mut one, creds);
+                    *entry = one[0].take();
+                }
+            }
             let instance_env = if let Some(instance_env) = element.get_mut("env") {
                 instance_env
             } else {

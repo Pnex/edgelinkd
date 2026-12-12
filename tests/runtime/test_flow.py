@@ -14,8 +14,6 @@ The process environment of upstream (`getSetting: v => process.env[v]`) is the g
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
 Not ported, because PNeX Flow does not have the feature yet:
-- environment variables of type `cred` (`global flow can access global-config defined environment
-  variables`);
 - the internal `Flow#getNode` and `Flow#send` API, which has no form in a flow;
 - the message hooks (`RED.hooks`), pending a decision.
 
@@ -479,6 +477,21 @@ class TestFlow:
                 _collector(),
             ]
             assert await _payloads(flows, "12") == {"1": 3, "2": 5}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('global flow can access global-config defined environment variables')
+        async def test_global_flow_can_access_global_config_defined_environment_variables(self):
+            flows = [
+                # The editor sends the credentials of the `global-config` node with the deploy.
+                {"id": _id("gc"), "type": "global-config",
+                 "env": [{"name": "GC0", "value": "3+4", "type": "jsonata"}, {"name": "GC_CRED", "type": "cred"}],
+                 "credentials": {"map": {"GC_CRED": "gc_cred"}}},
+                {"id": T1, "type": "tab"},
+                _change("1", "GC0", tot="env"),
+                _change("2", "GC_CRED", tot="env"),
+                _collector(),
+            ]
+            assert await _payloads(flows, "12") == {"1": 7, "2": "gc_cred"}
 
         @pytest.mark.asyncio
         @pytest.mark.it('can access global environment variables defined as JSONata values')

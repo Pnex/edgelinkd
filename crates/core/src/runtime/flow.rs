@@ -308,7 +308,9 @@ impl Flow {
             }
         };
         if let Some(env_json) = flow_config.rest.get("env") {
-            envs_builder = envs_builder.load_json(env_json);
+            let mut env_json = env_json.clone();
+            resolve_cred_entries(&mut env_json, flow_config.rest.get("credentials"));
+            envs_builder = envs_builder.load_json(&env_json);
         }
         if let Some(ref instance) = subflow_instance {
             // merge from subflow instance

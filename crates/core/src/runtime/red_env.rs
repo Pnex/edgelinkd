@@ -100,7 +100,9 @@ impl RedEnvs {
 struct EnvEntry {
     pub name: String,
 
-    pub value: String,
+    /// `None` for a `cred` entry without a credential: the variable is undefined.
+    #[serde(default)]
+    pub value: Option<String>,
 
     #[serde(alias = "type", deserialize_with = "deser_env_entry_type")]
     pub type_: RedPropertyType,
@@ -118,6 +120,21 @@ where
 {
     let spelling = String::deserialize(deserializer)?;
     Ok(RedPropertyType::from(&spelling).unwrap_or(RedPropertyType::Str))
+}
+
+/// Give each `cred` entry of an `env` list its value from the credentials of its owner (upstream
+/// `evaluateEnvProperties`). A `cred` entry then reads as a string.
+pub fn resolve_cred_entries(env: &mut JsonValue, credentials: Option<&JsonValue>) {
+    for entry in env.as_array_mut().into_iter().flatten() {
+        if entry.get("type").and_then(JsonValue::as_str) != Some("cred") {
+            continue;
+        }
+        let name = entry.get("name").and_then(JsonValue::as_str).unwrap_or_default();
+        if let Some(value) = credentials.and_then(|c| c.get(name)) {
+            let value = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+            entry["value"] = JsonValue::String(value);
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -158,15 +175,19 @@ impl RedEnvStoreBuilder {
             let mut topo = TopologicalSorter::new();
             for entry in entries.iter() {
                 topo.add_vertex(entry.name.as_str());
-                if entry.type_ == RedPropertyType::Env {
-                    topo.add_dep(entry.name.as_str(), entry.value.as_str());
+                if entry.type_ == RedPropertyType::Env
+                    && let Some(value) = &entry.value
+                {
+                    topo.add_dep(entry.name.as_str(), value.as_str());
                 }
             }
             let sorted_keys = topo.dependency_sort();
 
             for key in sorted_keys.iter() {
-                if let Some(e) = entries.iter().find(|x| &x.name == key) {
-                    if let Ok(var) = self.evaluate(&e.value, e.type_) {
+                if let Some(e) = entries.iter().find(|x| &x.name == key)
+                    && let Some(value) = &e.value
+                {
+                    if let Ok(var) = self.evaluate(value, e.type_) {
                         self.envs.insert(e.name.clone(), var);
                     } else {
                         log::warn!("Failed to evaluate environment variable property: {e:?}");

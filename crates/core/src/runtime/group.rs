@@ -130,7 +130,9 @@ impl Group {
 
 fn build_envs(mut envs_builder: RedEnvStoreBuilder, config: &RedGroupConfig) -> RedEnvs {
     if let Some(env_json) = config.rest.get("env") {
-        envs_builder = envs_builder.load_json(env_json);
+        let mut env_json = env_json.clone();
+        crate::runtime::red_env::resolve_cred_entries(&mut env_json, config.rest.get("credentials"));
+        envs_builder = envs_builder.load_json(&env_json);
     }
     envs_builder
         .extends([
