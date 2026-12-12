@@ -10,14 +10,12 @@ use axum::{
 };
 use serde_json::{Value, json};
 
+use crate::auth::AuthUser;
 use crate::handlers::{ApiError, WebState};
 use crate::red_settings::extend;
 
 /// The file of the user settings in the user directory (upstream `.config.users.json`).
 const USERS_FILE: &str = ".config.users.json";
-
-/// Without `adminAuth`, every request is the anonymous user `_`.
-const ANONYMOUS: &str = "_";
 
 /// Upstream `i18n.availableLanguages("editor")`: the languages with an editor catalog.
 async fn editor_languages(state: &WebState) -> Vec<String> {
@@ -43,12 +41,25 @@ pub fn libraries() -> Value {
 }
 
 /// `GET /settings` (upstream `getRuntimeSettings` and `admin/settings.js`).
-pub async fn get_settings(Extension(state): Extension<Arc<WebState>>) -> Json<Value> {
+pub async fn get_settings(
+    Extension(state): Extension<Arc<WebState>>,
+    user: Option<Extension<AuthUser>>,
+) -> Json<Value> {
     let settings = &state.settings;
     let mut result = json!({
         "httpNodeRoot": settings.node_root(),
         "version": env!("NODE_RED_VERSION"),
     });
+    // The user of the request, with `adminAuth`.
+    if let Some(Extension(AuthUser(user))) = user {
+        let mut safe = serde_json::Map::new();
+        for prop in ["anonymous", "username", "image", "permissions"] {
+            if let Some(value) = user.get(prop) {
+                safe.insert(prop.to_owned(), value.clone());
+            }
+        }
+        result["user"] = Value::Object(safe);
+    }
     if settings.disable_editor() {
         return Json(result);
     }
@@ -118,24 +129,31 @@ async fn read_users(state: &WebState) -> Result<Value, ApiError> {
     }
 }
 
-/// `GET /settings/user` (upstream `getUserSettings`): the settings the editor saved for the user.
-pub async fn get_user_settings(Extension(state): Extension<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
+/// `GET /settings/user` (upstream `getUserSettings`): the settings the editor saved for the user
+/// (`_` for the anonymous user).
+pub async fn get_user_settings(
+    Extension(state): Extension<Arc<WebState>>,
+    user: Option<Extension<AuthUser>>,
+) -> Result<Json<Value>, ApiError> {
     let users = read_users(&state).await?;
-    Ok(Json(users.get(ANONYMOUS).cloned().unwrap_or_else(|| json!({}))))
+    let key = AuthUser::settings_key(user.as_ref().map(|u| &u.0));
+    Ok(Json(users.get(&key).cloned().unwrap_or_else(|| json!({}))))
 }
 
 /// `POST /settings/user` (upstream `updateUserSettings`): merge and save the user settings.
 pub async fn update_user_settings(
     Extension(state): Extension<Arc<WebState>>,
+    user: Option<Extension<AuthUser>>,
     Json(payload): Json<Value>,
 ) -> Result<StatusCode, ApiError> {
+    let key = AuthUser::settings_key(user.as_ref().map(|u| &u.0));
     let Some(dir) = state.user_dir.clone() else {
         return Err(ApiError::bad_request("settings_unavailable", "Settings unavailable"));
     };
     let mut users = read_users(&state).await?;
-    let mut current = users.get(ANONYMOUS).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut current = users.get(&key).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
     extend(&mut current, &payload);
-    users[ANONYMOUS] = current;
+    users[&key] = current;
     let text =
         serde_json::to_string_pretty(&users).map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?;
     tokio::task::spawn_blocking(move || {
@@ -213,20 +231,4 @@ pub async fn get_diagnostics(Extension(state): Extension<Arc<WebState>>) -> Resu
             }
         }
     })))
-}
-
-/// `GET /auth/login` (upstream `auth.login`): without `adminAuth`, no login is needed.
-pub async fn auth_login() -> Json<Value> {
-    Json(json!({}))
-}
-
-/// Third-party login is not offered by PNeX Flow; never fabricate an access token.
-pub async fn exchange_auth_code() -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({
-            "error": "not_supported",
-            "message": "Third-party authentication code exchange is not supported by PNeX Flow"
-        })),
-    )
 }

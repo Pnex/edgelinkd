@@ -9,24 +9,13 @@ use serde_json::{Map, Value};
 pub struct RedSettings(pub Value);
 
 impl RedSettings {
-    /// The `[web]` table of the configuration, or no settings. `adminAuth`, `httpNodeAuth` and
-    /// `https` are refused: the server has no authentication and no TLS, and an ignored setting
-    /// would leave it open (D8).
+    /// The `[web]` table of the configuration, or no settings.
     pub fn from_config(cfg: &config::Config) -> pnex_flow_core::Result<Self> {
-        let settings = match cfg.get::<Value>("web") {
-            Ok(value @ Value::Object(_)) => Self(value),
-            Ok(_) | Err(config::ConfigError::NotFound(_)) => Self(Value::Object(Map::new())),
-            Err(e) => return Err(e.into()),
-        };
-        for key in ["adminAuth", "httpNodeAuth", "https"] {
-            if settings.get(key).is_some() {
-                return Err(pnex_flow_core::PnexFlowError::NotSupported(format!(
-                    "`web.{key}`: the web server of PNeX Flow has no authentication and no TLS"
-                ))
-                .into());
-            }
+        match cfg.get::<Value>("web") {
+            Ok(value @ Value::Object(_)) => Ok(Self(value)),
+            Ok(_) | Err(config::ConfigError::NotFound(_)) => Ok(Self(Value::Object(Map::new()))),
+            Err(e) => Err(e.into()),
         }
-        Ok(settings)
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
@@ -152,14 +141,6 @@ pub fn extend(target: &mut Value, source: &Value) {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn refuses_authentication_and_tls() {
-        for key in ["adminAuth", "httpNodeAuth", "https"] {
-            let cfg = config::Config::try_from(&serde_json::json!({"web": {key: {"type": "credentials"}}})).unwrap();
-            assert!(RedSettings::from_config(&cfg).is_err(), "{key}");
-        }
-    }
 
     #[test]
     fn roots_and_sizes() {

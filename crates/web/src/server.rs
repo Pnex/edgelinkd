@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,10 +13,104 @@ use crate::api::create_all_routes;
 use crate::handlers::theme::Theme;
 use crate::handlers::{FlowEngineRestartCallback, WebState};
 use crate::red_settings::RedSettings;
+use pnex_flow_core::web::basic_auth::BasicAuth;
 
 pub struct WebServer {
     pub static_dir: PathBuf,
     pub state: Arc<WebState>,
+    /// The `httpStatic` routers, served after the admin routes.
+    statics: Vec<Router>,
+    /// The TLS configuration of `https`.
+    tls: Option<Arc<rustls::ServerConfig>>,
+}
+
+/// The TLS configuration of the `https` setting: `key` and `cert` hold PEM text, as the files that
+/// upstream `settings.js` reads. Other options of the Node.js `https` server are refused.
+fn tls_config(settings: &RedSettings) -> pnex_flow_core::Result<Option<Arc<rustls::ServerConfig>>> {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    let not_supported = |m: String| pnex_flow_core::PnexFlowError::NotSupported(m);
+    let https = match settings.get("https") {
+        None | Some(serde_json::Value::Null) | Some(serde_json::Value::Bool(false)) => return Ok(None),
+        Some(serde_json::Value::Object(https)) => https,
+        Some(_) => return Err(not_supported("`web.https` must be a table with `key` and `cert`".to_owned()).into()),
+    };
+    if let Some(key) = https.keys().find(|k| !matches!(k.as_str(), "key" | "cert")) {
+        return Err(not_supported(format!("`web.https.{key}`: only `key` and `cert` (PEM text) are supported")).into());
+    }
+    let pem = |name: &str| {
+        https.get(name).and_then(serde_json::Value::as_str).ok_or_else(|| {
+            anyhow::Error::from(pnex_flow_core::PnexFlowError::Configuration)
+                .context(format!("`web.https.{name}` must hold PEM text"))
+        })
+    };
+    let certs = CertificateDer::pem_slice_iter(pem("cert")?.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("`web.https.cert`: {e}"))?;
+    let key = PrivateKeyDer::from_pem_slice(pem("key")?.as_bytes())
+        .map_err(|e| anyhow::anyhow!("`web.https.key` (an encrypted key is not supported): {e}"))?;
+    let mut config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(certs, key)?;
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    if settings.get("httpsRefreshInterval").is_some() {
+        // As upstream: the refresh needs `https` to be a function.
+        log::warn!("`httpsRefreshInterval` needs `https` to be a function: the certificate is not refreshed");
+    }
+    Ok(Some(Arc::new(config)))
+}
+
+/// A listener that completes the TLS handshake of each connection, in its own task.
+struct TlsListener {
+    connections: tokio::sync::mpsc::Receiver<(tokio_rustls::server::TlsStream<tokio::net::TcpStream>, SocketAddr)>,
+    addr: SocketAddr,
+}
+
+impl TlsListener {
+    fn new(listener: TcpListener, config: Arc<rustls::ServerConfig>) -> std::io::Result<Self> {
+        let addr = listener.local_addr()?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(config);
+        let (tx, connections) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(async move {
+            while !tx.is_closed() {
+                let (stream, peer) = match listener.accept().await {
+                    Ok(accepted) => accepted,
+                    Err(e) => {
+                        log::error!("Web server accept error: {e}");
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                        continue;
+                    }
+                };
+                let (acceptor, tx) = (acceptor.clone(), tx.clone());
+                tokio::spawn(async move {
+                    match tokio::time::timeout(std::time::Duration::from_secs(10), acceptor.accept(stream)).await {
+                        Ok(Ok(tls)) => {
+                            let _ = tx.send((tls, peer)).await;
+                        }
+                        _ => log::debug!("TLS handshake failed with {peer}"),
+                    }
+                });
+            }
+        });
+        Ok(Self { connections, addr })
+    }
+}
+
+impl axum::serve::Listener for TlsListener {
+    type Io = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        match self.connections.recv().await {
+            Some(connection) => connection,
+            None => std::future::pending().await,
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        Ok(self.addr)
+    }
 }
 
 impl WebServer {
@@ -30,10 +125,18 @@ impl WebServer {
         cfg: &config::Config,
     ) -> pnex_flow_core::Result<Self> {
         let settings = RedSettings::from_config(cfg)?;
+        let user_dir = cfg.get_string("home_dir").ok().map(PathBuf::from);
+        let auth = crate::auth::AdminAuth::from_settings(&settings, user_dir.clone())?.map(Arc::new);
+        // The basic authentication settings, checked here so a bad one stops the start.
+        for (key, fallback) in [("httpNodeAuth", Some("httpAuth")), ("httpAdminAuth", Some("httpAuth"))] {
+            BasicAuth::from_settings(&settings.0, key, fallback)?;
+        }
+        let statics = crate::api::static_routes(&settings)?;
+        let tls = tls_config(&settings)?;
         let web_state = Arc::new(WebState {
             theme: Theme::new(&settings),
             settings,
-            user_dir: cfg.get_string("home_dir").ok().map(PathBuf::from),
+            user_dir,
             registry: tokio::sync::RwLock::new(None),
             comms: crate::handlers::CommsManager::new(),
             flows_file_path: tokio::sync::RwLock::new(None),
@@ -43,9 +146,10 @@ impl WebServer {
             cancel_token: tokio::sync::RwLock::new(Some(cancel_token.clone())),
             static_dir: static_dir.into(),
             web_handlers: pnex_flow_core::web::WebHandlerRegistry::new(),
+            auth,
         });
 
-        Ok(Self { static_dir: web_state.static_dir.clone(), state: web_state })
+        Ok(Self { static_dir: web_state.static_dir.clone(), state: web_state, statics, tls })
     }
 
     pub async fn with_registry(self, registry: RegistryHandle) -> Self {
@@ -94,13 +198,18 @@ impl WebServer {
     }
 
     pub fn router(&self) -> Router {
-        // The admin API and the editor, under `httpAdminRoot` (none when it is `false`).
-        create_all_routes(&self.state)
+        // The admin API and the editor, under `httpAdminRoot` (none when it is `false`), then the
+        // `httpStatic` files.
+        let admin = create_all_routes(&self.state)
             .layer(axum::middleware::from_fn(crate::handlers::websocket_node_handler))
             .layer(Extension(self.state.clone()))
             .layer(Extension(
                 self.state.clone() as Arc<dyn pnex_flow_core::web::web_state_trait::WebStateCore + Send + Sync>
-            ))
+            ));
+        if self.statics.is_empty() {
+            return admin;
+        }
+        crate::api::first_found(std::iter::once(admin).chain(self.statics.iter().cloned()).collect())
     }
 
     /// Start the web server and return a JoinHandle
@@ -111,6 +220,19 @@ impl WebServer {
     ) -> pnex_flow_core::Result<tokio::task::JoinHandle<()>> {
         let router = self.router();
         let listener = TcpListener::bind(&addr).await?;
+        if let Some(tls) = self.tls.clone() {
+            let listener = TlsListener::new(listener, tls)?;
+            return Ok(tokio::spawn(async move {
+                tokio::select! {
+                    result = serve(listener, router) => {
+                        if let Err(e) = result {
+                            log::error!("Web server error: {e}");
+                        }
+                    }
+                    _ = cancel_token.cancelled() => log::info!("Web server shutting down gracefully..."),
+                }
+            }));
+        }
         Ok(tokio::spawn(async move {
             let server = serve(listener, router);
             tokio::select! {

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::RwLock;
 use tokio::sync::broadcast;
 use tokio::time::{Duration, interval};
@@ -525,14 +526,22 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
     let broadcast_cancel_token = cancel_token.clone();
     // Upstream `webSocketKeepAliveTime`: a heartbeat when nothing was sent for that time.
     let keep_alive = Duration::from_millis(state.settings.keep_alive_ms().max(1));
+    // With `adminAuth`, a connection waits for an auth packet (upstream `pendingAuth`).
+    let auth = state.auth.clone();
+    let authed = Arc::new(AtomicBool::new(auth.is_none()));
+    let authed_for_heartbeat = authed.clone();
+    let close = tokio_util::sync::CancellationToken::new();
+    let close_sender = close.clone();
     let broadcast_task = tokio::spawn(async move {
         let mut heartbeat = interval(keep_alive);
         heartbeat.tick().await;
         let mut last_sent = tokio::time::Instant::now();
         loop {
             tokio::select! {
+                biased;
                 _ = heartbeat.tick() => {
-                    if last_sent.elapsed() >= keep_alive {
+                    // Upstream sends heartbeats to the active (authenticated) connections only.
+                    if authed_for_heartbeat.load(Ordering::Relaxed) && last_sent.elapsed() >= keep_alive {
                         let batch = vec![CommsManager::create_message("hb", &serde_json::json!(chrono::Utc::now().timestamp_millis()))];
                         if sender.send(axum::extract::ws::Message::Text(CommsManager::serialize_batch(&batch).into())).await.is_err() {
                             break;
@@ -551,9 +560,16 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
                         }
                         Err(_) => {
                             log::debug!("WebSocket broadcast channel closed for connection: {connection_id_clone}");
+                            if close_sender.is_cancelled() {
+                                let _ = sender.send(axum::extract::ws::Message::Close(None)).await;
+                            }
                             break;
                         }
                     }
+                }
+                _ = close_sender.cancelled() => {
+                    let _ = sender.send(axum::extract::ws::Message::Close(None)).await;
+                    break;
                 }
                 _ = async {
                     if let Some(ref token) = broadcast_cancel_token {
@@ -575,8 +591,22 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
     let message_cancel_token = cancel_token.clone();
     let state2 = Arc::clone(&state);
     let message_task = tokio::spawn(async move {
+        let mut expiry = auth.as_ref().map(|a| a.subscribe_expiry());
+        // The access token of the connection (upstream `connection.token`).
+        let mut token: Option<String> = None;
+        let fail = |tx: &broadcast::Sender<String>| {
+            let _ = tx.send(serde_json::json!({"auth": "fail"}).to_string());
+            close.cancel();
+        };
         loop {
             tokio::select! {
+                expired = next_expired(&mut expiry) => {
+                    // Upstream `handleSessionExpiry`.
+                    if token.as_deref() == Some(expired.as_str()) {
+                        fail(&tx_clone);
+                        break;
+                    }
+                }
                 msg_option = receiver.next() => {
                     match msg_option {
                         Some(Ok(axum::extract::ws::Message::Text(text))) => {
@@ -587,6 +617,40 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
 
                             // Parse message
                             if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
+                                if let Some(auth) = &auth {
+                                    let packet = parsed.get("auth").filter(|a| !matches!(a, Value::Null | Value::Bool(false)) && a.as_str() != Some(""));
+                                    let pending = !authed.load(Ordering::Relaxed);
+                                    if packet.is_some() || pending {
+                                        // Upstream `handleAuthPacket`, or the anonymous user.
+                                        let (scope, new_token, ack) = match packet {
+                                            Some(packet) => {
+                                                let packet = packet.as_str().map(str::to_owned).unwrap_or_else(|| packet.to_string());
+                                                match auth.token_user(&packet).await {
+                                                    Some((_, scope)) => (Some(scope), Some(packet), true),
+                                                    None => (None, None, false),
+                                                }
+                                            }
+                                            None => (auth.default_user().map(|u| u["permissions"].clone()), None, false),
+                                        };
+                                        let allowed = scope.as_ref().is_some_and(|s| {
+                                            crate::auth::has_permission(s, &Value::from("status.read"))
+                                        });
+                                        if !allowed {
+                                            log::info!("[audit] comms.auth.fail");
+                                            fail(&tx_clone);
+                                            break;
+                                        }
+                                        log::info!("[audit] comms.auth");
+                                        authed.store(true, Ordering::Relaxed);
+                                        token = new_token;
+                                        if ack {
+                                            let _ = tx_clone.send(serde_json::json!({"auth": "ok"}).to_string());
+                                        }
+                                        if packet.is_some() {
+                                            continue;
+                                        }
+                                    }
+                                }
                                 // Lock engine for read, pass as Option<&Engine>
                                 let engine_guard = state2.engine.read().await;
                                 handle_websocket_message(parsed, &tx_clone, &connection_id_clone, &comms_manager_clone, engine_guard.as_deref()).await;
@@ -633,6 +697,20 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
     // Remove connection
     state.comms.remove_connection(&connection_id).await;
     log::info!("WebSocket connection ended: {connection_id}");
+}
+
+/// The token of the next session that expires. Never returns without `adminAuth`.
+async fn next_expired(expiry: &mut Option<broadcast::Receiver<String>>) -> String {
+    loop {
+        match expiry {
+            Some(rx) => match rx.recv().await {
+                Ok(token) => return token,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => *expiry = None,
+            },
+            None => std::future::pending::<()>().await,
+        }
+    }
 }
 
 /// Handle WebSocket message

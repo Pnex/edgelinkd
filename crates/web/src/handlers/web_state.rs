@@ -40,6 +40,8 @@ pub struct WebState {
     pub cancel_token: RwLock<Option<CancellationToken>>,             // Cancellation token for graceful shutdown
     pub static_dir: PathBuf,                                         // Static files directory
     pub web_handlers: WebHandlerRegistry,                            // Dynamic/static web handler registry
+    /// The `adminAuth` setting, if set.
+    pub auth: Option<Arc<crate::auth::AdminAuth>>,
 }
 
 /// Implement WebStateCore trait for WebState
@@ -80,6 +82,7 @@ impl WebState {
             cancel_token: RwLock::new(None),         // No cancellation token by default
             static_dir: Self::default_static_dir(),  // Set static_dir using helper
             web_handlers: WebHandlerRegistry::new(), // Initialize web handler registry
+            auth: None,
         })
     }
 }

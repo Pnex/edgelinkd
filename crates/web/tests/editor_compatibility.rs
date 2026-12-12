@@ -13,7 +13,8 @@ fn server(editor: &str) -> WebServer {
 }
 
 #[tokio::test]
-async fn code_exchange_explicitly_rejects_unsupported_login() {
+async fn code_exchange_rejects_unknown_codes() {
+    // PNeX Flow has no login strategy, so it never issues an exchange code (upstream `exchangeCodeForToken`).
     let response = server("monaco")
         .router()
         .oneshot(
@@ -24,9 +25,9 @@ async fn code_exchange_explicitly_rejects_unsupported_login() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
-    assert_eq!(body["error"], "not_supported");
+    assert_eq!(body["error"], "Error: Invalid exchange code");
     assert!(body.get("accessToken").is_none());
 }
 

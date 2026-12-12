@@ -13,12 +13,14 @@ use tower::ServiceExt;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::ServeDir;
 
+use crate::auth;
 use crate::handlers::library::*;
 use crate::handlers::theme::{get_editor_index, get_theme, get_theme_file};
 use crate::handlers::web_state::WebState;
 use crate::handlers::*;
 use crate::health::*;
 use crate::red_settings::RedSettings;
+use pnex_flow_core::web::basic_auth::BasicAuth;
 
 /// The admin API (upstream `editor-api/lib/admin/index.js`).
 fn create_admin_routes(settings: &RedSettings) -> Router {
@@ -27,8 +29,6 @@ fn create_admin_routes(settings: &RedSettings) -> Router {
         flows_state = flows_state.post(post_flows_state);
     }
     Router::new()
-        .route("/auth/login", get(auth_login))
-        .route("/auth/token", post(exchange_auth_code))
         .route("/flows", get(get_flows).post(post_flows))
         .route("/flows/state", flows_state)
         .route("/flow/{id}", get(get_flow).put(put_flow).delete(delete_flow))
@@ -122,6 +122,35 @@ async fn body_limit(limit: usize, request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Upstream `requireHttps` of `editor/index.js`: a request that is not secure is redirected to
+/// `https://`. Behind a proxy, `X-Forwarded-Proto` tells the protocol (express `trust proxy`).
+async fn require_https(tls: bool, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let forwarded = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok());
+    if tls || forwarded.and_then(|p| p.split(',').next()).map(str::trim) == Some("https") {
+        return next.run(request).await;
+    }
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(axum::http::header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.split(',').next())
+        .unwrap_or_default()
+        .trim();
+    // `req.hostname`: the host without its port.
+    let hostname = match host.strip_prefix('[') {
+        Some(v6) => format!("[{}]", v6.split(']').next().unwrap_or_default()),
+        None => host.split(':').next().unwrap_or_default().to_owned(),
+    };
+    let original = request
+        .extensions()
+        .get::<axum::extract::OriginalUri>()
+        .map(|u| u.0.to_string())
+        .unwrap_or_else(|| request.uri().to_string());
+    // Express `res.redirect`: 302.
+    (StatusCode::FOUND, [(axum::http::header::LOCATION, format!("https://{hostname}{original}"))]).into_response()
+}
+
 /// Create the complete router: the admin API, the editor and the dynamic routes of the nodes,
 /// under `httpAdminRoot`.
 pub fn create_all_routes(web_state: &WebState) -> Router {
@@ -132,14 +161,43 @@ pub fn create_all_routes(web_state: &WebState) -> Router {
     let mut admin = Router::new().merge(create_admin_routes(settings));
     if !settings.disable_editor() {
         admin = admin.merge(create_editor_routes(web_state));
+        if settings.get("requireHttps") == Some(&Value::Bool(true)) {
+            let tls = settings.get("https").is_some_and(|h| h.is_object());
+            admin = admin.layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+                require_https(tls, request, next)
+            }));
+        }
     }
     admin = web_state.register_web_routes(admin);
+    // The authentication routes come before the editor (and its `requireHttps`) upstream.
+    let mut auth_routes = Router::new().route("/auth/login", get(auth::login)).route("/auth/token", post(auth::token));
+    if web_state.auth.is_some() {
+        auth_routes = auth_routes.route("/auth/revoke", post(auth::revoke));
+    }
+    admin = admin.merge(auth_routes);
+    if web_state.auth.is_some() {
+        admin = admin.route_layer(axum::middleware::from_fn(auth::needs_permission));
+    }
     let limit = settings.api_max_length();
     admin = admin
         .layer(axum::extract::DefaultBodyLimit::max(limit))
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| body_limit(limit, request, next)));
     if let Some(cors) = settings.get("httpAdminCors").filter(|c| c.is_object()) {
         admin = admin.layer(cors_layer(cors));
+    }
+    // Upstream `httpAdminAuth` (deprecated) or `httpAuth`: basic authentication of the admin
+    // routes. The websocket upgrade of `/comms` does not pass through it upstream.
+    if let Ok(Some(basic)) = BasicAuth::from_settings(&settings.0, "httpAdminAuth", Some("httpAuth")) {
+        let basic = Arc::new(basic);
+        admin = admin.layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            let basic = basic.clone();
+            async move {
+                if request.uri().path() == "/comms" {
+                    return next.run(request).await;
+                }
+                auth::basic_auth(basic, request, next).await
+            }
+        }));
     }
     if root == "/" {
         return admin;
@@ -166,6 +224,88 @@ pub fn create_all_routes(web_state: &WebState) -> Router {
                 Ok(response) => response,
                 Err(never) => match never {},
             }
+        }
+    })
+}
+
+/// Upstream `httpStatic`: the directories of static files, each under its root
+/// (`httpStaticRoot` joined with the `root` of the entry), with `httpStaticAuth` and
+/// `httpStaticCors` or the `cors` of the entry. A JavaScript `middleware` and the `options` of
+/// `express.static` are refused.
+pub fn static_routes(settings: &RedSettings) -> pnex_flow_core::Result<Vec<Router>> {
+    let entries = match settings.get("httpStatic") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => return Ok(Vec::new()),
+        Some(Value::String(s)) if s.is_empty() => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list.clone(),
+        Some(entry) => vec![entry.clone()],
+    };
+    let static_root = crate::red_settings::format_root(
+        settings.get("httpStaticRoot").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("/"),
+    );
+    let basic = BasicAuth::from_settings(&settings.0, "httpStaticAuth", None)?.map(Arc::new);
+    let mut seen = std::collections::HashSet::new();
+    let mut routers = Vec::new();
+    for entry in entries {
+        let (path, sub_root) = match &entry {
+            Value::String(path) => (path.clone(), String::new()),
+            Value::Object(sp) => match sp.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+                Some(path) => {
+                    for key in ["middleware", "options"] {
+                        if sp.contains_key(key) {
+                            return Err(pnex_flow_core::PnexFlowError::NotSupported(format!(
+                                "`web.httpStatic.{key}` is a JavaScript middleware or `express.static` option"
+                            ))
+                            .into());
+                        }
+                    }
+                    (path.to_owned(), sp.get("root").and_then(Value::as_str).unwrap_or_default().to_owned())
+                }
+                None => continue,
+            },
+            _ => continue,
+        };
+        let sub_root = crate::red_settings::format_root(if sub_root.is_empty() { "/" } else { &sub_root });
+        let root = crate::red_settings::format_root(&format!("{}{}", static_root.trim_end_matches('/'), sub_root));
+        if !seen.insert((path.clone(), root.clone())) {
+            continue;
+        }
+        let mut files = Router::new().fallback_service(ServeDir::new(&path));
+        if let Some(basic) = basic.clone() {
+            files = files.layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+                auth::basic_auth(basic.clone(), request, next)
+            }));
+        }
+        if let Some(cors) = entry.get("cors").or(settings.get("httpStaticCors")).filter(|c| c.is_object()) {
+            files = files.layer(cors_layer(cors));
+        }
+        routers.push(if root == "/" { files } else { Router::new().nest_service(root.trim_end_matches('/'), files) });
+    }
+    Ok(routers)
+}
+
+/// The routers in order, as express mounts them on one app: the first answer that is not a 404
+/// is the response. Only the first router gets the body: the next ones serve files.
+pub fn first_found(routers: Vec<Router>) -> Router {
+    let routers = Arc::new(routers);
+    Router::new().fallback(move |request: Request| {
+        let routers = routers.clone();
+        async move {
+            let (parts, body) = request.into_parts();
+            let mut body = Some(body);
+            let mut response = StatusCode::NOT_FOUND.into_response();
+            // `express.static` serves only GET and HEAD.
+            let count = if matches!(parts.method, Method::GET | Method::HEAD) { routers.len() } else { 1 };
+            for router in routers.iter().take(count) {
+                let body = body.take().unwrap_or_else(axum::body::Body::empty);
+                response = match router.clone().oneshot(Request::from_parts(parts.clone(), body)).await {
+                    Ok(response) => response,
+                    Err(never) => match never {},
+                };
+                if response.status() != StatusCode::NOT_FOUND {
+                    break;
+                }
+            }
+            response
         }
     })
 }
