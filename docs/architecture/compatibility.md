@@ -160,4 +160,6 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Upgrade to the latest Node-RED release (D12): see `roadmap.md`.
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
+- The `http in` Node listens on its own port (`port`, default 1880), not on the server under `httpNodeRoot` as Upstream.
+- The MQTT `connect` action with `msg.broker` (a new broker configuration) gives `NotSupported`. Upstream changes the broker options.
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.

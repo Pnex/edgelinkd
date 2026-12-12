@@ -205,3 +205,35 @@ class TestFlowsIndex:
             assert all(n["z"] == tab_id for n in config[3:])
             assert await flows.is_running()
             await flows.stop_flows()
+
+    @pytest.mark.describe('#updateFlow')
+    class TestUpdateFlow:
+
+        @pytest.mark.skip(reason="upstream test is it.skip with no body: nothing to check")
+        @pytest.mark.it("updateFlow")
+        def test_updateflow(self):
+            pass
+
+    @pytest.mark.describe('#removeFlow')
+    class TestRemoveFlow:
+
+        @pytest.mark.skip(reason="upstream test is it.skip with no body: nothing to check")
+        @pytest.mark.it("removeFlow")
+        def test_removeflow(self):
+            pass
+
+    @pytest.mark.describe('#disableFlow')
+    class TestDisableFlow:
+
+        @pytest.mark.skip(reason="upstream test is it.skip with no body: nothing to check")
+        @pytest.mark.it("disableFlow")
+        def test_disableflow(self):
+            pass
+
+    @pytest.mark.describe('#enableFlow')
+    class TestEnableFlow:
+
+        @pytest.mark.skip(reason="upstream test is it.skip with no body: nothing to check")
+        @pytest.mark.it("enableFlow")
+        def test_enableflow(self):
+            pass

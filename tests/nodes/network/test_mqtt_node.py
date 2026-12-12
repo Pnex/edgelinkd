@@ -134,6 +134,13 @@ async def _action_flow(host, port, dynamic=False):
 @pytest.mark.describe("MQTT Nodes")
 @pytest.mark.timeout(20)
 class TestMqttNodes:
+    @pytest.mark.skip(reason="upstream placeholder with an empty body, defined only when the broker tests are "
+                             "off (no `NR_MQTT_TESTS`): here the broker tests always run against the in-process "
+                             "test broker of `tests/resources/mqtt_broker.py`, so nothing is skipped")
+    @pytest.mark.it('skipping MQTT tests. Set env var "NR_MQTT_TESTS=true" to enable. Requires a v5 capable broker running on localhost:1883.')
+    def test_skipping_mqtt_tests(self):
+        pass
+
     @pytest.mark.skip(reason="The upstream test invokes broker-config setOptions directly; PNeX Flow broker config is immutable after deploy and dynamic broker reconfiguration is not implemented")
     @pytest.mark.asyncio
     @pytest.mark.it('should use the url from a repeated "connect" action')

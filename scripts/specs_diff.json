@@ -41,6 +41,11 @@
                 "link",
                 "nodes/common/test_link_nodes.py",
                 "test/nodes/core/common/60-link_spec.js"
+            ],
+            [
+                "complete",
+                "nodes/common/test_complete_node.py",
+                "test/nodes/core/common/24-complete_spec.js"
             ]
         ]
     },
@@ -281,6 +286,11 @@
                 "@node-red/util",
                 "util/test_util_package_index.py",
                 "test/unit/@node-red/util/index_spec.js"
+            ],
+            [
+                "@node-red/util/exec",
+                "util/test_exec.py",
+                "test/unit/@node-red/util/lib/exec_spec.js"
             ]
         ]
     },
@@ -371,6 +381,11 @@
                 "library/examples",
                 "runtime/library/test_examples.py",
                 "test/unit/@node-red/runtime/lib/library/examples_spec.js"
+            ],
+            [
+                "runtime/plugins",
+                "runtime/test_plugins.py",
+                "test/unit/@node-red/runtime/lib/plugins_spec.js"
             ]
         ]
     },
@@ -701,6 +716,41 @@
                 "registry/subflow",
                 "registry/test_subflow.py",
                 "test/unit/@node-red/registry/lib/subflow_spec.js"
+            ]
+        ]
+    },
+    {
+        "category": "editor client",
+        "nodes": [
+            [
+                "editor-client/ui/search",
+                "editor_client/test_ui_search.py",
+                "test/unit/@node-red/editor-client/ui/search_spec.js"
+            ],
+            [
+                "editor-client/ui/editors/code-editors/monaco-embedded",
+                "editor_client/test_monaco_embedded.py",
+                "test/unit/@node-red/editor-client/ui/editors/code-editors/monaco-embedded_spec.js"
+            ]
+        ]
+    },
+    {
+        "category": "node-red package",
+        "nodes": [
+            [
+                "node-red/red",
+                "util/test_util_package_index.py",
+                "test/unit/node-red/red_spec.js"
+            ],
+            [
+                "red/red",
+                "node_red/test_red.py",
+                "test/unit/node-red/lib/red_spec.js"
+            ],
+            [
+                "_spec.js",
+                "test_spec_files.py",
+                "test/unit/_spec.js"
             ]
         ]
     }
