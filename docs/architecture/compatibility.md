@@ -83,6 +83,7 @@ The Editor files of the Plug-ins come from `3rd-party/node-red-nodes`. Node.js i
 - **D7 Spec tests are the contract**.
 - **D8 Fail loudly**.
 - **D12 Upgrade with Upstream**.
+- **D20 Telemetry as Upstream, off until the user chooses** (`overview.md`).
 
 ## 6. Interfaces
 
@@ -93,6 +94,7 @@ Known Out-of-scope features:
 | Login with a Passport.js strategy (`adminAuth.type = "strategy"`) and the JavaScript functions of `adminAuth` | `NotSupported` at start. `POST /auth/token` with a `code` gives HTTP 400, `Invalid exchange code` |
 | Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 400 (`palette.md`) |
 | Node-RED plugins and theme plugins (Node.js modules) | `GET /plugins` gives an empty list |
+| Library sources of `editorTheme.library.sources` (plugins of type `node-red-library-source`) | only the `local` and `examples` libraries |
 | `web.https` options other than `key` and `cert` (`pfx`, `passphrase`, `ca`), an `https` function | `NotSupported` at start |
 | Serial CTS/DSR output control | configuration error at deploy |
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
@@ -119,6 +121,25 @@ Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`,
 Admin API settings: the `[web]` table holds the Node-RED settings of the Admin API, with their Node-RED names. The server reads `httpAdminRoot` (`false` removes the Admin API), `httpNodeRoot`, `disableEditor`, `httpAdminCors`, `apiMaxLength`, `webSocketKeepAliveTime`, `diagnostics`, `runtimeState`, `editorTheme`, `paletteCategories`, `flowFilePretty`, `externalModules`, `nodeDefaults`, `httpStatic` and `httpStaticRoot`. The security settings (`adminAuth`, `httpNodeAuth`, `httpStaticAuth`, `https`, `requireHttps`) are in `overview.md` §3.7. `editorTheme` is the Upstream theme (`editor/theme.js`). `editorTheme.codeEditor.lib` can be `monaco`, `ace` or `basic` (other values give `basic`). `editorTheme.schemes` can hold `light` and `dark`: both by default.
 
 Admin API files in the user directory, as Upstream: `.config.nodes.json` (Node set states, `palette.md`), `.config.users.json` (the settings of each Editor user) and `lib/<type>/` (the `local` library). `.sessions.json` holds the sessions of `adminAuth`. A library path that leaves `lib/<type>/` gives HTTP 403.
+
+Runtime settings (`crates/core/src/runtime/settings.rs`), as Upstream `runtime/lib/settings.js`:
+
+1. The local settings come from the configuration. They are read-only: a change gives `Property '<name>' is read-only`.
+2. The global settings are in the user directory, in the Upstream files `.config.runtime.json`, `.config.nodes.json`, `.config.users.json`, `.config.projects.json` and `.config.modules.json`. A change writes only the file of the changed section.
+3. A Node type declares its Editor settings with `inventory::submit!(NodeSettingsDefinition { .. })`. Each name must start with the Node type in camel case. `GET /settings` gives the exportable settings of the enabled Node sets.
+4. At its first start, the server writes an `instanceId` of 16 hex digits.
+
+Telemetry (`crates/core/src/runtime/telemetry.rs`, D20): the update check of Upstream. It is off until the user makes a choice in the Editor (`telemetryEnabled` in the user settings). `telemetry.enabled` in the configuration gives the default. When it is on, the server sends one report each day to `https://telemetry.nodered.org/ping`. A newer release gives the retained notification `notification/update-available`. The report has `env.pnex-flow` in place of `env.nodejs`.
+
+Diagnostics: `GET /diagnostics` gives the Upstream report. The `nodejs` part tells the PNeX Flow version and the memory of the process. `runtime.settings` gives `SET` or `UNSET` for the secret settings, and only the module of each context store.
+
+Start and stop:
+
+1. At start, a module of `.config.nodes.json` that the binary does not have is a missing module. The server logs `Missing node modules:`, then removes the module from the file.
+2. When a logger reports metrics, the server logs `runtime.memory.rss`, `runtime.memory.heapTotal` and `runtime.memory.heapUsed` each `runtimeMetricInterval` milliseconds (default 15000).
+3. On Unix, `SIGTERM` stops the flows and closes the context stores, as `Ctrl+C` does.
+
+Comms: a blank status of a Node goes to the Editor only when it replaces a retained status. A status gives only `text`, `fill` and `shape`.
 
 Admin API deploy: `POST /flows` with `Node-RED-API-Version: v2` and a `rev` that is not the current revision gives HTTP 409, `version_mismatch`. One deploy runs at a time. An error gives HTTP 400 with `{code, message}`.
 

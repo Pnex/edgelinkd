@@ -247,7 +247,9 @@ sequenceDiagram
 
 - **D19 Authentication as Upstream, in all builds**: `adminAuth`, `httpNodeAuth`, `httpStaticAuth` and `https` work as in Node-RED, with bcrypt passwords and the Upstream session file. The web server always has them, so `bcrypt` and `md-5` are in all builds.
 
-Next free number: **D20**.
+- **D20 Telemetry as Upstream, off until the user chooses**: the update check of Node-RED, with the Upstream endpoint and opt-in. It needs the `nodes_http` feature for its HTTP client.
+
+Next free number: **D21**.
 
 ## 6. Remaining work
 
