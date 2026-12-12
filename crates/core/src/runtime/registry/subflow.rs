@@ -156,8 +156,15 @@ fn instance_env(prop: &Value, node: &Value) -> Option<Value> {
         let value = node.get("credentials").and_then(|c| c.get(name)).or_else(|| node.get(name));
         return Some(json!({"name": name, "type": "cred", "value": value.cloned().unwrap_or(json!(""))}));
     }
-    // shortcut: a `conf-types` property (`${NAME}`) is a plain string here, not the setting of the
-    // flow; upgrade when a subflow module needs it.
+    // A `conf-types` property `${NAME}` is the setting `NAME` of the flow of the instance: the env
+    // loader resolves a `conf-type` entry (`RedEnvStoreBuilder::load_json`).
+    let conf_types = prop.pointer("/ui/type").and_then(Value::as_str) == Some("conf-types");
+    if let Some(Value::String(s)) = node.get(name)
+        && conf_types
+        && crate::runtime::red_env::is_setting_ref(s)
+    {
+        return Some(json!({"name": name, "type": "conf-type", "value": s}));
+    }
     let (ptype, value) = match node.get(name)? {
         Value::String(s) => ("str".to_owned(), json!(s)),
         Value::Number(n) => ("num".to_owned(), json!(n)),
@@ -213,4 +220,18 @@ pub fn expand_modules(flows: &mut Value, lookup: &dyn Fn(&str) -> Option<Value>)
         node["env"] = Value::Array(env);
     }
     nodes.extend(extra);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conf_types_property_reads_the_setting_of_the_flow() {
+        let prop = json!({"name": "BROKER", "type": "str", "ui": {"type": "conf-types"}});
+        let env = instance_env(&prop, &json!({"BROKER": "${PARENT}"})).unwrap();
+        assert_eq!(env, json!({"name": "BROKER", "type": "conf-type", "value": "${PARENT}"}));
+        let env = instance_env(&prop, &json!({"BROKER": "b1"})).unwrap();
+        assert_eq!(env, json!({"name": "BROKER", "type": "str", "value": "b1"}));
+    }
 }

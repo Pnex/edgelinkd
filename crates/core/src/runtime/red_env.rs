@@ -122,6 +122,14 @@ where
     Ok(RedPropertyType::from(&spelling).unwrap_or(RedPropertyType::Str))
 }
 
+/// Upstream `/^\${[^}]+}$/`: the value names a setting, `${NAME}`.
+pub(crate) fn is_setting_ref(value: &str) -> bool {
+    value
+        .strip_prefix("${")
+        .and_then(|v| v.strip_suffix('}'))
+        .is_some_and(|name| !name.is_empty() && !name.contains('}'))
+}
+
 /// Give each `cred` entry of an `env` list its value from the credentials of its owner (upstream
 /// `evaluateEnvProperties`). A `cred` entry then reads as a string.
 pub fn resolve_cred_entries(env: &mut JsonValue, credentials: Option<&JsonValue>) {
@@ -157,7 +165,16 @@ impl RedEnvStoreBuilder {
     }
 
     pub fn load_json(mut self, jv: &JsonValue) -> Self {
-        if let Ok(mut entries) = Vec::<EnvEntry>::deserialize(jv) {
+        // Upstream `evaluateEnvProperties`: a `conf-type` value `${NAME}` is the setting `NAME` of
+        // the flow (the id of a config node), any other `conf-type` value is the value itself.
+        let mut jv = jv.clone();
+        for entry in jv.as_array_mut().into_iter().flatten() {
+            let is_ref = entry.get("value").and_then(JsonValue::as_str).is_some_and(is_setting_ref);
+            if entry.get("type").and_then(JsonValue::as_str) == Some("conf-type") && is_ref {
+                entry["type"] = JsonValue::from("env");
+            }
+        }
+        if let Ok(mut entries) = Vec::<EnvEntry>::deserialize(&jv) {
             // Remove duplicated by name, only keep the last one
             entries = {
                 let mut seen = HashSet::new();
@@ -382,6 +399,21 @@ mod tests {
 
     use super::RedEnvStoreBuilder;
     use crate::runtime::model::*;
+
+    /// Upstream `evaluateEnvProperties`: a `conf-type` `${NAME}` is the setting `NAME` of the parent.
+    #[test]
+    fn conf_type_reads_the_setting_of_the_parent() {
+        let flow = RedEnvStoreBuilder::default()
+            .load_json(&json!([{"name": "BROKER", "value": "b1", "type": "conf-types"}]))
+            .build();
+        let json = json!([
+            {"name": "CONF", "value": "${BROKER}", "type": "conf-type"},
+            {"name": "PLAIN", "value": "b2", "type": "conf-type"}
+        ]);
+        let node = RedEnvStoreBuilder::default().with_parent(&flow).load_json(&json).build();
+        assert_eq!(node.get_raw_env("CONF").unwrap().as_str().unwrap(), "b1");
+        assert_eq!(node.get_raw_env("PLAIN").unwrap().as_str().unwrap(), "b2");
+    }
 
     #[test]
     fn test_env_store_builder() {

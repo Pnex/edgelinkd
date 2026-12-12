@@ -48,7 +48,7 @@ flowchart LR
 
 ### 3.3 Subflow modules
 
-The Editor gets a generated Node definition for each Subflow module (Upstream `subflow.js`), after the `red-module` marker of its Node set. Before the Engine reads a flow configuration, `RegistryHandle::expand_subflow_modules` changes each Node of a Subflow module type into an instance of its Subflow. The properties of the Node become the env of the instance. `flows.json` does not change.
+The Editor gets a generated Node definition for each Subflow module (Upstream `subflow.js`), after the `red-module` marker of its Node set. Before the Engine reads a flow configuration, `RegistryHandle::expand_subflow_modules` changes each Node of a Subflow module type into an instance of its Subflow. The properties of the Node become the env of the instance. A property with `ui.type = "conf-types"` and the value `${NAME}` reads the setting `NAME` of the flow of the instance, as Upstream. `flows.json` does not change.
 
 ### 3.4 Icons and examples
 
@@ -99,4 +99,3 @@ The Rust interfaces are in `crates/core/src/runtime/registry/`:
 ## 7. Remaining work
 
 - Node set names: some Plug-ins have one Node set for each Node type. The Upstream package has one Node set for several types (for example `node-red-node-serialport`).
-- A property of a Subflow module with `ui.type = "conf-types"` and a `${NAME}` value is a plain string. Upstream reads the setting `NAME` of the flow.

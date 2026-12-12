@@ -116,7 +116,9 @@ Flows module: `runtime::flows_module::FlowsModule` is the upstream `flows/index.
 
 Flow settings: `runtime.flow.node_close_timeout` is the Node-RED `nodeCloseTimeout`, in milliseconds (default 15000). A stop waits this long for each node. A node that closes later reports `Error stopping node: Close timed out`. An error that a node raises again on the message of its own error stops at the tenth catch, with the warning `Message exceeded maximum number of catches`.
 
-Environment variables of type `cred` read the credentials of their owner: `credentials.map` of the `global-config` node, the credentials of the tab, the group or the subflow (instance first, then template).
+Environment variables of type `cred` read the credentials of their owner. The owner is the `global-config` node (`credentials.map`), the tab, the group or the subflow (instance first, then template).
+
+An environment variable of type `conf-type` with the value `${NAME}` reads the setting `NAME` of its parent: the id of a config node. Another `conf-type` value is a string. A property of a Subflow module with `ui.type = "conf-types"` works the same way (`palette.md`).
 
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
