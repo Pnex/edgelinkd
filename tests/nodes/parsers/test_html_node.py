@@ -1,7 +1,24 @@
+import os
 import pytest
 from tests import *
 
 HTML = '<html><body><h1>This is a test page for node 70-HTML</h1><p>There is nothing to read here.</p><ol><li>Blue</li><li>Red</li></ol><span><img src="foo.png"></span></body></html>'
+
+with open(os.path.join(os.path.dirname(__file__), "../../../3rd-party/node-red/test/resources/70-HTML-test-file.html"), encoding="utf-8") as _f:
+    HTML_FILE = _f.read()
+
+
+def _check_parts(msgs, count):
+    """Upstream `check_parts`: one `parts.id` for the whole sequence, `type` string, `ch` empty."""
+    assert len(msgs) == count
+    for index, msg in enumerate(msgs):
+        assert msg["topic"] == "bar"
+        assert msg["parts"]["id"] == msgs[0]["parts"]["id"]
+        assert msg["parts"]["index"] == index
+        assert msg["parts"]["count"] == count
+        assert msg["parts"]["type"] == "string"
+        assert msg["parts"]["ch"] == ""
+
 
 @pytest.mark.describe('HTML node')
 class TestHtmlNode:
@@ -64,9 +81,16 @@ class TestHtmlNode:
         msgs = await run_single_node_with_msgs_ntimes({"id":"1","type":"html","tag":"span img","ret":"attr"}, [{"payload":HTML}], 1)
         assert msgs[0]["payload"][0]["src"] == "foo.png"
 
-    @pytest.mark.skip(reason='Error logging assertions are not exposed by the pytest bridge')
+    @pytest.mark.asyncio
     @pytest.mark.it('should log on error')
-    def test_error_log(self): pass
+    async def test_error_log(self):
+        take_node_logs()
+        with pytest.raises(RuntimeError):
+            await run_single_node_with_msgs_ntimes({"id":"1","type":"html","tag":"p"}, [{"payload":None,"topic":"bar"}], 1, timeout=0.3)
+        events = [e for e in take_node_logs() if e["type"] == "html"]
+        assert len(events) == 1
+        assert "msg" in events[0]
+        assert events[0]["level"] == "ERROR"
 
     @pytest.mark.asyncio
     @pytest.mark.it('should pass through if payload empty')
@@ -74,20 +98,42 @@ class TestHtmlNode:
         msgs = await run_single_node_with_msgs_ntimes({"id":"1","type":"html"}, [{"topic":"bar"}], 1)
         assert msgs[0] == {"topic":"bar"}
 
-@pytest.mark.describe('HTML node multiple messages')
-class TestHtmlNodeMultiple:
-    @pytest.mark.skip(reason='multi output compatibility is implemented but needs a dedicated sequence assertion in the pytest bridge')
-    @pytest.mark.it('should retrieve list contents as html as default with output as multiple msgs')
-    def test_multi_html(self): pass
-    @pytest.mark.skip(reason='multi output compatibility is implemented but needs a dedicated sequence assertion in the pytest bridge')
-    @pytest.mark.it('should retrieve list contents as html as default with output as multiple msgs - alternative property')
-    def test_multi_html_alt(self): pass
-    @pytest.mark.skip(reason='multi output compatibility is implemented but needs a dedicated sequence assertion in the pytest bridge')
-    @pytest.mark.it('should retrieve list contents as text with output as multiple msgs ')
-    def test_multi_text(self): pass
-    @pytest.mark.skip(reason='multi output compatibility is implemented but needs a dedicated sequence assertion in the pytest bridge')
-    @pytest.mark.it('should retrieve an attribute from a tag')
-    def test_multi_attr(self): pass
-    @pytest.mark.skip(reason='multi output compatibility is implemented but needs a dedicated sequence assertion in the pytest bridge')
-    @pytest.mark.it('should not reuse message')
-    def test_multi_reuse(self): pass
+    @pytest.mark.describe('multiple messages')
+    class TestMultipleMessages:
+        @pytest.mark.asyncio
+        @pytest.mark.it('should retrieve list contents as html as default with output as multiple msgs')
+        async def test_multi_html(self):
+            msgs = await run_single_node_with_msgs_ntimes({"type":"html","tag":"ul","as":"multi"}, [{"payload":HTML_FILE,"topic":"bar"}], 2)
+            _check_parts(msgs, 2)
+            assert "<li>Apple</li>" in msgs[0]["payload"] and "<li>Pear</li>" in msgs[0]["payload"]
+            assert "<li>Potato</li>" in msgs[1]["payload"] and "<li>Parsnip</li>" in msgs[1]["payload"]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should retrieve list contents as html as default with output as multiple msgs - alternative property')
+        async def test_multi_html_alt(self):
+            msgs = await run_single_node_with_msgs_ntimes({"type":"html","property":"foo","tag":"ul","as":"multi"}, [{"foo":HTML_FILE,"topic":"bar"}], 2)
+            _check_parts(msgs, 2)
+            assert "<li>Apple</li>" in msgs[0]["foo"] and "<li>Pear</li>" in msgs[0]["foo"]
+            assert "<li>Potato</li>" in msgs[1]["foo"] and "<li>Parsnip</li>" in msgs[1]["foo"]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should retrieve list contents as text with output as multiple msgs ')
+        async def test_multi_text(self):
+            msgs = await run_single_node_with_msgs_ntimes({"type":"html","tag":"ul","ret":"text","as":"multi"}, [{"payload":HTML_FILE,"topic":"bar"}], 2)
+            _check_parts(msgs, 2)
+            assert "Apple" in msgs[0]["payload"] and "Pear" in msgs[0]["payload"]
+            assert "Potato" in msgs[1]["payload"] and "Parsnip" in msgs[1]["payload"]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should retrieve an attribute from a tag')
+        async def test_multi_attr(self):
+            msgs = await run_single_node_with_msgs_ntimes({"type":"html","ret":"attr","tag":"span img","as":"multi"}, [{"payload":HTML_FILE,"topic":"bar"}], 1)
+            assert msgs[0]["payload"]["src"] == "foo.png"
+            _check_parts(msgs, 1)
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('should not reuse message')
+        async def test_multi_reuse(self):
+            msgs = await run_single_node_with_msgs_ntimes({"type":"html","tag":"ul","ret":"text","as":"multi"}, [{"payload":HTML_FILE,"topic":"bar"}], 2)
+            assert len(msgs) == 2
+            assert msgs[0] != msgs[1]

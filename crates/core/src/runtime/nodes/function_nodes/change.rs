@@ -14,6 +14,8 @@ use pnex_flow_macro::*;
 struct ChangeNode {
     base: BaseFlowNodeState,
     config: ChangeNodeConfig,
+    /// The error log of a node that upstream builds as invalid.
+    invalid: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, PartialOrd)]
@@ -80,14 +82,18 @@ impl FlowNodeBehavior for ChangeNode {
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
+        if let Some(error) = &self.invalid {
+            self.publish_node_log("ERROR", error.clone());
+        }
         while !stop_token.is_cancelled() {
             let cancel = stop_token.clone();
             with_uow(self.as_ref(), cancel.child_token(), |node, msg| async move {
-                {
-                    let mut msg_guard = msg.write().await;
-                    // We always relay the message, regardless of whether the rules are followed or not.
-                    node.apply_rules(&mut msg_guard).await;
+                if node.invalid.is_some() {
+                    // Upstream registers no `input` handler for an invalid node.
+                    return Ok(());
                 }
+                // Upstream `applyRule`: a failed rule is `node.error(err, msg)` and drops the message.
+                node.apply_rules(&mut *msg.write().await).await?;
                 node.fan_out_one(Envelope { port: 0, msg }, cancel.clone()).await
             })
             .await;
@@ -102,9 +108,14 @@ impl ChangeNode {
         config: &RedFlowNodeConfig,
         _options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
-        let json = handle_legacy_json(config.rest.clone())?;
-        let change_config = ChangeNodeConfig::deserialize(&json)?;
-        let node = ChangeNode { base: state, config: change_config };
+        // Upstream logs an invalid `from` regex when it builds the node and then ignores its input.
+        let (change_config, invalid) = match handle_legacy_json(config.rest.clone())? {
+            Ok(json) => (ChangeNodeConfig::deserialize(&json)?, None),
+            Err(error) => {
+                (ChangeNodeConfig { rules: Vec::new() }, Some(format!("change.errors.invalid-from: {error}")))
+            }
+        };
+        let node = ChangeNode { base: state, config: change_config, invalid };
         Ok(Box::new(node))
     }
 
@@ -137,16 +148,23 @@ impl ChangeNode {
         Ok(result)
     }
 
-    async fn apply_rules(&self, msg: &mut Msg) {
+    async fn apply_rules(&self, msg: &mut Msg) -> crate::Result<()> {
         for rule in self.config.rules.iter() {
-            if let Err(err) = self.apply_rule(rule, msg).await {
-                log::warn!("Failed to apply rule: {err}");
-            }
+            self.apply_rule(rule, msg).await?;
         }
+        Ok(())
     }
 
     async fn apply_rule(&self, rule: &Rule, msg: &mut Msg) -> crate::Result<()> {
-        let to_value = self.get_to_value(rule, msg).await.ok();
+        let to_value = match self.get_to_value(rule, msg).await {
+            // Upstream `getToValue` fails only for a JSONata expression, the other types give `undefined`.
+            Err(e)
+                if rule.tot == Some(RedPropertyType::Jsonata) && matches!(rule.t, RuleKind::Set | RuleKind::Change) =>
+            {
+                return Err(PnexFlowError::InvalidOperation(format!("change.errors.invalid-expr: {e}")).into());
+            }
+            result => result.ok(),
+        };
         match rule.t {
             RuleKind::Set => self.apply_rule_set(rule, msg, to_value).await,
             RuleKind::Change => self.apply_rule_change(rule, msg, to_value).await,
@@ -168,20 +186,17 @@ impl ChangeNode {
             Some(v) => v,
         };
 
-        let from_value = match self.get_from_value(rule, msg).await {
-            Ok(v) => v,
-            Err(_) => return Ok(()),
+        let invalid_from = |e: &dyn std::fmt::Display| {
+            anyhow::Error::from(PnexFlowError::InvalidOperation(format!("change.errors.invalid-from: {e}")))
         };
+        let from_value = self.get_from_value(rule, msg).await.map_err(|e| invalid_from(&e))?;
 
         let current = match eval::evaluate_raw_node_property(&rule.p, rule.pt, Some(self), None, Some(msg)).await {
             Ok(v) => v,
             Err(_) => return Ok(()),
         };
 
-        let reduced_from_type = match self.reduce_from_value(rule, &from_value) {
-            Ok(v) => v,
-            Err(_) => return Ok(()),
-        };
+        let reduced_from_type = self.reduce_from_value(rule, &from_value).map_err(|e| invalid_from(&e))?;
 
         /*
         let mut target_object = match rule.pt {
@@ -419,9 +434,8 @@ impl ChangeNode {
     async fn delete_property(&self, prop: &str, prop_type: RedPropertyType, msg: &mut Msg) -> crate::Result<()> {
         match prop_type {
             RedPropertyType::Msg => {
-                let _ = msg
-                    .remove_nav(prop)
-                    .ok_or(PnexFlowError::NotSupported(format!("cannot remove the property '{prop}' in the msg")))?;
+                // Upstream `deleteMessageProperty`: a missing property is not an error.
+                msg.remove_nav(prop);
                 Ok(())
             }
 
@@ -440,7 +454,8 @@ impl ChangeNode {
     } // apply_rule_delete
 }
 
-fn handle_legacy_json(n: Value) -> crate::Result<Value> {
+/// The rules in their current form, or `Err` with the error of an invalid `from` regex.
+fn handle_legacy_json(n: Value) -> crate::Result<Result<Value, String>> {
     let mut rules: Vec<Value> = if let Some(Value::Array(existed_rules)) = n.get("rules") {
         existed_rules.to_vec()
     } else {
@@ -507,14 +522,14 @@ fn handle_legacy_json(n: Value) -> crate::Result<Value> {
                 from_re = old_from_re_pattern.replace_all(&from_re, r"\$&").to_string();
             }
 
+            if js_nothing_to_repeat(&from_re) {
+                return Ok(Err(format!("Invalid regular expression: /{from_re}/: Nothing to repeat")));
+            }
             match regex::Regex::new(&from_re) {
                 Ok(re) => {
                     rule["fromRE"] = Value::String(re.as_str().to_string());
                 }
-                Err(e) => {
-                    log::error!("Invalid regexp: {e}");
-                    return Err(e.into());
-                }
+                Err(e) => return Ok(Err(e.to_string())),
             }
         }
 
@@ -575,5 +590,68 @@ fn handle_legacy_json(n: Value) -> crate::Result<Value> {
     let mut changed = n.clone();
     //rules = Value::Array(vec![rule]);
     changed["rules"] = Value::Array(rules);
-    Ok(changed)
+    Ok(Ok(changed))
+}
+
+/// JavaScript rejects a quantifier that follows a quantifier (`a**`, `a+*`, `a*??`) with "Nothing
+/// to repeat", the `regex` crate accepts it: check it as the `RegExp` of Node-RED does.
+fn js_nothing_to_repeat(pattern: &str) -> bool {
+    let mut chars = pattern.chars().peekable();
+    // 0: no quantifier before, 1: a quantifier before, 2: a lazy quantifier before.
+    let mut after_quantifier = 0;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+                after_quantifier = 0;
+            }
+            '[' => {
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => {
+                            chars.next();
+                        }
+                        ']' => break,
+                        _ => (),
+                    }
+                }
+                after_quantifier = 0;
+            }
+            '?' if after_quantifier == 1 => after_quantifier = 2,
+            '*' | '+' | '?' => {
+                if after_quantifier != 0 {
+                    return true;
+                }
+                after_quantifier = 1;
+            }
+            '{' if chars.peek().is_some_and(char::is_ascii_digit) => {
+                if after_quantifier != 0 {
+                    return true;
+                }
+                for c in chars.by_ref() {
+                    if c == '}' {
+                        break;
+                    }
+                }
+                after_quantifier = 1;
+            }
+            _ => after_quantifier = 0,
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::js_nothing_to_repeat;
+
+    #[test]
+    fn js_rejects_a_quantifier_after_a_quantifier() {
+        for bad in [r"\+**+", "a**", "a+*", "a*??", "a{2}*"] {
+            assert!(js_nothing_to_repeat(bad), "{bad}");
+        }
+        for good in [r"\+*", "a*?", r"\**", "[*+]+", "a{2}?", "(a*)*", "{x}*"] {
+            assert!(!js_nothing_to_repeat(good), "{good}");
+        }
+    }
 }

@@ -216,7 +216,6 @@ impl SortNode {
     }
     async fn fail_group(&self, mut group: PendingGroup, error: String, cancel: CancellationToken) {
         if let Some(last) = group.msgs.pop() {
-            self.publish_node_log("ERROR", error.clone());
             self.report_error(error, last, cancel.clone()).await;
         }
         for msg in group.msgs {

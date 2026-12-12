@@ -935,7 +935,6 @@ impl CsvNode {
                     CancellationToken::new(),
                 )
                 .await;
-                self.publish_node_log("ERROR", CSV_ERR_CSV_JS.to_string());
                 Err(PnexFlowError::InvalidOperation(CSV_ERR_CSV_JS.to_string()).into())
             }
         }
@@ -1341,6 +1340,8 @@ fn ensure_string(value: &Variant) -> String {
         // JavaScript's `JSON.stringify` of a `RegExp` is `{}`; a `Variant::Regexp` keeps its pattern.
         Variant::Regexp(regex) => format!("/{}/", regex.as_str()),
         Variant::Date(_) => serde_json::to_string(value).unwrap_or_default(),
+        Variant::NonFinite(number) => crate::runtime::model::js_non_finite_text(*number).to_string(),
+        Variant::Error(error) => error.to_string(),
     }
 }
 
@@ -1352,6 +1353,25 @@ fn number_as_u64(value: &Variant) -> Option<u64> {
 impl FlowNodeBehavior for CsvNode {
     fn get_base(&self) -> &BaseFlowNodeState {
         &self.base
+    }
+
+    fn red_properties(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut properties = serde_json::Map::new();
+        properties.insert("id".into(), self.id().to_string().into());
+        properties.insert("type".into(), self.red_type().into());
+        properties.insert("name".into(), self.name().into());
+        properties.insert("template".into(), self.config.temp.clone().into());
+        properties.insert("sep".into(), self.config.sep.clone().into());
+        properties.insert("quo".into(), "\"".into());
+        properties.insert("ret".into(), self.config.ret.clone().into());
+        let multi = match self.config.multi {
+            CsvOutputMode::One => "one",
+            CsvOutputMode::Yes => "yes",
+            CsvOutputMode::Mult => "mult",
+        };
+        properties.insert("multi".into(), multi.into());
+        properties.insert("hdrin".into(), (*self.config.hdrin).into());
+        properties
     }
 
     async fn run(self: Arc<Self>, stop_token: tokio_util::sync::CancellationToken) {

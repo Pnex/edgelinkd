@@ -294,7 +294,6 @@ impl HttpRequestNode {
 
     /// `node.error(text, msg)`.
     async fn error(&self, text: String, msg: MsgHandle) {
-        self.publish_node_log("ERROR", text.clone());
         self.report_error(text, msg, CancellationToken::new()).await;
     }
 

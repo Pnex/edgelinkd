@@ -40,12 +40,16 @@ def _check_parts(msg, index, count, parts_id=None):
 @pytest.mark.describe('CSV node (Legacy Mode)')
 class TestCsvNodeLegacyMode:
 
-    @pytest.mark.skip(reason="the spec asserts on the deployed node's own properties, which the "
-                             "pytest bridge cannot read back: it only observes messages")
-    @pytest.mark.asyncio
     @pytest.mark.it('should be loaded with defaults')
-    async def test_should_be_loaded_with_defaults(self):
-        pass
+    def test_should_be_loaded_with_defaults(self):
+        node = get_node_properties([{"id": "csvNode1", "type": "csv", "name": "csvNode"}], "csvNode1")
+        assert node["name"] == "csvNode"
+        assert node["template"] == ""
+        assert node["sep"] == ","
+        assert node["quo"] == '"'
+        assert node["ret"] == "\n"
+        assert node["multi"] == "one"
+        assert node["hdrin"] is False
 
     @pytest.mark.describe('csv to json')
     class TestCsvToJson:
@@ -550,12 +554,16 @@ def _csv_events() -> list[dict]:
 @pytest.mark.describe('CSV node (RFC Mode)')
 class TestCsvNodeRfcMode:
 
-    @pytest.mark.skip(reason="the spec asserts on the deployed node's own properties, which the "
-                             "pytest bridge cannot read back: it only observes messages")
-    @pytest.mark.asyncio
     @pytest.mark.it('should be loaded with defaults')
-    async def test_should_be_loaded_with_defaults(self):
-        pass
+    def test_should_be_loaded_with_defaults(self):
+        node = get_node_properties([{"id": "n1", "type": "csv", "spec": "rfc", "name": "csvNode"}], "n1")
+        assert node["name"] == "csvNode"
+        assert node["template"] == ""
+        assert node["sep"] == ","
+        assert node["quo"] == '"'
+        assert node["ret"] == "\r\n"
+        assert node["multi"] == "one"
+        assert node["hdrin"] is False
 
     @pytest.mark.describe('csv to json')
     class TestCsvToJson:

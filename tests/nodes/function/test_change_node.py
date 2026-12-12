@@ -651,10 +651,10 @@ class TestChangeNode:
             msgs = await run_flow_with_msgs_ntimes(flows, injections, 1)
             assert msgs[0]["payload"] == 12
 
-        @pytest.mark.skip(reason="the change node reports rule failures as a log warning instead of a node error")
         @pytest.mark.asyncio
         @pytest.mark.it('reports invalid jsonata expression')
         async def test_it_reports_invalid_jsonata_expression(self):
+            take_node_logs()
             flows = [
                 {"id": "100", "type": "tab"},  # flow 1
                 {"id": "1", "type": "change", "z": "100", "name": "changeNode", "rules": [
@@ -663,8 +663,10 @@ class TestChangeNode:
                 {"id": "2", "z": "100", "type": "test-once"}
             ]
             injections = [{"nid": "1", "msg": {"payload": "Hello World!"}}]
-            msgs = await run_flow_with_msgs_ntimes(flows, injections, 0)
-            assert len(msgs) == 0
+            with pytest.raises(RuntimeError, match="Timed out"):
+                await run_flow_with_msgs_ntimes(flows, injections, 1, timeout=0.3)
+            errors = [e for e in take_node_logs() if e["type"] == "change"]
+            assert [e["level"] for e in errors] == ["ERROR"]
 
         @pytest.mark.asyncio
         @pytest.mark.it('changes the value using flow context with jsonata')
@@ -903,14 +905,18 @@ class TestChangeNode:
 
 # 10 reports invalid regex
 
-        @pytest.mark.skip(reason="upstream asserts on a captured runtime log event (`helper.log()`), "
-                                 "which the pytest bridge cannot observe; PNeX Flow also compiles the "
-                                 "regex while building the node, so an invalid one fails the deploy "
-                                 "loudly instead of logging at runtime")
         @pytest.mark.asyncio
         @pytest.mark.it('reports invalid regex')
         async def test_change_10_reports_invalid_regex(self):
-            pass
+            take_node_logs()
+            node = {"type": "change", "action": "change", "property": "payload", "from": "\\+**+",
+                    "to": "NUMBER", "reg": True, "name": "changeNode"}
+            with pytest.raises(RuntimeError, match="Timed out"):
+                await run_single_node_with_msgs_ntimes(node, [], 1, timeout=0.3)
+            events = [e for e in take_node_logs() if e["type"] == "change"]
+            assert len(events) == 1
+            assert events[0]["level"] == "ERROR"
+            assert events[0]["id"] == "0000000000000001"
 
         @pytest.mark.asyncio
         @pytest.mark.it('supports regex groups - new rule format')
@@ -1390,13 +1396,18 @@ class TestChangeNode:
 
 # 34 reports invalid fromValue
 
-        @pytest.mark.skip(reason="upstream asserts on a captured runtime log event (`helper.log()`), "
-                                 "which the pytest bridge cannot observe; the node reports the "
-                                 "failure through `node.error`/the catch path, not as a message")
         @pytest.mark.asyncio
         @pytest.mark.it('reports invalid fromValue')
         async def test_change_34_reports_invalid_from_value(self):
-            pass
+            take_node_logs()
+            node = {"type": "change", "name": "changeNode", "rules": [
+                {"t": "change", "p": "payload", "from": "null", "fromt": "msg", "to": "abc", "tot": "str"}]}
+            with pytest.raises(RuntimeError, match="Timed out"):
+                await run_single_node_with_msgs_ntimes(node, [{"payload": "", "null": None}], 1, timeout=0.3)
+            events = [e for e in take_node_logs() if e["type"] == "change"]
+            assert len(events) == 1
+            assert events[0]["level"] == "ERROR"
+            assert events[0]["id"] == "0000000000000001"
 
         @pytest.mark.describe('env var')
         class TestChangeEnvVar:

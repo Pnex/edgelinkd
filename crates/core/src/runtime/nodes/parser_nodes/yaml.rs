@@ -99,20 +99,14 @@ impl YamlNode {
                     // String input: parse YAML to object
                     self.parse_yaml_to_object(yaml_string).await
                 }
-                Variant::Object(_) | Variant::Array(_) | Variant::Number(_) | Variant::Bool(_) => {
-                    // Object input: convert to YAML string
-                    self.convert_object_to_yaml(&value).await
+                // Upstream: a number or a boolean is dropped with a warning, a Buffer too.
+                Variant::Number(_) | Variant::Bool(_) | Variant::Bytes(_) => {
+                    drop(msg_guard);
+                    let key = if matches!(value, Variant::Bytes(_)) { "dropped-object" } else { "dropped" };
+                    self.publish_node_log("WARN", format!("yaml.errors.{key}"));
+                    return Ok(());
                 }
-                Variant::Bytes(_) => {
-                    // Buffer input: warn and pass through (like Node-RED)
-                    log::warn!("YAML node: Cannot convert buffer to YAML");
-                    Ok(value)
-                }
-                _ => {
-                    // Other types: warn and pass through
-                    log::warn!("YAML node: Cannot convert {value:?} to YAML");
-                    Ok(value)
-                }
+                _ => self.convert_object_to_yaml(&value).await,
             };
 
             match result {
@@ -133,7 +127,17 @@ impl YamlNode {
     async fn parse_yaml_to_object(&self, yaml_string: &str) -> crate::Result<Variant> {
         match yaml::from_str::<yaml::Value>(yaml_string) {
             Ok(yaml_value) => Ok(yaml_value_to_variant(yaml_value)),
-            Err(e) => Err(crate::PnexFlowError::InvalidOperation(format!("YAML parse error: {e}")).into()),
+            // Upstream `done(e.message)` with the message of js-yaml, which reports a line that
+            // ends the top-level block as content after the document.
+            Err(e) => {
+                let text = match e.location() {
+                    Some(at) if at.column() == 1 && e.to_string().starts_with("did not find expected key") => {
+                        format!("end of the stream or a document separator is expected ({}:{})", at.line(), at.column())
+                    }
+                    _ => e.to_string(),
+                };
+                Err(crate::PnexFlowError::InvalidOperation(text).into())
+            }
         }
     }
 
@@ -219,6 +223,8 @@ fn variant_to_yaml_value(variant: &Variant) -> yaml::Value {
                 yaml::Value::Null
             }
         }
+        Variant::NonFinite(f) => yaml::Value::Number(yaml::Number::from(*f)),
+        Variant::Error(_) => yaml::Value::Mapping(yaml::Mapping::new()),
         Variant::String(s) => yaml::Value::String(s.clone()),
         Variant::Array(arr) => {
             let yaml_seq: Vec<yaml::Value> = arr.iter().map(variant_to_yaml_value).collect();

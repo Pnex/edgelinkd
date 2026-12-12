@@ -116,9 +116,11 @@ impl JsonNode {
             if let Some(validator) = &validator {
                 let instance = match &value {
                     Variant::String(text) => variant_to_json_value(&self.parse_json_string(text)?),
-                    Variant::Bytes(bytes) => serde_json::from_slice(bytes).map_err(|error| {
-                        crate::PnexFlowError::InvalidOperation(format!("JSON parse error: {error}"))
-                    })?,
+                    Variant::Bytes(bytes) => {
+                        let text = String::from_utf8_lossy(bytes);
+                        serde_json::from_str(&text)
+                            .map_err(|error| crate::PnexFlowError::InvalidOperation(js_json_error(&text, &error)))?
+                    }
                     _ => variant_to_json_value(&value),
                 };
                 let errors: Vec<_> = validator
@@ -173,9 +175,12 @@ impl JsonNode {
                             }
                         }
                         // Only treat as buffer-like in Parse mode, not in Auto/Stringify
-                        Variant::Array(_) | Variant::Object(_) | Variant::Bool(_) | Variant::Number(_) => {
-                            self.stringify_value(&value)
-                        }
+                        Variant::Array(_)
+                        | Variant::Object(_)
+                        | Variant::Bool(_)
+                        | Variant::Number(_)
+                        | Variant::NonFinite(_)
+                        | Variant::Error(_) => self.stringify_value(&value),
                         Variant::Null | Variant::Date(_) | Variant::Regexp(_) => {
                             // Pass through without processing
                             Ok(value)
@@ -227,6 +232,8 @@ impl JsonNode {
                         | Variant::Array(_)
                         | Variant::Bool(_)
                         | Variant::Number(_)
+                        | Variant::NonFinite(_)
+                        | Variant::Error(_)
                         | Variant::Null
                         | Variant::Date(_)
                         | Variant::Regexp(_) => {
@@ -259,7 +266,7 @@ impl JsonNode {
     fn parse_json_string(&self, s: &str) -> crate::Result<Variant> {
         match serde_json::from_str::<JsonValue>(s) {
             Ok(parsed_json) => Ok(json_value_to_variant(parsed_json)),
-            Err(e) => Err(crate::PnexFlowError::InvalidOperation(format!("JSON parse error: {e}")).into()),
+            Err(e) => Err(crate::PnexFlowError::InvalidOperation(js_json_error(s, &e)).into()),
         }
     }
 
@@ -286,7 +293,7 @@ impl JsonNode {
                 match value {
                     Variant::String(_) => true,
                     Variant::Object(_) | Variant::Array(_) => true,
-                    Variant::Bool(_) | Variant::Number(_) => true,
+                    Variant::Bool(_) | Variant::Number(_) | Variant::NonFinite(_) | Variant::Error(_) => true,
                     Variant::Bytes(_) => true,
                     Variant::Null | Variant::Date(_) | Variant::Regexp(_) => false,
                 }
@@ -586,6 +593,9 @@ fn variant_to_json_value(variant: &Variant) -> JsonValue {
         Variant::Null => JsonValue::Null,
         Variant::Bool(b) => JsonValue::Bool(*b),
         Variant::Number(n) => JsonValue::Number(n.clone()),
+        // `JSON.stringify`: `null` for a non-finite number, `{}` for an `Error`.
+        Variant::NonFinite(_) => JsonValue::Null,
+        Variant::Error(_) => JsonValue::Object(Default::default()),
         Variant::String(s) => JsonValue::String(s.clone()),
         Variant::Array(arr) => {
             let json_array: Vec<JsonValue> = arr.iter().map(variant_to_json_value).collect();
@@ -634,11 +644,37 @@ impl FlowNodeBehavior for JsonNode {
     }
 }
 
+/// The `JSON.parse` error message of V8 (Node.js 20 and later), which upstream logs.
+fn js_json_error(source: &str, error: &serde_json::Error) -> String {
+    if error.is_eof() {
+        return "Unexpected end of JSON input".to_owned();
+    }
+    let line_start: usize = source.split_inclusive('\n').take(error.line().saturating_sub(1)).map(str::len).sum();
+    let at = (line_start + error.column().saturating_sub(1)).min(source.len());
+    let at = (0..=at).rev().find(|&i| source.is_char_boundary(i)).unwrap_or(0);
+    match source[at..].chars().next() {
+        Some(_) if error.to_string().starts_with("trailing characters") => {
+            format!("Unexpected non-whitespace character after JSON at position {}", source[..at].chars().count())
+        }
+        Some(token) => format!("Unexpected token '{token}', \"{source}\" is not valid JSON"),
+        None => "Unexpected end of JSON input".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn parse_errors_read_as_v8_messages() {
+        let message = |text: &str| js_json_error(text, &serde_json::from_str::<Value>(text).unwrap_err());
+        assert_eq!(message("foo"), "Unexpected token 'o', \"foo\" is not valid JSON");
+        assert_eq!(message("{\"name\":foo}"), "Unexpected token 'o', \"{\"name\":foo}\" is not valid JSON");
+        assert_eq!(message("{\"number\":3,"), "Unexpected end of JSON input");
+        assert_eq!(message("{} x"), "Unexpected non-whitespace character after JSON at position 3");
+    }
     use serde_json::json;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

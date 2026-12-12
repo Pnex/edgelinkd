@@ -361,11 +361,13 @@ impl FunctionNode {
                         this_node.get_base().metrics.error();
                         let text = err.to_string();
                         this_node.hook_complete(&msg, Some(&text), cancel.clone()).await;
-                        if let Some(flow) = this_node.flow()
-                            && let Err(e) =
-                                flow.handle_error(this_node.as_ref(), &text, Some(msg.clone()), None, cancel.clone()).await
-                        {
-                            log::error!("Failed to handle error: {e:?}");
+                        // Upstream `done(err)`: the error log when no catch node handles it.
+                        if let Some(flow) = this_node.flow() {
+                            match flow.handle_error(this_node.as_ref(), &text, Some(msg.clone()), None, cancel.clone()).await {
+                                Ok(true) => (),
+                                Ok(false) => this_node.publish_node_log("ERROR", text),
+                                Err(e) => log::error!("Failed to handle error: {e:?}"),
+                            }
                         }
                     }
                 }
@@ -523,8 +525,7 @@ impl FunctionNode {
                         js::CaughtError::Error(err) => err.to_string(),
                     }
                 };
-                log::error!("[function:{}] {text}", self.name());
-                self.publish_node_log("ERROR", text.clone());
+                // `done(err)`: the run loop logs it when no catch node handles it.
                 return Err(PnexFlowError::InvalidOperation(text).into());
             }
         };

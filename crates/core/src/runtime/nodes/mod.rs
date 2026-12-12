@@ -350,6 +350,14 @@ pub trait GlobalNodeBehavior: Send + Sync + FlowsElement {
         Err(crate::PnexFlowError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
     }
 
+    /// Upstream `handleConnectAction`: the `connect` action of an MQTT node, with its `msg.broker`.
+    async fn mqtt_connect_action(
+        &self,
+        _options: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> crate::Result<()> {
+        Err(crate::PnexFlowError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
+    }
+
     async fn mqtt_disconnect(&self) -> crate::Result<()> {
         Err(crate::PnexFlowError::NotSupported("MQTT shared broker connection is unavailable".to_owned()).into())
     }
@@ -377,6 +385,16 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
 
     fn metrics(&self) -> NodeMetricsSnapshot {
         self.get_base().metrics.snapshot()
+    }
+
+    /// The properties of the Node-RED node object after its constructor (`RED.nodes.getNode(id)`):
+    /// `id`, `type` and `name`, and what a node adds to them.
+    fn red_properties(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut properties = serde_json::Map::new();
+        properties.insert("id".into(), self.id().to_string().into());
+        properties.insert("type".into(), self.red_type().into());
+        properties.insert("name".into(), self.name().into());
+        properties
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken);
@@ -695,7 +713,7 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
             false
         };
         if !handled {
-            self.red_log(crate::runtime::red_log::ERROR, log_message);
+            self.publish_node_log("ERROR", log_message);
         }
     }
 
@@ -841,8 +859,10 @@ where
                     let error_message = err.to_string();
                     node.hook_complete(&msg, Some(&error_message), cancel.clone()).await;
 
+                    // Upstream `done(err)` is `node.error(err, msg)`: the error log when no catch node handles it.
                     match flow.handle_error(node, &error_message, Some(msg.clone()), None, cancel.clone()).await {
-                        Ok(_) => (),
+                        Ok(true) => (),
+                        Ok(false) => node.publish_node_log("ERROR", error_message),
                         Err(e) => {
                             log::error!("Failed to handle error: {e:?}");
                         }

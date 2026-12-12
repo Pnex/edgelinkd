@@ -74,23 +74,27 @@ class TestXmlNode:
         assert '<firstName>John</firstName>' in xml_out
         assert '<lastName>Smith</lastName>' in xml_out
 
-    @pytest.mark.skip(reason="Out of scope: this upstream Node-RED behavior is not supported by PNeX Flow")
     @pytest.mark.asyncio
     @pytest.mark.it('should log an error if asked to parse an invalid xml string')
     async def test_invalid_xml_string(self):
+        take_node_logs()
         node = {"id": "1", "type": "xml"}
-        injections = [{"payload": "<not valid>", "topic": "bar"}]
-        with pytest.raises(Exception):
-            await run_single_node_with_msgs_ntimes(node, injections, 1)
+        with pytest.raises(RuntimeError):
+            await run_single_node_with_msgs_ntimes(node, [{"payload": "<not valid>", "topic": "bar"}], 1, timeout=0.3)
+        events = [e for e in take_node_logs() if e["type"] == "xml"]
+        assert len(events) == 1
+        assert events[0]["msg"].startswith("Error: Attribute without value")
 
-    @pytest.mark.skip(reason="Out of scope: this upstream Node-RED behavior is not supported by PNeX Flow")
     @pytest.mark.asyncio
     @pytest.mark.it('should log an error if asked to parse something thats not xml or js')
     async def test_not_xml_or_js(self):
+        take_node_logs()
         node = {"id": "1", "type": "xml"}
-        injections = [{"payload": 1, "topic": "bar"}]
-        with pytest.raises(Exception):
-            await run_single_node_with_msgs_ntimes(node, injections, 1)
+        with pytest.raises(RuntimeError):
+            await run_single_node_with_msgs_ntimes(node, [{"payload": 1, "topic": "bar"}], 1, timeout=0.3)
+        events = [e for e in take_node_logs() if e["type"] == "xml"]
+        assert len(events) == 1
+        assert events[0]["msg"] == "xml.errors.xml_js"
 
     @pytest.mark.asyncio
     @pytest.mark.it('should just pass through if payload is missing')

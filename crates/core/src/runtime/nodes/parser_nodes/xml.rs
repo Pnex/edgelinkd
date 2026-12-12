@@ -1,6 +1,7 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
+use quick_xml::events::attributes::AttrError;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use serde::Deserialize;
@@ -124,8 +125,10 @@ impl XmlNode {
                     self.convert_object_to_xml(value, &options)
                 }
                 _ => {
-                    log::warn!("XML node expects string or object input, got {value:?}");
-                    Ok(value.clone())
+                    // Upstream warns and drops the message.
+                    drop(msg_guard);
+                    self.publish_node_log("WARN", "xml.errors.xml_js".to_owned());
+                    return Ok(());
                 }
             };
 
@@ -425,7 +428,18 @@ fn xml_to_variant(xml_string: &str, options: &Xml2jsOptions) -> crate::Result<Va
 
 fn attributes_to_map(e: &BytesStart, _options: &Xml2jsOptions) -> crate::Result<VariantObjectMap> {
     let mut attrs = VariantObjectMap::new();
-    for attr in e.attributes().flatten() {
+    for attr in e.attributes() {
+        // The sax parser of xml2js rejects these: its message is what Node-RED logs.
+        let attr = match attr {
+            Ok(attr) => attr,
+            Err(AttrError::ExpectedEq(_) | AttrError::ExpectedValue(_)) => {
+                return Err(PnexFlowError::InvalidOperation("Error: Attribute without value".into()).into());
+            }
+            Err(AttrError::UnquotedValue(_) | AttrError::ExpectedQuote(..)) => {
+                return Err(PnexFlowError::InvalidOperation("Error: Unquoted attribute value".into()).into());
+            }
+            Err(AttrError::Duplicated(..)) => continue,
+        };
         let key = attr.key.as_ref().to_string();
         // Not `normalized_value()`: xml2js keeps attribute whitespace as written.
         #[allow(deprecated)]

@@ -111,9 +111,14 @@ impl HtmlNode {
         } else {
             let count = values.len();
             let id = guard.id().unwrap_or_else(crate::runtime::model::Msg::generate_id);
+            drop(guard);
+            // Clone the parts before the first one changes the original message.
+            let mut parts_msgs = Vec::with_capacity(count);
+            for index in 0..count {
+                parts_msgs.push(if index == 0 { msg.clone() } else { msg.deep_clone(true).await });
+            }
             let mut outputs = Vec::with_capacity(count);
-            for (index, value) in values.into_iter().enumerate() {
-                let out = if index == 0 { msg.clone() } else { msg.deep_clone(true).await };
+            for (index, (value, out)) in values.into_iter().zip(parts_msgs).enumerate() {
                 let mut out_guard = out.write().await;
                 out_guard.set_nav_stripped(outproperty, value, true)?;
                 let mut parts = VariantObjectMap::new();
@@ -126,7 +131,6 @@ impl HtmlNode {
                 drop(out_guard);
                 outputs.push(Envelope { port: 0, msg: out });
             }
-            drop(guard);
             self.fan_out_many(outputs.into_iter().collect(), CancellationToken::new()).await
         }
     }

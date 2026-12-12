@@ -3,12 +3,10 @@ from tests import *
 
 @pytest.mark.describe('YAML node')
 class TestYamlMode:
-    @pytest.mark.skip(reason="the spec asserts on the deployed node's own properties, which the "
-                             "pytest bridge cannot read back: it only observes messages")
-    @pytest.mark.asyncio
     @pytest.mark.it('should be loaded')
-    async def test_should_be_loaded(self):
-        pass
+    def test_should_be_loaded(self):
+        node = get_node_properties([{"id": "yamlNode1", "type": "yaml", "name": "yamlNode"}], "yamlNode1")
+        assert node["name"] == "yamlNode"
 
     @pytest.mark.asyncio
     @pytest.mark.it('should convert a valid yaml string to a javascript object')
@@ -101,20 +99,30 @@ class TestYamlMode:
         msgs = await run_flow_with_msgs_ntimes(flows, injections, 1)
         assert msgs[0]["payload"] == "- 1\n- 2\n- 3\n"
 
-    @pytest.mark.skip(reason="the spec asserts on captured runtime log events (`helper.log()`), "
-                             "which the pytest bridge cannot observe")
     @pytest.mark.asyncio
     @pytest.mark.it('should log an error if asked to parse an invalid yaml string')
     async def test_should_log_an_error_if_asked_to_parse_an_invalid_yaml_string(self):
-        pass
+        take_node_logs()
+        node = {"type": "yaml", "func": "return msg;"}
+        with pytest.raises(RuntimeError, match="Timed out"):
+            await run_single_node_with_msgs_ntimes(
+                node, [{"payload": 'employees:\n-firstName: John\n- lastName: Smith\n', "topic": "bar"}], 1,
+                timeout=0.3)
+        events = [e for e in take_node_logs() if e["type"] == "yaml"]
+        assert len(events) == 1
+        assert events[0]["msg"].startswith("end of the stream")
+        assert events[0]["level"] == "ERROR"
 
-    @pytest.mark.skip(reason="the spec asserts on captured runtime log events (`helper.log()`), "
-                             "which the pytest bridge cannot observe; one of its inputs is also a "
-                             "Buffer, which cannot cross the bridge")
     @pytest.mark.asyncio
     @pytest.mark.it('should log an error if asked to parse something thats not yaml or js')
     async def test_should_log_an_error_if_asked_to_parse_something_thats_not_yaml_or_js(self):
-        pass
+        take_node_logs()
+        node = {"type": "yaml", "func": "return msg;"}
+        msgs = [{"payload": True}, {"payload": 1}, {"payload": {"$__el_type": "Buffer", "data": [97]}}]
+        with pytest.raises(RuntimeError, match="Timed out"):
+            await run_single_node_with_msgs_ntimes(node, msgs, 1, timeout=0.3)
+        events = [e["msg"] for e in take_node_logs() if e["type"] == "yaml"]
+        assert events == ["yaml.errors.dropped", "yaml.errors.dropped", "yaml.errors.dropped-object"]
 
     @pytest.mark.asyncio
     @pytest.mark.it('should pass straight through if no payload set')
