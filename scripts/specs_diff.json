@@ -351,6 +351,76 @@
                 "telemetry/metrics/03-env",
                 "runtime/telemetry/test_metrics_03_env.py",
                 "test/unit/@node-red/runtime/lib/telemetry/metrics/03-env_spec.js"
+            ],
+            [
+                "runtime",
+                "runtime/test_runtime_index.py",
+                "test/unit/@node-red/runtime/lib/index_spec.js"
+            ],
+            [
+                "library",
+                "runtime/library/test_index.py",
+                "test/unit/@node-red/runtime/lib/library/index_spec.js"
+            ],
+            [
+                "library/local",
+                "runtime/library/test_local.py",
+                "test/unit/@node-red/runtime/lib/library/local_spec.js"
+            ],
+            [
+                "library/examples",
+                "runtime/library/test_examples.py",
+                "test/unit/@node-red/runtime/lib/library/examples_spec.js"
+            ]
+        ]
+    },
+    {
+        "category": "runtime api",
+        "nodes": [
+            [
+                "runtime-api/comms",
+                "runtime_api/test_comms.py",
+                "test/unit/@node-red/runtime/lib/api/comms_spec.js"
+            ],
+            [
+                "runtime-api/context",
+                "runtime_api/test_context.py",
+                "test/unit/@node-red/runtime/lib/api/context_spec.js"
+            ],
+            [
+                "runtime-api/diagnostics",
+                "runtime_api/test_diagnostics.py",
+                "test/unit/@node-red/runtime/lib/api/diagnostics_spec.js"
+            ],
+            [
+                "runtime-api/flows",
+                "runtime_api/test_flows.py",
+                "test/unit/@node-red/runtime/lib/api/flows_spec.js"
+            ],
+            [
+                "runtime-api/index",
+                "runtime_api/test_index.py",
+                "test/unit/@node-red/runtime/lib/api/index_spec.js"
+            ],
+            [
+                "runtime-api/library",
+                "runtime_api/test_library.py",
+                "test/unit/@node-red/runtime/lib/api/library_spec.js"
+            ],
+            [
+                "runtime-api/nodes",
+                "runtime_api/test_nodes.py",
+                "test/unit/@node-red/runtime/lib/api/nodes_spec.js"
+            ],
+            [
+                "runtime-api/plugins",
+                "runtime_api/test_plugins.py",
+                "test/unit/@node-red/runtime/lib/api/plugins_spec.js"
+            ],
+            [
+                "runtime-api/settings",
+                "runtime_api/test_settings.py",
+                "test/unit/@node-red/runtime/lib/api/settings_spec.js"
             ]
         ]
     },
