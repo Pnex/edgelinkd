@@ -30,6 +30,8 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
 - **Node set**: a group of Node types of one module, `<module>/<set>`. The Admin API enables and disables Node sets (`palette.md`).
 - **Hook**: a handler that the runtime calls at one point of the Msg path, as Upstream `RED.hooks` (`crates/core/src/runtime/hooks.rs`).
+- **Storage**: the files of the user directory that keep the Flows, the Credentials, the settings, the sessions and the library, as Upstream `localfilesystem` (`crates/core/src/runtime/storage/`).
+- **Project**: a git repository in `<userDir>/projects/<name>` that holds the Flows file and the Credentials file. When a Project is active, the Flows come from it.
 - **Node-RED log**: the log of the Nodes and of the Engine, filtered by the `logging` settings, as Upstream `@node-red/util/lib/log.js` (`crates/core/src/runtime/red_log.rs`).
 
 ```mermaid
@@ -212,6 +214,47 @@ sequenceDiagram
 - An array of middleware in `httpNodeAuth`, and the `middleware` and `options` of `httpStatic`.
 - An `https` option other than `key` and `cert` (`pfx`, `passphrase`, `ca`).
 
+### 3.8 Storage and Projects
+
+The Storage writes each file in the same way: it copies the old file to `.<name>.backup`, writes `<name>.$$$`, calls `fsync`, then renames the temporary file. An empty Flows file gets the content of its backup.
+
+| Data | File |
+|---|---|
+| Flows | `flowFile`, else `flows_<hostname>.json`, or the Flows file of the active Project |
+| Credentials | `<flows>_cred.json` beside the Flows file |
+| Global settings | `.config.nodes.json`, `.config.users.json`, `.config.projects.json`, `.config.runtime.json` |
+| Sessions | `.sessions.json` |
+| Library | `lib/<type>/` |
+
+The Storage moves an old `.config.json` to the four settings files. It keeps the old file. Only the setting `storageModule = "localfilesystem"` is valid. A module object needs Node.js.
+
+`editorTheme.projects.enabled = true` enables the Projects. The Admin API then serves `/projects` and `/settings/user/keys`. Without the `git` program, or with git 1.x, the runtime logs a warning and disables the Projects, as Upstream.
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    editor[Editor] -->|/projects| admin[Admin API]
+    admin --> projects[Projects]
+    projects -->|argument vector| git[git]
+    projects -->|argument vector| keygen[ssh-keygen]
+    git -->|GIT_ASKPASS| askpass[pnex-flow askpass]
+    askpass -->|Unix socket| server[Response server]
+    server --> projects
+    projects -->|reload| engine[Engine]
+    projects --> dir["userDir/projects/name"]
+```
+
+1. The runtime runs `git` and `ssh-keygen` with an argument vector, never through a shell. It checks each name, branch, URL and path as Upstream does, before the program runs.
+2. A path must stay in `<userDir>/projects/<name>`. A path into a `.git` directory is refused.
+3. The askpass program of git is the `pnex-flow` binary. With `PNEX_FLOW_GIT_SOCK_PATH` set, it sends the prompt to a Unix socket in a private directory (mode `0700`) and prints the answer.
+4. The user names and the passwords of the remotes stay in memory. The runtime never logs them.
+5. The private keys are in `<userDir>/projects/.sshkeys/<user>_<name>`, with the mode `0600`.
+
+**Caution:** On Windows, the response server is not available. A remote that needs a password or a key passphrase fails there.
+
 ## 4. Requirements
 
 1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
@@ -249,7 +292,9 @@ sequenceDiagram
 
 - **D20 Telemetry as Upstream, off until the user chooses**: the update check of Node-RED, with the Upstream endpoint and opt-in. It needs the `nodes_http` feature for its HTTP client.
 
-Next free number: **D21**.
+- **D21 Projects with the system `git` and `ssh-keygen`**: the Projects run the programs of the system, with the Upstream arguments, environment and error codes. No libgit2: the binary stays small, and a system without git disables the Projects at start.
+
+Next free number: **D22**.
 
 ## 6. Remaining work
 
