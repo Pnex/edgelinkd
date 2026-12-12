@@ -16,7 +16,9 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
+
+use pnex_flow_core::runtime::registry::library::{ExampleEntry, ExampleLibrary};
 
 use crate::handlers::{ApiError, WebState, safe_join};
 
@@ -185,45 +187,20 @@ fn example_dirs(state: &WebState) -> Vec<(String, PathBuf)> {
     dirs
 }
 
-/// Upstream `library/examples.js` `getEntry`.
+/// Upstream `library/examples.js` `getEntry`, on the example flows of the modules (upstream
+/// `library.addExamplesDir`): a module without an example flow is not listed.
 async fn examples_entry(state: &WebState, path: &str) -> Result<Entry, ApiError> {
-    let examples = example_dirs(state);
-    if path.is_empty() {
-        return Ok(Entry::Listing(examples.into_iter().map(|(m, _)| Value::String(m)).collect()));
+    let mut library = ExampleLibrary::default();
+    for (module, dir) in example_dirs(state) {
+        if let Err(e) = library.add_examples_dir(&module, dir) {
+            log::warn!("[LIBRARY] examples of {module}: {e}");
+        }
     }
-    let not_found = || ApiError::not_found("not_found");
-    let mut parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
-    let mut module = parts.remove(0).to_owned();
-    if module.starts_with('@') && !parts.is_empty() {
-        module = format!("{module}/{}", parts.remove(0));
-    }
-    let (_, dir) = examples.into_iter().find(|(m, _)| *m == module).ok_or_else(not_found)?;
-    let rel = parts.join("/");
-    let target = if rel.is_empty() { Some(dir.clone()) } else { safe_join(&dir, &rel) };
-    let target = target.ok_or_else(not_found)?;
-    if target.is_dir() {
-        let mut names: Vec<_> =
-            std::fs::read_dir(&target).map_err(|_| not_found())?.flatten().map(|e| e.path()).collect();
-        names.sort();
-        let mut result: Vec<Value> = names
-            .iter()
-            .filter(|p| p.is_dir())
-            .map(|p| Value::String(p.file_name().unwrap_or_default().to_string_lossy().into_owned()))
-            .collect();
-        result.extend(
-            names
-                .iter()
-                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("json"))
-                .map(|p| json!({"fn": p.file_stem().unwrap_or_default().to_string_lossy()})),
-        );
-        return Ok(Entry::Listing(result));
-    }
-    let file = target.with_file_name(format!("{}.json", target.file_name().unwrap_or_default().to_string_lossy()));
-    // An example that the listing does not have is not found. One that it lists but that cannot
-    // be read gives the error of `fs.readFile` (upstream status 400).
-    if std::fs::symlink_metadata(&file).is_err() {
-        return Err(not_found());
-    }
+    let file = match library.get_entry(path).ok_or_else(|| ApiError::not_found("not_found"))? {
+        ExampleEntry::Listing(list) => return Ok(Entry::Listing(list)),
+        ExampleEntry::Flow(file) => file,
+    };
+    // A listed example that cannot be read gives the error of `fs.readFile` (upstream status 400).
     tokio::fs::read_to_string(&file).await.map(Entry::Text).map_err(|e| {
         let code = match e.kind() {
             std::io::ErrorKind::NotFound => "ENOENT",

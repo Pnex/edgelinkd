@@ -148,3 +148,69 @@ pub fn generate_subflow_config(subflow: &Value) -> String {
 pub fn register(subflow: &Value) -> Value {
     json!({"subflow": subflow, "type": subflow_type(subflow), "config": generate_subflow_config(subflow)})
 }
+
+/// The type of an instance property for the subflow env, as upstream (`typeof` of the value).
+fn instance_env(prop: &Value, node: &Value) -> Option<Value> {
+    let name = prop.get("name")?.as_str()?;
+    if prop.get("type").and_then(Value::as_str) == Some("cred") {
+        let value = node.get("credentials").and_then(|c| c.get(name)).or_else(|| node.get(name));
+        return Some(json!({"name": name, "type": "cred", "value": value.cloned().unwrap_or(json!(""))}));
+    }
+    // shortcut: a `conf-types` property (`${NAME}`) is a plain string here, not the setting of the
+    // flow; upgrade when a subflow module needs it.
+    let (ptype, value) = match node.get(name)? {
+        Value::String(s) => ("str".to_owned(), json!(s)),
+        Value::Number(n) => ("num".to_owned(), json!(n)),
+        Value::Bool(b) => ("bool".to_owned(), json!(b.to_string())),
+        Value::Object(o) => (o.get("type")?.as_str()?.to_owned(), o.get("value").cloned().unwrap_or(Value::Null)),
+        _ => return None,
+    };
+    Some(json!({"name": name, "type": ptype, "value": value}))
+}
+
+/// Upstream `createNode` for the type of a subflow module: each node whose type `lookup` knows
+/// becomes an instance (`subflow:<id>`) of the subflow of the module, with an env from its
+/// properties. The subflow and its nodes are added to `flows` once. The flows of the storage do
+/// not change: only the engine sees the result.
+pub fn expand_modules(flows: &mut Value, lookup: &dyn Fn(&str) -> Option<Value>) {
+    let Some(nodes) = flows.as_array_mut() else { return };
+    let mut ids: std::collections::HashSet<String> =
+        nodes.iter().filter_map(|n| n.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
+    let mut extra = Vec::new();
+    for node in nodes.iter_mut() {
+        let Some(type_name) = node.get("type").and_then(Value::as_str) else { continue };
+        if matches!(type_name, "tab" | "subflow" | "group") || type_name.starts_with("subflow:") {
+            continue;
+        }
+        let Some(subflow) = lookup(type_name) else { continue };
+        let Some(id) = subflow.get("id").and_then(Value::as_str).map(str::to_owned) else { continue };
+        if ids.insert(id.clone()) {
+            let mut definition = subflow.clone();
+            if let Some(map) = definition.as_object_mut() {
+                map.remove("flow");
+                map.insert("type".to_owned(), json!("subflow"));
+            }
+            extra.push(definition);
+            for n in subflow.get("flow").and_then(Value::as_array).into_iter().flatten() {
+                let mut n = n.clone();
+                if n.get("z").is_none() && !matches!(n.get("type").and_then(Value::as_str), Some("subflow")) {
+                    n["z"] = json!(id);
+                }
+                if let Some(nid) = n.get("id").and_then(Value::as_str) {
+                    ids.insert(nid.to_owned());
+                }
+                extra.push(n);
+            }
+        }
+        let env: Vec<Value> = subflow
+            .get("env")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| instance_env(p, node))
+            .collect();
+        node["type"] = json!(format!("subflow:{id}"));
+        node["env"] = Value::Array(env);
+    }
+    nodes.extend(extra);
+}

@@ -207,6 +207,7 @@ impl Engine {
     ) -> crate::Result<Engine> {
         let mut credentials = Self::new_credentials(reg, credentials, project_key, elcfg.as_ref());
         let mut json = json;
+        reg.expand_subflow_modules(&mut json);
         let active_json = json.clone();
         let stripped = credentials.apply_to_flows(&mut json);
         let json_values = json::deser::load_flows_json_value(json).map_err(|e| {

@@ -8,11 +8,29 @@ type NodeList<'a> = Vec<NodeEntry<'a>>;
 type RedNameMap<'a> = BTreeMap<&'a str, NodeList<'a>>;
 type ModuleMap<'a> = BTreeMap<&'a str, RedNameMap<'a>>;
 
-pub fn create_registry() -> pnex_flow_core::Result<RegistryHandle> {
-    log::info!("Discovering all nodes...");
-    // pnex_flow_core::runtime::registry::collect_nodes();
+/// The registry of the linked node types. The `externalModules.palette.allowList` and
+/// `denyList` settings of the `[web]` table keep or drop the modules other than `node-red`, as
+/// upstream does when it loads the node modules. The subflow modules of `<userDir>/node_modules`
+/// are registered.
+pub fn create_registry(config: Option<&config::Config>) -> pnex_flow_core::Result<RegistryHandle> {
     log::info!("Loading node registry...");
-    RegistryBuilder::default().build()
+    let palette = config
+        .and_then(|c| c.get::<serde_json::Value>("web").ok())
+        .and_then(|web| web.get("externalModules").and_then(|e| e.get("palette")).cloned())
+        .unwrap_or_default();
+    let list = |key: &str| -> Option<Vec<String>> {
+        palette
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .map(|l| l.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect())
+    };
+    let (allow, deny) = (list("allowList"), list("denyList"));
+    let mut builder = RegistryBuilder::default().with_palette_lists(allow.as_deref(), deny.as_deref());
+    // The subflow modules of `<userDir>/node_modules` (upstream loads the node modules there).
+    if let Some(home) = config.and_then(|c| c.get_string("home_dir").ok()) {
+        builder = builder.with_subflow_modules_dir(&std::path::Path::new(&home).join("node_modules"));
+    }
+    builder.build()
 }
 
 pub async fn list_available_nodes() -> anyhow::Result<()> {

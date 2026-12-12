@@ -536,6 +536,31 @@ impl TypeRegistry {
         Ok(result)
     }
 
+    /// Add a subflow module: the module `module` with the node set `set`, whose type is the type
+    /// of `subflow` (upstream `loader` for a `.json` node file, then `registerSubflow`). A type that
+    /// another node set has gives the error `type_already_registered` to the node set.
+    pub fn add_subflow_module(&self, module: &str, version: &str, set: &str, subflow: &Value) -> RResult<Value> {
+        let id = format!("{module}/{set}");
+        let type_name = super::subflow::subflow_type(subflow);
+        let enabled = self.is_set_enabled(&id);
+        self.add_module(json!({
+            "name": module, "version": version, "local": false, "user": false,
+            "nodes": {set: {"id": id, "module": module, "name": set, "types": [type_name], "enabled": enabled,
+                            "loaded": false, "local": false, "user": false, "help": {}}},
+        }));
+        if let Some(e) = self.get_full_node_info(&id).and_then(|s| s.get("err").cloned()) {
+            return err(e.get("message").and_then(Value::as_str).unwrap_or("Type already registered"));
+        }
+        let result = self.register_subflow(&id, subflow)?;
+        let mut state = self.write();
+        if let Some(config) =
+            state.module_configs.get_mut(module).and_then(|m| m.get_mut("nodes")).and_then(|n| n.get_mut(set))
+        {
+            config["loaded"] = json!(true);
+        }
+        Ok(result)
+    }
+
     /// The subflow of the subflow module `type_name`, when its node set is enabled and without
     /// error (upstream `getNodeConstructor` for a subflow module).
     pub fn get_subflow_module(&self, type_name: &str) -> Option<Value> {
@@ -683,7 +708,11 @@ impl TypeRegistry {
         }
         let id = set.get("id").and_then(Value::as_str).unwrap_or(type_or_id).to_owned();
         for t in set.get("types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            if !self.read().constructors.contains(t) {
+            let linked = {
+                let state = self.read();
+                state.constructors.contains(t) || state.subflow_modules.contains_key(t)
+            };
+            if !linked {
                 self.register_node_constructor(&id, t)?;
             }
         }

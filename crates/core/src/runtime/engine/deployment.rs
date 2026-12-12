@@ -67,6 +67,8 @@ impl Engine {
         elcfg: Option<&config::Config>,
         deployment_type: DeploymentType,
     ) -> crate::Result<()> {
+        let mut json = json;
+        reg.expand_subflow_modules(&mut json);
         let new_config =
             flows_util::parse_config(json.as_array().map(Vec::as_slice).unwrap_or_default(), &|t| reg.get(t).is_some());
         let old_config = self.set_active_config(&json, reg);
@@ -88,6 +90,8 @@ impl Engine {
         if self.is_running() {
             return Err(PnexFlowError::invalid_operation("the flows run: deploy them"));
         }
+        let mut json = json;
+        reg.expand_subflow_modules(&mut json);
         self.set_active_config(&json, reg);
         self.redeploy_full(json, reg, None, false).await
     }

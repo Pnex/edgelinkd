@@ -35,8 +35,9 @@ impl App {
         env: Arc<PnexFlowEnv>,
         _flows_path: Option<String>,
     ) -> pnex_flow_core::Result<Self> {
-        let reg = create_registry()?;
+        // The log first: the registry reports the node modules it cannot load.
         runtime::red_log::init_from_config(Some(&env.config))?;
+        let reg = create_registry(Some(&env.config))?;
         // The node sets disabled in the editor stay disabled (upstream `.config.nodes.json`).
         if let Ok(home) = env.config.get_string("home_dir") {
             let states = std::path::Path::new(&home).join(runtime::registry::NODE_STATES_FILE);

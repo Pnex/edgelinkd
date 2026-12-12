@@ -50,6 +50,14 @@ pub trait Registry: 'static + Send + Sync {
 pub const NODE_STATES_FILE: &str = ".config.nodes.json";
 
 impl RegistryHandle {
+    /// Whether the registry has the node set `<module>/<set>`.
+    fn has_set(&self, id: &str) -> bool {
+        match self.types() {
+            Some(types) => types.get_node_info(id).is_some(),
+            None => self.all().values().any(|m| m.red_id == id),
+        }
+    }
+
     /// The node sets (`<module>/<set>`) with their types, in a stable order.
     pub fn node_sets(&self) -> Vec<(&'static str, Vec<&'static MetaNode>)> {
         let mut sets: Vec<(&'static str, Vec<&'static MetaNode>)> = Vec::new();
@@ -62,6 +70,14 @@ impl RegistryHandle {
             }
         }
         sets
+    }
+
+    /// Replace the nodes of a subflow module type with instances of its subflow
+    /// ([`subflow::expand_modules`]). The engine does it before it reads a flow configuration.
+    pub fn expand_subflow_modules(&self, flows: &mut serde_json::Value) {
+        if let Some(types) = self.types() {
+            subflow::expand_modules(flows, &|t| types.get_subflow_module(t));
+        }
     }
 
     /// Apply the node set states of a `.config.nodes.json` file: a set with `enabled: false` is
@@ -77,7 +93,7 @@ impl RegistryHandle {
             for (set, node) in info.get("nodes").and_then(serde_json::Value::as_object).into_iter().flatten() {
                 let id = format!("{module}/{set}");
                 let enabled = node.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
-                if self.all().values().any(|m| m.red_id == id) {
+                if self.has_set(&id) {
                     self.set_set_enabled(&id, enabled)?;
                 }
             }
@@ -101,7 +117,7 @@ impl RegistryHandle {
             for (set, node) in info.get("nodes").and_then(serde_json::Value::as_object).into_iter().flatten() {
                 let id = format!("{module}/{set}");
                 let enabled = node.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
-                if enabled && !self.all().values().any(|m| m.red_id == id) {
+                if enabled && !self.has_set(&id) {
                     types.extend(
                         node.get("types")
                             .and_then(serde_json::Value::as_array)
@@ -122,6 +138,11 @@ impl RegistryHandle {
 
     /// Write the node set states to a `.config.nodes.json` file (upstream `saveNodeList`).
     pub fn save_node_states(&self, path: &std::path::Path) -> crate::Result<()> {
+        if let Some(types) = self.types() {
+            let text = serde_json::to_string_pretty(&serde_json::Value::Object(types.node_list_to_save()))?;
+            crate::utils::write_file_atomic(path, text.as_bytes())?;
+            return Ok(());
+        }
         let mut modules = serde_json::Map::new();
         for (id, metas) in self.node_sets() {
             let meta = metas[0];
@@ -165,6 +186,7 @@ struct RegistryImpl {
 pub struct RegistryBuilder {
     metas: Vec<&'static MetaNode>,
     palette: Option<(Vec<util::ModuleRule>, Vec<util::ModuleRule>)>,
+    subflows: Vec<localfilesystem::SubflowModuleFile>,
 }
 
 impl Default for RegistryBuilder {
@@ -175,7 +197,7 @@ impl Default for RegistryBuilder {
 
 impl RegistryBuilder {
     pub fn new() -> Self {
-        Self { metas: Vec::new(), palette: None }
+        Self { metas: Vec::new(), palette: None, subflows: Vec::new() }
     }
 
     /// Register a node type. It replaces a type of the same name: an embedder chooses its types.
@@ -208,6 +230,25 @@ impl RegistryBuilder {
         self
     }
 
+    /// Register a subflow module: the node set `set` of `module`, with the node type of `subflow`
+    /// (`meta.type`, else `sf:<id>`). A flow node of this type runs the subflow.
+    pub fn with_subflow_module(mut self, module: &str, version: &str, set: &str, subflow: serde_json::Value) -> Self {
+        self.subflows.push(localfilesystem::SubflowModuleFile {
+            module: module.to_owned(),
+            version: version.to_owned(),
+            set: set.to_owned(),
+            subflow,
+        });
+        self
+    }
+
+    /// Register the subflow modules of a `node_modules` directory (see
+    /// [`localfilesystem::scan_subflow_modules`]).
+    pub fn with_subflow_modules_dir(mut self, node_modules: &std::path::Path) -> Self {
+        self.subflows.extend(localfilesystem::scan_subflow_modules(node_modules));
+        self
+    }
+
     pub fn build(self) -> crate::Result<RegistryHandle> {
         let mut metas = self.metas;
         if let Some((allow, deny)) = &self.palette {
@@ -225,6 +266,17 @@ impl RegistryBuilder {
         }
         let types = TypeRegistry::new(None);
         types.load_metas(&metas).map_err(|e| crate::PnexFlowError::InvalidOperation(e.0))?;
+        for sf in &self.subflows {
+            let allowed = self
+                .palette
+                .as_ref()
+                .is_none_or(|(allow, deny)| util::check_module_allowed(&sf.module, Some(&sf.version), allow, deny));
+            if !allowed {
+                log::debug!("[REGISTRY] ! Module: {} {} *ignored due to denyList*", sf.module, sf.version);
+            } else if let Err(e) = types.add_subflow_module(&sf.module, &sf.version, &sf.set, &sf.subflow) {
+                crate::runtime::red_log::warn(format!("[{}/{}] {e}", sf.module, sf.set));
+            }
+        }
         let mut meta_nodes = HashMap::new();
         for meta in metas {
             if types.get_type_id(meta.type_).as_deref() == Some(meta.red_id) {
@@ -251,7 +303,7 @@ impl Registry for RegistryImpl {
     }
 
     fn set_set_enabled(&self, id: &str, enabled: bool) -> crate::Result<()> {
-        if !self.meta_nodes.values().any(|m| m.red_id == id) {
+        if self.types.get_node_info(id).is_none() {
             return Err(crate::runtime::flows_module::FlowsError {
                 code: "unexpected_error",
                 message: format!("Unrecognised id: {id}"),

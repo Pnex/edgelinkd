@@ -18,7 +18,7 @@ use axum::{
 use serde_json::{Value, json};
 
 use pnex_flow_core::runtime::nodes::MetaNode;
-use pnex_flow_core::runtime::registry::{NODE_STATES_FILE, RegistryHandle};
+use pnex_flow_core::runtime::registry::{NODE_STATES_FILE, RegistryHandle, localfilesystem};
 use pnex_flow_core::web::StaticNodeLocale;
 
 use crate::handlers::theme::mime_of;
@@ -28,8 +28,11 @@ async fn registry_of(state: &WebState) -> Result<RegistryHandle, ApiError> {
     state.registry.read().await.clone().ok_or_else(|| ApiError::bad_request("unexpected_error", "No node registry"))
 }
 
-/// Upstream `filterNodeInfo`: the info of a node set.
+/// Upstream `getNodeInfo`: the info of a node set, from the module list of the registry.
 fn set_info(registry: &RegistryHandle, id: &str, metas: &[&'static MetaNode]) -> Value {
+    if let Some(info) = registry.types().and_then(|t| t.get_node_info(id)) {
+        return info;
+    }
     let meta = metas[0];
     json!({
         "id": id,
@@ -43,13 +46,50 @@ fn set_info(registry: &RegistryHandle, id: &str, metas: &[&'static MetaNode]) ->
     })
 }
 
-/// Upstream `getNodeList`.
+/// The info of a node set, or `None` for a node set that the registry does not have.
+fn find_set(registry: &RegistryHandle, id: &str) -> Option<Value> {
+    match registry.types() {
+        Some(types) => types.get_node_info(id),
+        None => registry
+            .node_sets()
+            .into_iter()
+            .find(|(set, _)| *set == id)
+            .map(|(id, metas)| set_info(registry, id, &metas)),
+    }
+}
+
+/// The node sets of a module.
+fn module_sets(registry: &RegistryHandle, module: &str) -> Vec<String> {
+    match registry.types() {
+        Some(types) => types
+            .get_module_info(module)
+            .and_then(|m| m.get("nodes").and_then(Value::as_array).cloned())
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect(),
+        None => registry
+            .node_sets()
+            .into_iter()
+            .filter(|(_, m)| m[0].module == module)
+            .map(|(id, _)| id.to_owned())
+            .collect(),
+    }
+}
+
+/// Upstream `getNodeList`: a node set with a type conflict is in the list, with its `err`.
 fn node_list(registry: &RegistryHandle) -> Vec<Value> {
-    registry.node_sets().iter().map(|(id, metas)| set_info(registry, id, metas)).collect()
+    match registry.types() {
+        Some(types) => types.get_node_list(None),
+        None => registry.node_sets().iter().map(|(id, metas)| set_info(registry, id, metas)).collect(),
+    }
 }
 
 /// Upstream `getModuleInfo`, or `None` for a module the registry does not have.
 fn module_info(registry: &RegistryHandle, module: &str) -> Option<Value> {
+    if let Some(types) = registry.types() {
+        return types.get_module_info(module);
+    }
     let sets: Vec<_> = registry.node_sets().into_iter().filter(|(_, metas)| metas[0].module == module).collect();
     let meta = sets.first()?.1[0];
     Some(json!({
@@ -173,6 +213,20 @@ async fn node_configs(state: &WebState, registry: &RegistryHandle, id: Option<&s
             }
         }
     }
+    // The generated editor definitions of the subflow modules (upstream `registerSubflow`).
+    if let Some(types) = registry.types() {
+        let generated = types.get_node_list(Some(&|n: &Value| n.get("config").is_some()));
+        for info in generated {
+            let set = info["id"].as_str().unwrap_or_default();
+            if id.is_some_and(|id| id != set) || info["enabled"] == json!(false) || info.get("err").is_some() {
+                continue;
+            }
+            if let Some(config) = types.get_node_config(set, Some(lang)) {
+                html.push_str(&config);
+                html.push('\n');
+            }
+        }
+    }
     html
 }
 
@@ -277,11 +331,11 @@ pub async fn get_nodes_path(
             .map(|i| Json(i).into_response())
             .ok_or_else(|| ApiError::not_found("Module not found")),
         NodesPath::Set(id) => {
-            let Some((_, metas)) = registry.node_sets().into_iter().find(|(set, _)| *set == id) else {
+            let Some(info) = find_set(&registry, &id) else {
                 return Err(ApiError::not_found("Node not found"));
             };
             if wants_json(&headers) {
-                return Ok(Json(set_info(&registry, &id, &metas)).into_response());
+                return Ok(Json(info).into_response());
             }
             Ok(Html(node_configs(&state, &registry, Some(&id), &lang_from_headers(&headers)).await).into_response())
         }
@@ -295,14 +349,19 @@ async fn put_set(state: &WebState, registry: &RegistryHandle, id: &str, enabled:
         return Ok(());
     }
     if !enabled {
-        let types: Vec<&str> = registry.all().values().filter(|m| m.red_id == id).map(|m| m.type_).collect();
+        let types: Vec<String> = match find_set(registry, id) {
+            Some(info) => {
+                info["types"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+            }
+            None => Vec::new(),
+        };
         let flows = match state.flows_file_path.read().await.as_ref() {
             Some(path) => {
                 tokio::fs::read_to_string(path).await.ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
             }
             None => None,
         };
-        let in_use: Vec<&str> = types
+        let in_use: Vec<String> = types
             .into_iter()
             .filter(|t| {
                 flows.as_ref().and_then(Value::as_array).into_iter().flatten().any(|n| n.get("type") == Some(&json!(t)))
@@ -343,20 +402,20 @@ pub async fn put_nodes_path(
     let registry = registry_of(&state).await?;
     match target {
         NodesPath::Set(id) => {
-            let Some((_, metas)) = registry.node_sets().into_iter().find(|(set, _)| *set == id) else {
+            if find_set(&registry, &id).is_none() {
                 // Upstream reports the `not_found` of `setNodeSetState` with a 400.
                 return Err(ApiError::bad_request("not_found", "Node not found"));
-            };
+            }
             put_set(&state, &registry, &id, enabled).await?;
-            Ok(Json(set_info(&registry, &id, &metas)).into_response())
+            Ok(Json(find_set(&registry, &id).unwrap_or(Value::Null)).into_response())
         }
         NodesPath::Module(module) => {
-            let sets: Vec<_> = registry.node_sets().into_iter().filter(|(_, m)| m[0].module == module).collect();
+            let sets = module_sets(&registry, &module);
             if sets.is_empty() {
                 return Err(ApiError::bad_request("not_found", "Module not found"));
             }
-            for (id, _) in sets {
-                put_set(&state, &registry, id, enabled).await?;
+            for id in sets {
+                put_set(&state, &registry, &id, enabled).await?;
             }
             Ok(Json(module_info(&registry, &module).unwrap_or(Value::Null)).into_response())
         }
@@ -391,7 +450,8 @@ pub async fn install_node_module(body: axum::body::Bytes) -> ApiError {
     ApiError::bad_request("not_supported", "Installing palette modules is not supported by PNeX Flow")
 }
 
-/// `GET /icons` (upstream `getNodeIcons`): the icon files of each module.
+/// `GET /icons` (upstream `getNodeIcons`): the icon files of each module. The icons of
+/// `<userDir>/lib/icons` belong to the `node-red` module.
 pub async fn get_icons(Extension(state): Extension<Arc<WebState>>) -> Json<Value> {
     let mut result = serde_json::Map::new();
     let icons_dir = state.static_dir.join("icons");
@@ -416,18 +476,30 @@ pub async fn get_icons(Extension(state): Extension<Arc<WebState>>) -> Json<Value
         icons.sort();
         result.insert(dir.file_name().unwrap_or_default().to_string_lossy().into_owned(), json!(icons));
     }
+    if let Some(user) = state.user_dir.as_deref().and_then(localfilesystem::user_icons) {
+        let core = result.entry("node-red").or_insert_with(|| json!([]));
+        if let (Some(list), Some(icons)) = (core.as_array_mut(), user["icons"].as_array()) {
+            list.extend(icons.iter().cloned());
+        }
+    }
     Json(Value::Object(result))
 }
 
-/// Upstream `ui.icon`: the icon of a module, or the default node icon.
+/// Upstream `ui.icon` and `getNodeIconPath`: the icon of a module, else of the `node-red` module
+/// (the static icons, then `<userDir>/lib/icons`), else the default node icon.
 async fn icon_response(state: &WebState, module: &str, icon: &str) -> Response {
-    let path = (!icon.contains('/') && !icon.contains('\\'))
-        .then(|| super::safe_join(&state.static_dir.join("icons"), &format!("{module}/{icon}")))
-        .flatten();
-    if let Some(path) = path
-        && let Ok(content) = tokio::fs::read(&path).await
-    {
-        return ([(header::CONTENT_TYPE, mime_of(&path))], content).into_response();
+    let safe = !icon.contains('/') && !icon.contains('\\') && !icon.contains("..");
+    let icons = state.static_dir.join("icons");
+    let mut candidates: Vec<Option<PathBuf>> = Vec::new();
+    if safe {
+        candidates.push(super::safe_join(&icons, &format!("{module}/{icon}")));
+        candidates.push(super::safe_join(&icons, &format!("node-red/{icon}")));
+        candidates.push(state.user_dir.as_ref().map(|d| d.join("lib").join("icons").join(icon)));
+    }
+    for path in candidates.into_iter().flatten() {
+        if let Ok(content) = tokio::fs::read(&path).await {
+            return ([(header::CONTENT_TYPE, mime_of(&path))], content).into_response();
+        }
     }
     let default = state.static_dir.join("red/images/icons/arrow-in.svg");
     match tokio::fs::read(&default).await {
