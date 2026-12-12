@@ -538,6 +538,11 @@
                 "test/unit/@node-red/editor-api/lib/editor/settings_spec.js"
             ],
             [
+                "api/editor/sshkeys",
+                "editor_api/test_editor_sshkeys.py",
+                "test/unit/@node-red/editor-api/lib/editor/sshkeys_spec.js"
+            ],
+            [
                 "api/editor/theme",
                 "editor_api/test_editor_theme.py",
                 "test/unit/@node-red/editor-api/lib/editor/theme_spec.js"

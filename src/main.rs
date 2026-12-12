@@ -24,6 +24,10 @@ pub use cliargs::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // git runs this program as its `GIT_ASKPASS`: answer the prompt and exit.
+    if let Some(code) = pnex_flow_core::runtime::storage::projects::auth::askpass_main() {
+        process::exit(code);
+    }
     let args = Arc::new(CliArgs::parse());
     if let Err(ref err) = runner::run_app(args).await {
         log::error!("Application error: {err}");

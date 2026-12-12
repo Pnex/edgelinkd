@@ -62,9 +62,19 @@ async fn flows_path(state: &WebState) -> Result<std::path::PathBuf, ApiError> {
 
 /// The flows of the runtime (upstream `activeConfig.flows`), with their credentials stripped.
 async fn active_flows(state: &WebState) -> Result<Vec<Value>, ApiError> {
-    let path = flows_path(state).await?;
-    let flows =
-        load_flows_from_file(&path).await.map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?;
+    let flows = match state.storage.clone().filter(|s| s.projects().is_some()) {
+        // With Projects, the flows of the active project: a project that cannot load gives none.
+        Some(storage) => tokio::task::spawn_blocking(move || storage.get_flows())
+            .await
+            .map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?
+            .ok()
+            .and_then(|c| c.flows.as_array().cloned())
+            .unwrap_or_default(),
+        None => {
+            let path = flows_path(state).await?;
+            load_flows_from_file(&path).await.map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?
+        }
+    };
     let mut flows = Value::Array(flows);
     pnex_flow_core::runtime::credentials::strip_credentials(&mut flows);
     Ok(flows.as_array().cloned().unwrap_or_default())
@@ -80,6 +90,9 @@ async fn current_rev(state: &WebState) -> String {
 /// Upstream `runtime.flows.setFlows`: save the flows, deploy them, save their credentials and
 /// notify the editor. Returns the revision.
 async fn set_flows(state: &WebState, flows: Vec<Value>, deployment_type: DeploymentType) -> Result<String, ApiError> {
+    if let Some(storage) = state.storage.clone().filter(|s| s.projects().is_some()) {
+        return set_project_flows(state, storage, flows, deployment_type).await;
+    }
     let path = flows_path(state).await?;
     // The flows file never holds credentials: they go to `flows_cred.json` after the deploy.
     let mut stored = Value::Array(flows.clone());
@@ -95,6 +108,40 @@ async fn set_flows(state: &WebState, flows: Vec<Value>, deployment_type: Deploym
             ApiError::bad_request("unexpected_error", e.to_string())
         })?;
         save_credentials(state, &path).await.map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?;
+    }
+    let rev = current_rev(state).await;
+    state.comms.send_deploy_notification(true, Some(&rev)).await;
+    Ok(rev)
+}
+
+/// `set_flows` with Projects: the storage writes the flows file of the active project (and
+/// commits it in the `auto` workflow), deploy, then the storage writes the credentials.
+async fn set_project_flows(
+    state: &WebState,
+    storage: std::sync::Arc<pnex_flow_core::runtime::storage::Storage>,
+    flows: Vec<Value>,
+    deployment_type: DeploymentType,
+) -> Result<String, ApiError> {
+    let mut stored = Value::Array(flows.clone());
+    pnex_flow_core::runtime::credentials::strip_credentials(&mut stored);
+    let task_storage = storage.clone();
+    tokio::task::spawn_blocking(move || task_storage.save_flows(&stored, None, None))
+        .await
+        .map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?
+        .map_err(ApiError::from)?;
+    state.deploy_flows(Value::Array(flows), deployment_type).await.map_err(|e| {
+        log::warn!("Error saving flows: {e}");
+        ApiError::bad_request("unexpected_error", e.to_string())
+    })?;
+    let exported = match state.engine.read().await.as_ref() {
+        Some(engine) => engine.export_credentials_if_dirty()?,
+        None => None,
+    };
+    if let Some(credentials) = exported {
+        tokio::task::spawn_blocking(move || storage.save_credentials(&credentials))
+            .await
+            .map_err(|e| ApiError::bad_request("unexpected_error", e.to_string()))?
+            .map_err(ApiError::from)?;
     }
     let rev = current_rev(state).await;
     state.comms.send_deploy_notification(true, Some(&rev)).await;

@@ -73,6 +73,8 @@ fn create_editor_routes(state: &WebState) -> Router {
         .route("/library/{library}/{lib_type}/{*path}", get(get_library_entry).post(post_library_entry))
         .route("/credentials/{type}/{id}", get(get_node_credentials))
         .route("/settings/user", get(get_user_settings).post(update_user_settings))
+        .merge(crate::handlers::projects::ssh_key_routes())
+        .merge(crate::handlers::projects::routes())
         .route("/red/about", get(get_about))
         .route("/comms", get(websocket_handler))
         .fallback_service(ServeDir::new(&state.static_dir))

@@ -295,12 +295,30 @@ impl LocalSettingsStorage {
         if &self.read(section).unwrap_or_default() == data && self.file(section).exists() {
             return Ok(());
         }
-        // `JSON.stringify(data, null, 4)`
-        let mut text = Vec::new();
-        let mut ser =
-            serde_json::Serializer::with_formatter(&mut text, serde_json::ser::PrettyFormatter::with_indent(b"    "));
-        serde::Serialize::serialize(data, &mut ser).map_err(|e| e.to_string())?;
-        crate::utils::write_file_atomic(&self.file(section), &text).map_err(|e| e.to_string())
+        let file = self.file(section);
+        let text = crate::runtime::storage::util::to_json_pretty(&Value::Object(data.clone()));
+        let backup = PathBuf::from(format!("{}.backup", file.display()));
+        crate::runtime::storage::util::write_file(&file, &text, Some(&backup)).map_err(|e| e.to_string())
+    }
+
+    /// Upstream `migrateToMultipleConfigFiles`: split the `.config.json` of Node-RED before 1.2 into
+    /// the files of the sections, unless `.config.nodes.json` is newer. The old file stays.
+    pub fn migrate(&self) -> Result<(), String> {
+        let global = self.dir.join(".config.json");
+        if !global.exists() {
+            return Ok(());
+        }
+        let modified = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        if let (Some(nodes), Some(old)) = (modified(&self.file("nodes")), modified(&global))
+            && nodes > old
+        {
+            return Ok(());
+        }
+        let backup = self.dir.join(".config.json.backup");
+        match crate::runtime::storage::util::read_file(&global, &backup, Value::Object(Map::new()), "settings") {
+            Value::Object(data) => self.save_settings(&data),
+            _ => Ok(()),
+        }
     }
 }
 

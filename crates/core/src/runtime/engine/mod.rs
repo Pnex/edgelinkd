@@ -170,10 +170,16 @@ impl Engine {
 
     /// The credentials store of an engine, loaded from the content of the credentials file.
     /// A file that cannot be decrypted is reset, as upstream does (`credentials_load_failed`).
-    fn new_credentials(reg: &RegistryHandle, stored: serde_json::Value, elcfg: Option<&config::Config>) -> Credentials {
+    fn new_credentials(
+        reg: &RegistryHandle,
+        stored: serde_json::Value,
+        project_key: Option<Option<String>>,
+        elcfg: Option<&config::Config>,
+    ) -> Credentials {
         let reg = reg.clone();
         let mut credentials = Credentials::new(Arc::new(RuntimeSettings::from_config(elcfg)))
             .with_node_type_check(move |node_type| reg.get(node_type).is_some());
+        credentials.set_project_key(project_key);
         if let Err(e) = credentials.load(stored) {
             log::error!("Error loading credentials: {e}. The credentials are reset: enter them again and deploy.");
         }
@@ -187,7 +193,19 @@ impl Engine {
         credentials: serde_json::Value,
         elcfg: Option<config::Config>,
     ) -> crate::Result<Engine> {
-        let mut credentials = Self::new_credentials(reg, credentials, elcfg.as_ref());
+        Self::with_json_and_project_credentials(reg, json, credentials, None, elcfg)
+    }
+
+    /// Like [`Engine::with_json_and_credentials`], with the key of the active project: `None`
+    /// without a project, `Some(None)` for a project without encryption.
+    pub fn with_json_and_project_credentials(
+        reg: &RegistryHandle,
+        json: serde_json::Value,
+        credentials: serde_json::Value,
+        project_key: Option<Option<String>>,
+        elcfg: Option<config::Config>,
+    ) -> crate::Result<Engine> {
+        let mut credentials = Self::new_credentials(reg, credentials, project_key, elcfg.as_ref());
         let mut json = json;
         let active_json = json.clone();
         let stripped = credentials.apply_to_flows(&mut json);

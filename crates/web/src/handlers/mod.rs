@@ -5,6 +5,7 @@ pub mod flows;
 pub mod library;
 pub mod locales;
 pub mod nodes;
+pub mod projects;
 pub mod settings;
 pub mod static_resources;
 pub mod theme;
@@ -32,11 +33,13 @@ pub struct ApiError {
     pub status: StatusCode,
     pub code: String,
     pub message: String,
+    /// The remote of a failed git operation (upstream `err.remote`).
+    pub remote: Option<String>,
 }
 
 impl ApiError {
     pub fn new(status: StatusCode, code: &str, message: impl Into<String>) -> Self {
-        Self { status, code: code.to_owned(), message: message.into() }
+        Self { status, code: code.to_owned(), message: message.into(), remote: None }
     }
 
     pub fn bad_request(code: &str, message: impl Into<String>) -> Self {
@@ -54,7 +57,11 @@ impl IntoResponse for ApiError {
             log::error!("{}", self.message);
         }
         log::info!("[audit] api.error error={} message={}", self.code, self.message);
-        (self.status, axum::Json(serde_json::json!({"code": self.code, "message": self.message}))).into_response()
+        let mut body = serde_json::json!({"code": self.code, "message": self.message});
+        if let Some(remote) = self.remote {
+            body["remote"] = remote.into();
+        }
+        (self.status, axum::Json(body)).into_response()
     }
 }
 

@@ -136,7 +136,7 @@ class TestRuntimeApiSettings:
         def test_rejects_with_suitable_error(self, tmp_path):
             with RedServer(tmp_path, files=_users_file()) as server:
                 # The storage cannot write the file: its temporary file is a directory.
-                (server.user_dir / '.config.users.json.tmp').mkdir()
+                (server.user_dir / '.config.users.json.$$$').mkdir()
                 res = server.post('/settings/user', {"def": 789})
                 assert res.status == 400
                 assert _stored(server) == USERS

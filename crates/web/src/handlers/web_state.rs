@@ -9,6 +9,7 @@ use pnex_flow_core::runtime::engine::Engine;
 use pnex_flow_core::runtime::engine_events::EngineEvent;
 use pnex_flow_core::runtime::registry::RegistryHandle;
 use pnex_flow_core::runtime::settings::{LocalSettingsStorage, Settings};
+use pnex_flow_core::runtime::storage::Storage;
 use pnex_flow_core::runtime::telemetry::Telemetry;
 use pnex_flow_core::web::WebHandlerRegistry;
 use std::path::PathBuf;
@@ -49,6 +50,8 @@ pub struct WebState {
     pub runtime_settings: Arc<Settings>,
     /// The update check (upstream `runtime.telemetry`).
     pub telemetry: Arc<Telemetry>,
+    /// The storage of the user directory (upstream `runtime.storage`), with the Projects feature.
+    pub storage: Option<Arc<Storage>>,
 }
 
 /// Implement WebStateCore trait for WebState
@@ -94,6 +97,7 @@ impl WebState {
             auth: None,
             runtime_settings,
             telemetry,
+            storage: None,
         })
     }
 }
@@ -216,6 +220,43 @@ impl WebState {
                 }
             });
         }
+    }
+
+    /// The Projects feature of the storage, when it is enabled.
+    pub fn projects(&self) -> Option<&pnex_flow_core::runtime::storage::projects::Projects> {
+        self.storage.as_ref().and_then(|s| s.projects())
+    }
+
+    /// Upstream `reloadActiveProject`: stop the flows, clear the context when asked, then load and
+    /// start the flows of the storage (the active project).
+    pub async fn reload_flows_from_storage(&self, clear_context: bool) -> pnex_flow_core::Result<()> {
+        let Some(storage) = self.storage.clone() else { return Ok(()) };
+        let engine = self.engine.read().await.clone();
+        let registry = self.registry.read().await.clone();
+        let (Some(engine), Some(registry)) = (engine, registry) else { return Ok(()) };
+        if let Some(path) = storage.projects().map(|p| p.flows_path()) {
+            *self.flows_file_path.write().await = Some(path);
+        }
+        if clear_context {
+            engine
+                .deploy_flows(
+                    serde_json::json!([]),
+                    &registry,
+                    None,
+                    pnex_flow_core::runtime::engine::DeploymentType::Full,
+                )
+                .await?;
+            engine.get_context_manager().clear().await?;
+        }
+        let comms = self.comms.clone();
+        let handle = tokio::runtime::Handle::current();
+        let emit = move |id: &str, payload: Option<serde_json::Value>, retain: bool| {
+            let comms = comms.clone();
+            let topic = format!("notification/{id}");
+            let payload = payload.unwrap_or_else(|| serde_json::json!({}));
+            handle.spawn(async move { comms.publish(&topic, &payload, retain).await });
+        };
+        pnex_flow_core::runtime::storage::load_flows(&engine, storage, &registry, true, &emit).await
     }
 
     /// Deploy flows with the engine (upstream `flows.setFlows`).

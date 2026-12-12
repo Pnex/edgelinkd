@@ -100,6 +100,36 @@ impl Engine {
             .map_err(|e| crate::runtime::flows_module::FlowsError { code: e.code(), message: e.to_string() }.into())
     }
 
+    /// Load the credentials of the storage with the key of the active project (upstream
+    /// `credentials.load` when Projects is enabled): `None` without a project.
+    pub fn load_project_credentials(
+        &self,
+        stored: serde_json::Value,
+        project_key: Option<Option<String>>,
+    ) -> crate::Result<()> {
+        let mut credentials = self.inner.credentials.lock().expect("credentials lock");
+        credentials.set_project_key(project_key);
+        credentials
+            .load(stored)
+            .map_err(|e| crate::runtime::flows_module::FlowsError { code: e.code(), message: e.to_string() }.into())
+    }
+
+    /// Upstream `credentials.setKey`: encrypt the credentials with a new key, `None` for none.
+    pub fn set_credential_key(&self, key: Option<&str>) {
+        self.inner.credentials.lock().expect("credentials lock").set_key(key);
+    }
+
+    /// Upstream `credentials.clear`.
+    pub fn clear_credentials(&self) {
+        self.inner.credentials.lock().expect("credentials lock").clear();
+    }
+
+    /// Upstream `credentials.export`: the credentials as the file keeps them.
+    pub fn export_credentials(&self) -> crate::Result<serde_json::Value> {
+        let mut credentials = self.inner.credentials.lock().expect("credentials lock");
+        credentials.export().map_err(|e| PnexFlowError::InvalidOperation(e.to_string()).into())
+    }
+
     async fn redeploy_full(
         &self,
         json: serde_json::Value,

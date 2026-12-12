@@ -21,6 +21,7 @@ pub mod registry;
 pub mod request_session;
 pub mod settings;
 pub mod status_channel;
+pub mod storage;
 pub mod subflow;
 pub mod telemetry;
 pub mod usage;

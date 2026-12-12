@@ -439,6 +439,8 @@ fn route_permission(state: &WebState, method: &Method, path: &str) -> Option<&'s
         p if p.starts_with("/context/") => rw("context.read", "context.write"),
         "/settings" => Some("settings.read"),
         "/settings/user" => rw("settings.read", "settings.write"),
+        p if p.starts_with("/settings/user/keys") => Some("settings.write"),
+        p if p.starts_with("/projects") => rw("projects.read", "projects.write"),
         "/plugins" | "/plugins/messages" => Some("plugins.read"),
         "/diagnostics" => Some("diagnostics.read"),
         "/icons" => Some("nodes.read"),

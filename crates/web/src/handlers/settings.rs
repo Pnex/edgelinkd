@@ -97,6 +97,27 @@ pub async fn get_settings(
     external["palette"]["allowInstall"] = false.into();
     external["palette"]["allowUpload"] = false.into();
     result["externalModules"] = external;
+    if let Some(storage) = state.storage.clone().filter(|s| s.projects().is_some()) {
+        let block = tokio::task::spawn_blocking(move || {
+            let projects = storage.projects().expect("projects");
+            let mut block = serde_json::Map::new();
+            if let Some(project) = projects.active_project() {
+                block.insert("project".into(), project);
+            } else if projects.flow_file_exists() {
+                block.insert(
+                    "files".into(),
+                    json!({"flow": projects.flow_filename(), "credentials": projects.credentials_filename()}),
+                );
+            }
+            block.insert("git".into(), json!({"globalUser": projects.global_git_user()}));
+            block
+        })
+        .await
+        .unwrap_or_default();
+        for (key, value) in block {
+            result[key] = value;
+        }
+    }
     // Upstream `getCredentialKeyType`: `undefined` (left out) before the credentials load.
     if let Some(engine) = state.engine.read().await.as_ref()
         && !engine.credential_key_type().is_empty()
@@ -132,6 +153,13 @@ pub async fn get_settings(
         state.runtime_settings.export_node_settings(safe);
     }
     let mut editor_theme = state.theme.settings.clone();
+    // Upstream deletes `editorTheme.projects` when Projects cannot run (no `git`).
+    if state.projects().is_none()
+        && let Some(theme) = editor_theme.as_object_mut()
+        && theme.get("projects").and_then(|p| p.get("enabled")) == Some(&Value::Bool(true))
+    {
+        theme.remove("projects");
+    }
     editor_theme["languages"] = json!(editor_languages(&state).await);
     result["editorTheme"] = editor_theme;
     Json(result)

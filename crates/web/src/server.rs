@@ -126,11 +126,18 @@ fn local_settings(settings: &RedSettings, cfg: &config::Config) -> RedSettings {
         }
     };
     add("userDir", cfg.get_string("home_dir").ok().map(Value::from));
+    // The name of the flows file in the user directory, else its full path.
+    let home = cfg.get_string("home_dir").ok();
     add(
         "flowFile",
-        cfg.get_string("flows_path")
-            .ok()
-            .and_then(|p| std::path::Path::new(&p).file_name().map(|n| Value::from(n.to_string_lossy().into_owned()))),
+        cfg.get_string("flows_path").ok().and_then(|p| {
+            let path = std::path::Path::new(&p);
+            if home.as_deref().is_some_and(|h| path.parent() == Some(std::path::Path::new(h))) {
+                path.file_name().map(|n| Value::from(n.to_string_lossy().into_owned()))
+            } else {
+                Some(Value::from(p.clone()))
+            }
+        }),
     );
     let bind = cfg.get_string("bind").ok().and_then(|b| b.parse::<SocketAddr>().ok());
     add(
@@ -173,6 +180,23 @@ impl WebServer {
         let comms = crate::handlers::CommsManager::new();
         let (runtime_settings, telemetry) =
             crate::handlers::web_state::runtime_settings(&local_settings(&settings, cfg), user_dir.as_deref(), &comms);
+        let storage = match &user_dir {
+            Some(_) => {
+                let name = match settings.0.get("storageModule") {
+                    None => None,
+                    Some(serde_json::Value::String(name)) => Some(name.as_str()),
+                    Some(_) => {
+                        return Err(pnex_flow_core::PnexFlowError::NotSupported(
+                            "`web.storageModule` as a module object needs Node.js".into(),
+                        )
+                        .into());
+                    }
+                };
+                let module = pnex_flow_core::runtime::storage::Storage::select(name, runtime_settings.clone())?;
+                Some(Arc::new(pnex_flow_core::runtime::storage::Storage::init(module)?))
+            }
+            None => None,
+        };
         let web_state = Arc::new(WebState {
             theme: Theme::new(&settings),
             settings,
@@ -189,7 +213,11 @@ impl WebServer {
             auth,
             runtime_settings,
             telemetry,
+            storage,
         });
+        if let Some(projects) = web_state.projects() {
+            projects.set_runtime(crate::handlers::projects::WebProjectsRuntime::new(&web_state));
+        }
 
         Ok(Self { static_dir: web_state.static_dir.clone(), state: web_state, statics, tls })
     }
@@ -235,6 +263,16 @@ impl WebServer {
 
         // Start event listeners and debug listeners
         self.state.start_event_listeners(cancel_token).await;
+
+        // With Projects, the flows come from the storage: the active project, else the flows file.
+        if self.state.projects().is_some_and(|p| p.active_project_name().is_some()) {
+            let state = self.state.clone();
+            tokio::spawn(async move {
+                if let Err(e) = state.reload_flows_from_storage(false).await {
+                    log::warn!("{e}");
+                }
+            });
+        }
 
         self
     }

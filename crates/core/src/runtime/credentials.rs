@@ -74,6 +74,7 @@ pub struct Credentials {
     encryption_enabled: Option<bool>,
     key_type: &'static str,
     key: Option<[u8; 32]>,
+    project_key: Option<Option<String>>,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -153,6 +154,7 @@ impl Credentials {
             encryption_enabled: None,
             key_type: "",
             key: None,
+            project_key: None,
         };
         for def in inventory::iter::<CredentialsDefinition> {
             let fields =
@@ -160,6 +162,12 @@ impl Credentials {
             store.register(def.type_name, fields.collect());
         }
         store
+    }
+
+    /// The key of the active project (upstream `activeProject.credentialSecret`): `None` without a
+    /// project, `Some(None)` for a project without encryption. It replaces the keys of the settings.
+    pub fn set_project_key(&mut self, key: Option<Option<String>>) {
+        self.project_key = key;
     }
 
     pub fn with_node_type_check(mut self, f: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
@@ -179,54 +187,70 @@ impl Credentials {
         let encrypted = credentials.get("$").is_some() && credentials.as_object().is_some_and(|o| o.len() == 1);
         self.key_type = "";
 
-        let default_key = non_empty_str(self.settings.get("_credentialSecret").ok().flatten()).map(|k| sha256(&k));
-        if default_key.is_some() {
-            self.key_type = "system";
-        }
-        // A setting that cannot be read is `false`: no encryption.
-        let user_key = self.settings.get("credentialSecret").unwrap_or(Some(Value::Bool(false)));
-
-        let migrate = |store: &mut Self, credentials: &mut Value| -> Result<(), CredentialsError> {
-            if let Some(default_key) = default_key {
-                if encrypted {
-                    *credentials = decrypt(&default_key, credentials).map_err(|e| {
-                        (store.warn)(&format!("Error loading credentials: {e}"));
-                        CredentialsError::LoadFailed
-                    })?;
+        // Case 1 of upstream: the key of the active project, `None` for no encryption.
+        if let Some(project_key) = self.project_key.clone() {
+            match project_key {
+                Some(key) => {
+                    self.key_type = "project";
+                    self.key = Some(sha256(&key));
+                    self.encryption_enabled = Some(true);
                 }
-                store.dirty = true;
-                store.remove_default_key = true;
+                None => {
+                    self.key_type = "disabled";
+                    self.key = None;
+                    self.encryption_enabled = Some(false);
+                }
             }
-            Ok(())
-        };
-
-        match user_key {
-            Some(Value::Bool(false)) => {
-                self.key_type = "disabled";
-                self.encryption_enabled = Some(false);
-                migrate(self, &mut credentials)?;
-            }
-            Some(Value::String(user_key)) => {
-                self.key_type = "user";
-                self.key = Some(sha256(&user_key));
-                self.encryption_enabled = Some(true);
-                migrate(self, &mut credentials)?;
-            }
-            _ => {
+        } else {
+            let default_key = non_empty_str(self.settings.get("_credentialSecret").ok().flatten()).map(|k| sha256(&k));
+            if default_key.is_some() {
                 self.key_type = "system";
-                self.key = default_key;
-                self.encryption_enabled = Some(true);
-                if self.key.is_none() {
-                    let generated = hex::encode(rand::random::<[u8; 32]>());
-                    match self.settings.set("_credentialSecret", Value::String(generated.clone())) {
-                        Ok(()) => self.key = Some(sha256(&generated)),
-                        Err(_) => {
-                            // Settings not available: no encryption.
-                            self.encryption_enabled = Some(false);
-                            self.key = None;
-                        }
+            }
+            // A setting that cannot be read is `false`: no encryption.
+            let user_key = self.settings.get("credentialSecret").unwrap_or(Some(Value::Bool(false)));
+
+            let migrate = |store: &mut Self, credentials: &mut Value| -> Result<(), CredentialsError> {
+                if let Some(default_key) = default_key {
+                    if encrypted {
+                        *credentials = decrypt(&default_key, credentials).map_err(|e| {
+                            (store.warn)(&format!("Error loading credentials: {e}"));
+                            CredentialsError::LoadFailed
+                        })?;
                     }
-                    self.dirty = true;
+                    store.dirty = true;
+                    store.remove_default_key = true;
+                }
+                Ok(())
+            };
+
+            match user_key {
+                Some(Value::Bool(false)) => {
+                    self.key_type = "disabled";
+                    self.encryption_enabled = Some(false);
+                    migrate(self, &mut credentials)?;
+                }
+                Some(Value::String(user_key)) => {
+                    self.key_type = "user";
+                    self.key = Some(sha256(&user_key));
+                    self.encryption_enabled = Some(true);
+                    migrate(self, &mut credentials)?;
+                }
+                _ => {
+                    self.key_type = "system";
+                    self.key = default_key;
+                    self.encryption_enabled = Some(true);
+                    if self.key.is_none() {
+                        let generated = hex::encode(rand::random::<[u8; 32]>());
+                        match self.settings.set("_credentialSecret", Value::String(generated.clone())) {
+                            Ok(()) => self.key = Some(sha256(&generated)),
+                            Err(_) => {
+                                // Settings not available: no encryption.
+                                self.encryption_enabled = Some(false);
+                                self.key = None;
+                            }
+                        }
+                        self.dirty = true;
+                    }
                 }
             }
         }
