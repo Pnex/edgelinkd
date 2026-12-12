@@ -179,7 +179,7 @@ impl Engine {
         self.inner.flow_config_nodes.clear();
         self.publish_event(EngineEvent::DebugChannelReinitialized);
 
-        let json_values = self.load_deployed_json(json).await?;
+        let json_values = self.load_deployed_json(json, reg).await?;
         self.inner.request_sessions.reopen();
         self.load_global_nodes(json_values.global_nodes, reg.clone(), elcfg)?;
         self.load_flows(json_values.flows, reg, elcfg)?;
@@ -194,12 +194,17 @@ impl Engine {
     }
 
     /// Apply the credentials, keep the revision and parse the flows.
-    async fn load_deployed_json(&self, mut json: serde_json::Value) -> crate::Result<json::ResolvedFlows> {
+    async fn load_deployed_json(
+        &self,
+        mut json: serde_json::Value,
+        reg: &RegistryHandle,
+    ) -> crate::Result<json::ResolvedFlows> {
         let stripped = self.inner.credentials.lock().expect("credentials lock").apply_to_flows(&mut json);
-        let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
-            log::error!("Failed to load NodeRED JSON value: {e}");
-            e
-        })?;
+        let json_values =
+            json::deser::load_flows_json_value_with(json, &|t| Self::is_flow_node_type(reg, t)).map_err(|e| {
+                log::error!("Failed to load NodeRED JSON value: {e}");
+                e
+            })?;
         *self.inner.flows_hash.write().await = Self::calculate_flows_hash(&stripped);
         Ok(json_values)
     }
@@ -309,7 +314,7 @@ impl Engine {
         stopped?;
         crate::runtime::red_log::info(format!("Stopped modified {kind}").as_str());
 
-        let json_values = self.load_deployed_json(json).await?;
+        let json_values = self.load_deployed_json(json, reg).await?;
         crate::runtime::red_log::info("Updated flows");
         crate::runtime::red_log::info(format!("Starting modified {kind}").as_str());
 

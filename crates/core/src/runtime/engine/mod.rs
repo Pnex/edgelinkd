@@ -210,10 +210,11 @@ impl Engine {
         reg.expand_subflow_modules(&mut json);
         let active_json = json.clone();
         let stripped = credentials.apply_to_flows(&mut json);
-        let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
-            log::error!("Failed to load NodeRED JSON value: {e}");
-            e
-        })?;
+        let json_values =
+            json::deser::load_flows_json_value_with(json, &|t| Self::is_flow_node_type(reg, t)).map_err(|e| {
+                log::error!("Failed to load NodeRED JSON value: {e}");
+                e
+            })?;
 
         // The process env is never copied into the engine env store: user
         // code (JS `env.get`, `$env` properties) reads this store, and the
@@ -332,6 +333,11 @@ impl Engine {
         self.inner.flows.get(id).map(|x| x.value().clone())
     }
 
+    /// A node type that runs in a flow (not a config node).
+    fn is_flow_node_type(reg: &RegistryHandle, type_name: &str) -> bool {
+        reg.get(type_name).is_some_and(|meta| matches!(meta.factory, NodeFactory::Flow(_)))
+    }
+
     fn load_flows(
         &self,
         flow_cfg: Vec<RedFlowConfig>,
@@ -445,10 +451,22 @@ impl Engine {
         &self,
         expected_msgs: usize,
         timeout: std::time::Duration,
-        mut msgs_to_inject: Vec<(ElementId, Msg)>,
+        msgs_to_inject: Vec<(ElementId, Msg)>,
     ) -> crate::Result<Vec<Msg>> {
         self.start().await?;
+        let result = self.inject_and_collect(expected_msgs, timeout, msgs_to_inject).await;
+        self.stop().await?;
+        result
+    }
 
+    /// Inject `msgs_to_inject` into the running engine and wait for `expected_msgs` outputs.
+    #[cfg(any(test, feature = "pymod"))]
+    pub async fn inject_and_collect(
+        &self,
+        expected_msgs: usize,
+        timeout: std::time::Duration,
+        mut msgs_to_inject: Vec<(ElementId, Msg)>,
+    ) -> crate::Result<Vec<Msg>> {
         let mut count = 0;
         let mut received = Vec::new();
 
@@ -476,7 +494,6 @@ impl Engine {
         })
         .await;
 
-        self.stop().await?;
         match result {
             Ok(Ok(())) => Ok(received),
             Ok(Err(e)) => Err(e),

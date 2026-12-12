@@ -15,6 +15,20 @@ use crate::text::json::{EMPTY_ARRAY, JsonValueExt, option_value_equals_str};
 use super::*;
 
 pub fn load_flows_json_value(root_jv: JsonValue) -> crate::Result<ResolvedFlows> {
+    load_flows_json_value_with(root_jv, &|_| false)
+}
+
+/// The id of the flow that holds the flow nodes without `z` (Node-RED's `global` flow).
+pub const GLOBAL_FLOW_ID: &str = "global";
+
+/// `load_flows_json_value`, where `is_flow_node(type)` tells if a node without `z` is a flow node.
+///
+/// Node-RED runs such a node in its `global` flow, with the config nodes: here it goes to an
+/// implicit tab `GLOBAL_FLOW_ID`.
+pub fn load_flows_json_value_with(
+    root_jv: JsonValue,
+    is_flow_node: &dyn Fn(&str) -> bool,
+) -> crate::Result<ResolvedFlows> {
     let mut preprocessed = preprocess_subflows(root_jv)?;
     preprocess_merge_subflow_env(&mut preprocessed)?;
     let all_values = preprocessed
@@ -84,6 +98,19 @@ pub fn load_flows_json_value(root_jv: JsonValue) -> crate::Result<ResolvedFlows>
                             node_topo_sort.add_vertex(ele_id);
                             node_topo_sort.add_deps(ele_id, deps);
                             flow_nodes.insert(ele_id, jobject.clone());
+                        }
+                        None if is_flow_node(type_value.red_type) => {
+                            let mut node = jobject.clone();
+                            node["z"] = JsonValue::from(GLOBAL_FLOW_ID);
+                            let global_flow_id = parse_red_id_str(GLOBAL_FLOW_ID).expect("global flow id");
+                            if let std::collections::hash_map::Entry::Vacant(entry) = flows.entry(global_flow_id) {
+                                flow_topo_sort.add_vertex(global_flow_id);
+                                entry.insert(serde_json::json!({"id": GLOBAL_FLOW_ID, "type": "tab"}));
+                            }
+                            node_topo_sort.add_vertex(ele_id);
+                            node_topo_sort
+                                .add_deps(ele_id, node.as_object().expect("object").get_flow_node_dependencies());
+                            flow_nodes.insert(ele_id, node);
                         }
                         None => {
                             let global_config: RedGlobalNodeConfig = serde_json::from_value(jobject.clone())?;

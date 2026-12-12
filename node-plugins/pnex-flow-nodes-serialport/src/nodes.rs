@@ -542,10 +542,15 @@ mod tests {
         let registry = RegistryBuilder::default().with_builtins().build().unwrap();
         for flow_config in [
             json!({"id":"2", "type":"serial out", "z":"0", "serial":"1", "wires":[]}),
-            json!({"id":"1", "type":"debug"}),
-            json!({"id":"2", "type":"serial out", "z":"0", "serial":"1", "wires":[]}),
+            // `1` is not a `serial-port` node.
+            json!([{"id":"1", "type":"debug"}, {"id":"2", "type":"serial out", "z":"0", "serial":"1", "wires":[]}]),
         ] {
-            let result = Engine::with_json(&registry, json!([{"id":"0","type":"tab"}, flow_config]), None);
+            let mut flows = vec![json!({"id":"0","type":"tab"})];
+            match flow_config {
+                serde_json::Value::Array(nodes) => flows.extend(nodes),
+                node => flows.push(node),
+            }
+            let result = Engine::with_json(&registry, serde_json::Value::Array(flows), None);
             assert!(result.is_err());
         }
     }
