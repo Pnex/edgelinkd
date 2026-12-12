@@ -355,18 +355,21 @@ impl FunctionNode {
                 #[cfg(feature = "metrics")]
                 this_node.get_base().metrics.processing_time(started.elapsed());
                 match res {
-                    Ok(()) if !this_node.explicit_done => this_node.notify_uow_completed(msg, cancel.clone()).await,
+                    Ok(()) if !this_node.explicit_done => this_node.notify_uow_completed(msg.clone(), cancel.clone()).await,
                     Ok(()) => {}
                     Err(err) => {
                         this_node.get_base().metrics.error();
+                        let text = err.to_string();
+                        this_node.hook_complete(&msg, Some(&text), cancel.clone()).await;
                         if let Some(flow) = this_node.flow()
                             && let Err(e) =
-                                flow.handle_error(this_node.as_ref(), &err.to_string(), Some(msg), None, cancel.clone()).await
+                                flow.handle_error(this_node.as_ref(), &text, Some(msg.clone()), None, cancel.clone()).await
                         {
                             log::error!("Failed to handle error: {e:?}");
                         }
                     }
                 }
+                this_node.post_receive(&msg, cancel.clone()).await;
                 // Promise jobs left by the message run under the same budget.
                 deadline.arm();
                 while ctx.execute_pending_job() {}
@@ -553,6 +556,7 @@ impl FunctionNode {
 
     /// Node-RED `node.error(err, msg)`: the log, then the `catch` nodes.
     async fn report_failure(&self, text: &str, msg: MsgHandle) {
+        self.hook_complete(&msg, Some(text), CancellationToken::new()).await;
         log::error!("[function:{}] {text}", self.name());
         self.publish_node_log("ERROR", text.to_owned());
         self.get_base().metrics.error();

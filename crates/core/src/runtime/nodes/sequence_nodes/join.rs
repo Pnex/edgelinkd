@@ -636,8 +636,9 @@ impl FlowNodeBehavior for JoinNode {
                     let Ok(msg) = input else { break; };
                     match self.process(msg.clone(), &mut state).await {
                         Ok(work) => self.deliver(work, stop_token.clone()).await,
-                        Err(err) => self.report_error(err.to_string(), msg, stop_token.clone()).await,
+                        Err(err) => self.report_error(err.to_string(), msg.clone(), stop_token.clone()).await,
                     }
+                    self.post_receive(&msg, stop_token.clone()).await;
                 }
             }
         }

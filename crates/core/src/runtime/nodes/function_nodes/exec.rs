@@ -750,6 +750,8 @@ impl FlowNodeBehavior for ExecNode {
 
             let node_arc = Arc::clone(&self);
             let task_cancel = cancel.clone();
+            // The command runs in its own task: the node has taken the message.
+            self.post_receive(&msg, cancel.clone()).await;
             tokio::spawn(async move {
                 if let Err(err) = node_arc.handle_msg(msg.clone(), task_cancel.clone()).await
                     && let Some(flow) = node_arc.flow()

@@ -322,6 +322,7 @@ impl FlowNodeBehavior for SplitNode {
         while let Ok(msg) = self.recv_msg(stop_token.clone()).await {
             // Upstream returns without done() for a missing property; do not retain that message.
             if msg.read().await.get_nav(&self.config.property).is_none() {
+                self.post_receive(&msg, stop_token.clone()).await;
                 continue;
             }
             let result = {
@@ -349,13 +350,14 @@ impl FlowNodeBehavior for SplitNode {
                         self.notify_uow_completed(pending, stop_token.clone()).await;
                     }
                     if let Some(err) = failed {
-                        self.report_error(err.to_string(), msg, stop_token.clone()).await;
+                        self.report_error(err.to_string(), msg.clone(), stop_token.clone()).await;
                     } else if !defer {
-                        self.notify_uow_completed(msg, stop_token.clone()).await;
+                        self.notify_uow_completed(msg.clone(), stop_token.clone()).await;
                     }
                 }
-                Err(err) => self.report_error(err.to_string(), msg, stop_token.clone()).await,
+                Err(err) => self.report_error(err.to_string(), msg.clone(), stop_token.clone()).await,
             }
+            self.post_receive(&msg, stop_token.clone()).await;
         }
         *self.state.lock().await = SplitNodeState::default();
     }

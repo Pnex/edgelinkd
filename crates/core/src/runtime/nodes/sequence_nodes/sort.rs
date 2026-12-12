@@ -339,8 +339,9 @@ impl FlowNodeBehavior for SortNode {
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
         while let Ok(msg) = self.recv_msg(stop_token.clone()).await {
             if let Err(err) = self.process(msg.clone(), stop_token.clone()).await {
-                self.report_error(err.to_string(), msg, stop_token.clone()).await;
+                self.report_error(err.to_string(), msg.clone(), stop_token.clone()).await;
             }
+            self.post_receive(&msg, stop_token.clone()).await;
         }
         // close() completes all buffered messages, without sending their payloads.
         let groups = {

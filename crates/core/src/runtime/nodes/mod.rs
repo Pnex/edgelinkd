@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::context::Context;
 use crate::PnexFlowError;
 use crate::runtime::flow::*;
+use crate::runtime::hooks::{self, CompleteEvent, HookFlow, HookNodeRef, HookPayload, ReceiveEvent, SendEvent};
 use crate::runtime::model::json::{RedFlowNodeConfig, RedGlobalNodeConfig};
 use crate::runtime::model::*;
 use crate::runtime::node_log_channel::NodeLogMessage;
@@ -408,18 +409,66 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     }
 
     async fn recv_msg(&self, stop_token: CancellationToken) -> crate::Result<MsgHandle> {
-        let msg = self.get_base().msg_rx.recv_msg(stop_token).await?;
-        self.get_base().metrics.received();
-        self.red_metric("receive", &msg).await;
+        let msg = loop {
+            let msg = self.get_base().msg_rx.recv_msg(stop_token.clone()).await?;
+            self.get_base().metrics.received();
+            self.red_metric("receive", &msg).await;
+            if !hooks::active(hooks::ON_RECEIVE) {
+                break msg;
+            }
+            // Upstream `Node._emitInput`: `onReceive` can halt the message or fail with an error.
+            let mut payload = HookPayload::Receive(ReceiveEvent { msg, destination: self.hook_node_ref(self.id()) });
+            let flow = hooks::trigger(hooks::ON_RECEIVE, &mut payload).await;
+            let HookPayload::Receive(event) = payload else { unreachable!("hook payload kind") };
+            match flow {
+                Ok(HookFlow::Continue) => break event.msg,
+                Ok(HookFlow::Halt) => {}
+                Err(err) => self.report_error_text(err.to_string(), stop_token.clone()).await,
+            }
+        };
         if self.get_base().on_received.receiver_count() > 0 {
             self.get_base().on_received.send(msg.clone())?;
         }
         Ok(msg)
     }
 
+    /// Upstream `postReceive`: the node has handled the message it got from [`Self::recv_msg`].
+    async fn post_receive(&self, msg: &MsgHandle, cancel: CancellationToken) {
+        if hooks::active(hooks::POST_RECEIVE) {
+            let mut payload =
+                HookPayload::Receive(ReceiveEvent { msg: msg.clone(), destination: self.hook_node_ref(self.id()) });
+            if let Err(err) = hooks::trigger(hooks::POST_RECEIVE, &mut payload).await {
+                self.report_error_text(err.to_string(), cancel).await;
+            }
+        }
+    }
+
+    /// Upstream `onComplete`, at the start of `Node._complete(msg, error)`.
+    async fn hook_complete(&self, msg: &MsgHandle, error: Option<&str>, cancel: CancellationToken) {
+        if hooks::active(hooks::ON_COMPLETE) {
+            let mut payload = HookPayload::Complete(CompleteEvent {
+                msg: msg.clone(),
+                error: error.map(str::to_owned),
+                node: self.hook_node_ref(self.id()),
+            });
+            if let Err(err) = hooks::trigger(hooks::ON_COMPLETE, &mut payload).await {
+                self.report_error_text(err.to_string(), cancel).await;
+            }
+        }
+    }
+
+    /// A node of the flows for a hook event: the node itself when the flows know it.
+    fn hook_node_ref(&self, id: ElementId) -> HookNodeRef {
+        let node = self.flow().and_then(|flow| {
+            flow.get_node_by_id(&id).or_else(|| flow.engine().and_then(|engine| engine.find_flow_node_by_id(&id)))
+        });
+        HookNodeRef { id, node }
+    }
+
     async fn notify_uow_completed(&self, msg: MsgHandle, cancel: CancellationToken) {
         self.get_base().metrics.completed();
         self.red_metric("done", &msg).await;
+        self.hook_complete(&msg, None, cancel.clone()).await;
         let (node_id, flow) = { (self.id(), self.get_base().flow.upgrade()) };
         if let Some(flow) = flow {
             flow.notify_node_uow_completed(&node_id, msg, cancel).await;
@@ -435,6 +484,9 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     }
 
     async fn fan_out_one(&self, envelope: Envelope, cancel: CancellationToken) -> crate::Result<()> {
+        if hooks::send_active() {
+            return self.fan_out_with_hooks(SmallVec::from_elem(envelope, 1), cancel).await;
+        }
         if self.get_base().ports.is_empty() {
             log::warn!("No output wires in this node: Node(id='{}', name='{}')", self.id(), self.name());
             return Ok(());
@@ -471,6 +523,9 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
     /// the relative order of the messages sent to *different* ports is not
     /// deterministic anymore.
     async fn fan_out_many(&self, envelopes: SmallVec<[Envelope; 4]>, cancel: CancellationToken) -> crate::Result<()> {
+        if hooks::send_active() {
+            return self.fan_out_with_hooks(envelopes, cancel).await;
+        }
         if self.get_base().ports.is_empty() {
             log::warn!("No output wires in this node: Node(id='{}')", self.id());
             return Ok(());
@@ -496,6 +551,120 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
             Some(err) => Err(err),
             None => Ok(()),
         }
+    }
+
+    /// Upstream `Node.send` then `Flow.send` with the send hooks: one `onSend` for all the events,
+    /// then `preRoute`, `preDeliver` and `postDeliver` for each event. A hook error goes to the
+    /// sending node as `node.error(err, msg)`.
+    async fn fan_out_with_hooks(
+        &self,
+        envelopes: SmallVec<[Envelope; 4]>,
+        cancel: CancellationToken,
+    ) -> crate::Result<()> {
+        let ports = &self.get_base().ports;
+        let source = self.hook_node_ref(self.id());
+        let mut events = Vec::new();
+        for envelope in envelopes {
+            let Some(port) = ports.get(envelope.port) else {
+                return Err(crate::PnexFlowError::BadArgument("envelope"))
+                    .with_context(|| format!("Invalid port index {}", envelope.port));
+            };
+            self.red_metric("send", &envelope.msg).await;
+            for wire in port.wires() {
+                events.push(SendEvent {
+                    msg: envelope.msg.clone(),
+                    source: source.clone(),
+                    source_port: envelope.port,
+                    destination: HookNodeRef { id: wire.target, node: None },
+                    // Upstream clones each message but the first one of the send.
+                    clone_message: !events.is_empty(),
+                });
+            }
+        }
+        if events.is_empty() {
+            return Ok(());
+        }
+
+        let mut payload = HookPayload::Send(events);
+        let flow = hooks::trigger(hooks::ON_SEND, &mut payload).await;
+        let HookPayload::Send(events) = payload else { unreachable!("hook payload kind") };
+        match flow {
+            Ok(HookFlow::Continue) => {}
+            Ok(HookFlow::Halt) => return Ok(()),
+            Err(err) => {
+                if let Some(event) = events.first() {
+                    self.report_error(err.to_string(), event.msg.clone(), cancel).await;
+                }
+                return Ok(());
+            }
+        }
+
+        // `preRoute` and the clones of all the events come before the first delivery: a receiver
+        // that changes its message must not change the copy of a later event.
+        let mut routed = Vec::with_capacity(events.len());
+        for event in events {
+            let mut payload = HookPayload::Route(event);
+            let flow = hooks::trigger(hooks::PRE_ROUTE, &mut payload).await;
+            let HookPayload::Route(mut event) = payload else { unreachable!("hook payload kind") };
+            match flow {
+                Ok(HookFlow::Continue) => {}
+                Ok(HookFlow::Halt) => continue,
+                Err(err) => {
+                    self.report_error(err.to_string(), event.msg.clone(), cancel.clone()).await;
+                    continue;
+                }
+            }
+            let wire = ports
+                .get(event.source_port)
+                .and_then(|port| port.wires().into_iter().find(|wire| wire.target == event.destination.id));
+            event.destination.node = self.hook_node_ref(event.destination.id).node;
+            if wire.is_none() && event.destination.node.is_none() {
+                // Upstream: no node has this id, so the message goes nowhere.
+                continue;
+            }
+            if event.clone_message {
+                event.msg = event.msg.deep_clone(false).await;
+            }
+            routed.push((event, wire));
+        }
+
+        let mut emitted = false;
+        for (event, wire) in routed {
+            let mut payload = HookPayload::Route(event);
+            let flow = hooks::trigger(hooks::PRE_DELIVER, &mut payload).await;
+            let HookPayload::Route(event) = payload else { unreachable!("hook payload kind") };
+            match flow {
+                Ok(HookFlow::Continue) => {}
+                Ok(HookFlow::Halt) => continue,
+                Err(err) => {
+                    self.report_error(err.to_string(), event.msg.clone(), cancel.clone()).await;
+                    continue;
+                }
+            }
+            // Upstream delivers on the next tick, so `postDeliver` runs before the receiver gets the
+            // message. It cannot stop the delivery.
+            let mut payload = HookPayload::Route(event);
+            let post = hooks::trigger(hooks::POST_DELIVER, &mut payload).await;
+            let HookPayload::Route(event) = payload else { unreachable!("hook payload kind") };
+            let delivered = match (&wire, &event.destination.node) {
+                (Some(wire), _) => wire.tx(event.msg.clone(), cancel.clone()).await,
+                (None, Some(node)) => node.inject_msg(event.msg.clone(), cancel.clone()).await,
+                (None, None) => unreachable!("a routed event has a wire or a node"),
+            };
+            if let Err(err) = delivered {
+                self.get_base().metrics.dropped();
+                return Err(err);
+            }
+            self.get_base().metrics.delivered();
+            emitted = true;
+            if let Err(err) = post {
+                self.report_error(err.to_string(), event.msg, cancel.clone()).await;
+            }
+        }
+        if emitted {
+            self.get_base().metrics.emitted();
+        }
+        Ok(())
     }
 
     async fn report_status(&self, status: StatusObject, cancel: CancellationToken) {
@@ -664,12 +833,13 @@ where
             match result {
                 Ok(()) => {
                     // Report the completion
-                    node.notify_uow_completed(msg, cancel.clone()).await;
+                    node.notify_uow_completed(msg.clone(), cancel.clone()).await;
                 }
                 Err(ref err) => {
                     node.get_base().metrics.error();
                     let flow = node.flow().expect("flow");
                     let error_message = err.to_string();
+                    node.hook_complete(&msg, Some(&error_message), cancel.clone()).await;
 
                     match flow.handle_error(node, &error_message, Some(msg.clone()), None, cancel.clone()).await {
                         Ok(_) => (),
@@ -683,6 +853,7 @@ where
                     // emit the complete event a `complete` node listens for.
                 }
             }
+            node.post_receive(&msg, cancel).await;
         }
         Err(ref err) => {
             if let Some(PnexFlowError::TaskCancelled) = err.downcast_ref::<PnexFlowError>() {
@@ -944,7 +1115,7 @@ mod tests {
     }
 
     fn make_port(msg_sender: MsgSender) -> Port {
-        Port::new(vec![PortWire { msg_sender }])
+        Port::new(vec![PortWire { target: ElementId::new(), msg_sender }])
     }
 
     fn make_envelope(port: usize, payload: &str) -> Envelope {

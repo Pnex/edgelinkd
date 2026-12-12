@@ -13,11 +13,11 @@ The upstream spec registers stub node types and calls `Flow` methods. Here the s
 The process environment of upstream (`getSetting: v => process.env[v]`) is the global environment:
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
-Not ported, because PNeX Flow does not have the feature yet:
-- `Flow#send` (`sends a message - no cloning`, `- cloning`, `sends multiple messages`): the send events
-  come with the message hooks;
-- the message hooks (`RED.hooks`), pending a decision.
-
+`Flow#send` gets the send events of a node: here node `1` is a `function` node that sends, and
+Python hooks (`hooks_add`) read and change the events. `msgRef` is the identity of a message, and an
+`onSend` handler sets `cloneMessage` where upstream builds the event itself. Only node `1` sends in
+upstream's test, so the handlers act on the events of node `1` only. An error that a hook reports
+to node `1` goes to a `catch` node.
 """
 
 import pytest
@@ -446,6 +446,193 @@ class TestFlow:
                      *_tagged("cn", type="complete", scope=[_id("1"), _id("3")]), _collector()]
             by_via = _by_via(await _run(flows, [("1", {"payload": "hello world"})]))
             assert len(by_via["cn"]) == 2
+
+    @pytest.mark.describe("#send")
+    class TestSend:
+
+        @staticmethod
+        def _flows(func="return msg;"):
+            return [{"id": T1, "type": "tab"}, _func("1", func, wires=[["2"]]),
+                    {"id": _id("2"), "z": T1, "type": "test-once"},
+                    _node("c", [["2"]], type="catch", scope=[_id("1")], uncaught=False)]
+
+        @staticmethod
+        def _from_1(handler):
+            """Call `handler` only for the send events of node `1`."""
+            n1 = _id("1")
+
+            def filtered(event):
+                first = event[0] if isinstance(event, list) else event
+                return handler(event) if first["source"]["id"] == n1 else None
+            return filtered
+
+        @staticmethod
+        def _to_2(handler):
+            n2 = _id("2")
+            return lambda event: handler(event) if event["destination"]["id"] == n2 else None
+
+        async def _send(self, hooks_to_add, msgs, func="return msg;"):
+            pnex_flow.hooks_clear()
+            try:
+                for hook_id, handler in hooks_to_add:
+                    pnex_flow.hooks_add(hook_id, handler)
+                return await _run(self._flows(func), [("1", msg) for msg in msgs], 0.3)
+            finally:
+                pnex_flow.hooks_clear()
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("sends a message - no cloning")
+        async def test_sends_a_message_no_cloning(self):
+            sent, received = [], []
+
+            def on_send(events):
+                events[0]["cloneMessage"] = False
+                sent.append(events[0]["msgRef"])
+
+            msgs = await self._send([("onSend", self._from_1(on_send)),
+                                     ("onReceive", self._to_2(lambda e: received.append(e["msgRef"])))],
+                                    [{"payload": "hello"}])
+            assert [m["payload"] for m in msgs] == ["hello"]
+            assert received == sent
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("sends a message - cloning")
+        async def test_sends_a_message_cloning(self):
+            sent, received = [], []
+
+            def on_send(events):
+                events[0]["cloneMessage"] = True
+                sent.append(events[0]["msgRef"])
+
+            msgs = await self._send([("onSend", self._from_1(on_send)),
+                                     ("onReceive", self._to_2(lambda e: received.append(e)))],
+                                    [{"payload": "hello"}])
+            assert [m["payload"] for m in msgs] == ["hello"]
+            # The message is a copy: the same content, another message.
+            assert received[0]["msg"]["payload"] == "hello"
+            assert received[0]["msgRef"] != sent[0]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("sends multiple messages")
+        async def test_sends_multiple_messages(self):
+            sent, received = [], []
+
+            def on_send(events):
+                for event in events:
+                    event["cloneMessage"] = False
+                    sent.append(event["msgRef"])
+
+            msgs = await self._send([("onSend", self._from_1(on_send)),
+                                     ("onReceive", self._to_2(lambda e: received.append(e["msgRef"])))],
+                                    [{"payload": "x"}],
+                                    func="node.send([[{payload: 'hello'}, {payload: 'world'}]]);")
+            assert [m["payload"] for m in msgs] == ["hello", "world"]
+            assert len(sent) == 2 and received == sent
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("sends a message - triggers hooks")
+        async def test_sends_a_message_triggers_hooks(self):
+            called, refs = [], {}
+
+            def on_send(events):
+                called.append("onSend")
+                assert len(events) == 1
+                events[0]["cloneMessage"] = True
+                refs["sent"] = events[0]["msgRef"]
+
+            def pre_route(event):
+                called.append("preRoute")
+                assert event["msgRef"] == refs["sent"]
+                assert event["destination"]["node"] is None
+
+            def pre_deliver(event):
+                called.append("preDeliver")
+                # Cloning has happened, and the destination node is known.
+                assert event["msgRef"] != refs["sent"]
+                assert event["destination"]["node"]["id"] == _id("2")
+
+            msgs = await self._send([
+                ("onSend", self._from_1(on_send)),
+                ("preRoute", self._from_1(pre_route)),
+                ("preDeliver", self._from_1(pre_deliver)),
+                ("postDeliver", self._from_1(lambda e: called.append("postDeliver"))),
+                ("onReceive", self._to_2(lambda e: called.append("received"))),
+            ], [{"payload": "hello"}])
+            assert [m["payload"] for m in msgs] == ["hello"]
+            assert called == ["onSend", "preRoute", "preDeliver", "postDeliver", "received"]
+
+        @pytest.mark.describe("errors thrown by hooks are reported to the sending node")
+        class TestHookErrors:
+
+            async def _test_hook(self, hook, msg_expected):
+                send = TestFlow.TestSend()
+
+                def fail(name):
+                    def handler(event):
+                        first = event[0] if isinstance(event, list) else event
+                        if first["msg"]["payload"] == "trigger-" + name:
+                            raise Exception(name + " Error")
+                    return send._from_1(handler)
+
+                msgs = await send._send([(h, fail(h)) for h in ("onSend", "preRoute", "preDeliver", "postDeliver")],
+                                        [{"payload": "trigger-" + hook}])
+                received = [m for m in msgs if "error" not in m]
+                errors = [m["error"]["message"] for m in msgs if "error" in m]
+                assert (len(received) == 1) == msg_expected
+                assert len(errors) == 1 and hook in errors[0]
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("onSend")
+            async def test_on_send(self):
+                await self._test_hook("onSend", False)
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("preRoute")
+            async def test_pre_route(self):
+                await self._test_hook("preRoute", False)
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("preDeliver")
+            async def test_pre_deliver(self):
+                await self._test_hook("preDeliver", False)
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("postDeliver")
+            async def test_post_deliver(self):
+                await self._test_hook("postDeliver", True)
+
+        @pytest.mark.describe("hooks can stop the sending of messages")
+        class TestHooksCanStop:
+
+            async def _test_hook(self, hook):
+                send = TestFlow.TestSend()
+
+                def halt(name):
+                    def handler(event):
+                        first = event[0] if isinstance(event, list) else event
+                        if first["msg"]["payload"] == "trigger-" + name:
+                            return False
+                    return send._from_1(handler)
+
+                msgs = await send._send([(h, halt(h)) for h in ("onSend", "preRoute", "preDeliver", "postDeliver")],
+                                        [{"payload": "pass"}, {"payload": "trigger-" + hook}])
+                # `pass` arrives, the halted message does not, and no error is reported.
+                assert msgs == [{**msgs[0], "payload": "pass"}]
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("onSend")
+            async def test_on_send(self):
+                await self._test_hook("onSend")
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("preRoute")
+            async def test_pre_route(self):
+                await self._test_hook("preRoute")
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("preDeliver")
+            async def test_pre_deliver(self):
+                await self._test_hook("preDeliver")
 
     @pytest.mark.describe('#env')
     class TestEnv:

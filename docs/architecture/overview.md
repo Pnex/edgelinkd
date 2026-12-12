@@ -28,6 +28,7 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Upstream**: the pinned Node-RED checkout `3rd-party/node-red`. It is the behaviour reference.
 - **Spec test**: one upstream mocha `it()` test, ported to pytest in `tests/`.
 - **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
+- **Hook**: a handler that the runtime calls at one point of the Msg path, as Upstream `RED.hooks` (`crates/core/src/runtime/hooks.rs`).
 - **Node-RED log**: the log of the Nodes and of the Engine, filtered by the `logging` settings, as Upstream `@node-red/util/lib/log.js` (`crates/core/src/runtime/red_log.rs`).
 
 ```mermaid
@@ -136,6 +137,34 @@ flowchart LR
 5. When a logger reports metrics, each Node logs `node.<type>.receive`, `node.<type>.send` and `node.<type>.done`.
 6. The Editor settings do not contain `logging`, as in Upstream.
 
+### 3.6 Hooks
+
+A program that embeds PNeX Flow adds Hooks with `hooks::add(id, handler)` (D18). A Hook can read and change the Msg, halt it or fail.
+
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+    send[Node sends] --> onSend
+    onSend --> preRoute
+    preRoute -->|clone| preDeliver
+    preDeliver --> postDeliver
+    postDeliver -->|Wire| onReceive
+    onReceive --> input[Node handles the Msg]
+    input --> postReceive
+    input -->|done| onComplete
+```
+
+1. The ids are the Upstream ids: `onSend`, `preRoute`, `preDeliver`, `postDeliver`, `onReceive`, `postReceive`, `onComplete`, and the module install ids. The runtime never triggers the module install ids, because PNeX Flow does not install modules.
+2. An id can have a label: `onSend.audit`. `hooks::remove("*.audit")` removes all the Hooks of the label. `hooks::remove` needs a label.
+3. The Hooks of one id run in the order of `add`. A handler returns `HookFlow::Halt` to stop the Msg, or an error. The runtime reports the error as an error of the Node: the sending Node for the send ids, the receiving Node for the other ids.
+4. `postDeliver` runs before the receiving Node gets the Msg, as Upstream delivers on the next tick. It cannot stop the Msg.
+5. Without a Hook for an id, the runtime reads one atomic value at that point. It builds no event.
+
+**Caution:** The registry is global to the process. A Hook sees the Msgs of all the Engines of the process.
+
 ## 4. Requirements
 
 1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
@@ -167,7 +196,9 @@ flowchart LR
 
 - **D17 One Node-RED log, through the `log` crate**: the Node-RED log filters with the `logging` settings, then writes the Upstream line to the `log` crate (target `node-red`). The host prints it once. The stdout of pnex-rust stays free for its events.
 
-Next free number: **D18**.
+- **D18 Hooks in Rust, one registry for the process**: `RED.hooks` as Upstream, with Rust handlers and a registry global to the process. PNeX Flow has no JavaScript settings file to add a Hook.
+
+Next free number: **D19**.
 
 ## 6. Remaining work
 

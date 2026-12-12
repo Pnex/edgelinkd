@@ -45,8 +45,9 @@ pub trait ContextHolder: FlowsElement + Sync + Send {
 
 #[derive(Debug, Clone)]
 pub struct PortWire {
-    // pub target_node_id: ElementId,
-    // pub target_node: Weak<dyn FlowNodeBehavior>,
+    /// The node at the end of the wire: the destination of the hook events. For an output port of
+    /// a subflow, the subflow flow.
+    pub target: ElementId,
     pub msg_sender: tokio::sync::mpsc::Sender<MsgHandle>,
 }
 

@@ -17,6 +17,7 @@ mod context;
 mod credentials;
 mod flows_module;
 mod flows_util;
+mod hooks;
 mod json;
 mod proxy;
 mod red_log;
@@ -52,6 +53,11 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(red_log::log_remove_recorder, m)?,
         wrap_pyfunction!(red_log::log_recorded, m)?,
         wrap_pyfunction!(red_log::node_metric, m)?,
+        wrap_pyfunction!(hooks::hooks_add, m)?,
+        wrap_pyfunction!(hooks::hooks_remove, m)?,
+        wrap_pyfunction!(hooks::hooks_has, m)?,
+        wrap_pyfunction!(hooks::hooks_clear, m)?,
+        wrap_pyfunction!(hooks::hooks_trigger, m)?,
     ] {
         m.add_function(f)?;
     }

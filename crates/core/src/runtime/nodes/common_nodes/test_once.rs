@@ -32,7 +32,10 @@ impl FlowNodeBehavior for TestOnceNode {
             let engine = self.engine().expect("The engine cannot be released");
 
             match self.recv_msg(stop_token.clone()).await {
-                Ok(msg) => engine.recv_final_msg(msg).expect("Shoud send final msg to the engine"),
+                Ok(msg) => {
+                    engine.recv_final_msg(msg.clone()).expect("Shoud send final msg to the engine");
+                    self.post_receive(&msg, stop_token.clone()).await;
+                }
                 Err(e) => {
                     match e.downcast_ref::<PnexFlowError>() {
                         Some(PnexFlowError::TaskCancelled) => (),

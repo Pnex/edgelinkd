@@ -408,6 +408,12 @@ impl MsgHandle {
         MsgHandle::new(msg)
     }
 
+    /// A number that two handles share when they hold the same message (not a copy): the
+    /// identity of upstream's `msg.should.be.exactly(message)`.
+    pub fn handle_id(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
+    }
+
     pub async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, Msg> {
         self.inner.read().await
     }

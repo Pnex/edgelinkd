@@ -1181,6 +1181,7 @@ impl FlowNodeBehavior for DelayNode {
                 // double-notifying a message the handler already completed.
                 completion.complete(&arc_self).await;
             }
+            self.post_receive(&msg, cancel).await;
         }
         if self.config.pause_type == DelayPauseType::Burst {
             self.burst_state.lock().await.timers.abort_all();

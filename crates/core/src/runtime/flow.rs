@@ -932,7 +932,7 @@ impl Flow {
                 node.inject_msg(msg, cancel.clone()).await?;
             }
             for (tx, msg) in subflow_state.passthrough.iter().zip(msgs) {
-                PortWire { msg_sender: tx.clone() }.tx(msg, cancel.clone()).await?;
+                PortWire { target: self.id(), msg_sender: tx.clone() }.tx(msg, cancel.clone()).await?;
             }
             Ok(())
         } else {
@@ -955,7 +955,7 @@ impl Flow {
                         self.name(), node_config.id, node_config.name, nid
                     )),
                 )?;
-                wires.push(PortWire { msg_sender: node_entry.get_base().msg_tx.to_owned() });
+                wires.push(PortWire { target: *nid, msg_sender: node_entry.get_base().msg_tx.to_owned() });
             }
             ports.push(wires);
         }
@@ -977,7 +977,7 @@ impl Flow {
                     };
                     let tx_port =
                         subflow_state.tx_ports.read().expect("read subflow tx_ports lock")[subflow_port_index].clone();
-                    node_port.push(PortWire { msg_sender: tx_port.msg_tx.clone() });
+                    node_port.push(PortWire { target: self.id(), msg_sender: tx_port.msg_tx.clone() });
                 }
             }
             // Wire the nodes that feed the status output of the subflow.
@@ -986,7 +986,7 @@ impl Flow {
                     while ports.len() <= red_wire.port {
                         ports.push(Vec::new());
                     }
-                    ports[red_wire.port].push(PortWire { msg_sender: status_port.msg_tx.clone() });
+                    ports[red_wire.port].push(PortWire { target: self.id(), msg_sender: status_port.msg_tx.clone() });
                 }
             }
         }

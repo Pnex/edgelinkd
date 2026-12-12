@@ -416,14 +416,20 @@ impl FlowNodeBehavior for DebugNode {
         while !stop_token.is_cancelled() {
             if self.is_active.load(Ordering::Relaxed) {
                 match self.recv_msg(stop_token.child_token()).await {
-                    Ok(msg) => {
-                        let msg = msg.unwrap_async().await;
+                    Ok(handle) => {
+                        // `postReceive` needs the handle; the clone costs only when a hook is set.
+                        let hooked =
+                            crate::runtime::hooks::active(crate::runtime::hooks::POST_RECEIVE).then(|| handle.clone());
+                        let msg = handle.unwrap_async().await;
                         // A value expression that fails to evaluate is reported through
                         // `node.error()` and nothing is published, the way `prepareValue()` does.
                         let value = match self.debug_value(&msg) {
                             Ok(value) => value,
                             Err(err) => {
                                 self.publish_node_log("ERROR", format!("{err:#}"));
+                                if let Some(handle) = &hooked {
+                                    self.post_receive(handle, stop_token.clone()).await;
+                                }
                                 continue;
                             }
                         };
@@ -525,6 +531,9 @@ impl FlowNodeBehavior for DebugNode {
                             } else {
                                 log::warn!("[debug:{}] No engine available for debug message", self.name());
                             }
+                        }
+                        if let Some(handle) = &hooked {
+                            self.post_receive(handle, stop_token.clone()).await;
                         }
                     }
                     Err(ref err) => match err.downcast_ref::<crate::PnexFlowError>() {

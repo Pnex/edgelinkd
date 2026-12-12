@@ -45,9 +45,9 @@ impl FlowNodeBehavior for CompleteNode {
         while !stop_token.is_cancelled() {
             // We are not using the Unit of Work stuff here!
             match self.recv_msg(stop_token.clone()).await {
-                Ok(msg) => match self.fan_out_one(Envelope { port: 0, msg }, stop_token.clone()).await {
-                    Ok(_) => {}
-                    Err(err) => {
+                Ok(msg) => {
+                    if let Err(err) = self.fan_out_one(Envelope { port: 0, msg: msg.clone() }, stop_token.clone()).await
+                    {
                         log::error!(
                             "Fatal error: failed to fan out message in CompleteNode(id='{}', name='{}'): {:?}",
                             self.id(),
@@ -55,7 +55,8 @@ impl FlowNodeBehavior for CompleteNode {
                             err
                         );
                     }
-                },
+                    self.post_receive(&msg, stop_token.clone()).await;
+                }
                 Err(ref err) => {
                     if let Some(crate::PnexFlowError::TaskCancelled) = err.downcast_ref::<crate::PnexFlowError>() {
                         break;

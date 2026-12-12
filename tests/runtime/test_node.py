@@ -6,8 +6,8 @@ and the JavaScript `Node` API exists only as the `node` object of the `function`
 tests drive that object through flows, and observe the flow side (`catch`, `complete`, `status`
 nodes, node logs) where upstream reads its stubs.
 
-Not ported, because PNeX Flow does not have the feature yet: the message hooks (`RED.hooks`:
-`onReceive`, `postReceive`, `onComplete`).
+The hook tests register Python handlers (`hooks_add`): a handler sees the events of all the nodes of
+the flow, so it keeps the events of node `123`. A runtime event is a dict (see `crates/pymod/src/hooks.rs`).
 """
 
 import pytest
@@ -27,6 +27,38 @@ def _flow(*nodes):
 
 def _catch(scope="1"):
     return {"id": "8", "z": TAB, "type": "catch", "scope": [scope], "uncaught": False, "wires": [["2"]]}
+
+
+N123 = "0000000000000123"
+
+
+class _Hooks:
+    """Upstream `hooks.add(...)` in the test and `hooks.clear()` after it."""
+
+    def __enter__(self):
+        pnex_flow.hooks_clear()
+        return self
+
+    def __exit__(self, *exc):
+        pnex_flow.hooks_clear()
+
+    def add(self, hook_id, handler):
+        pnex_flow.hooks_add(hook_id, handler)
+
+
+def _of_123(handler):
+    """Call `handler` only for the events of node `123`."""
+    def filtered(event):
+        node = event.get("destination") or event.get("node")
+        return handler(event) if node["id"] == N123 else None
+    return filtered
+
+
+async def _run_with_sentinel(flows, msg):
+    """Send `msg` to node `123`, then a sentinel to the collector, so that the run ends."""
+    return await run_flow_for_seconds_scheduled(
+        flows, [{"nid": "123", "msg": msg, "delay_ms": 0}, {"nid": "2", "msg": {"payload": "sentinel"}, "delay_ms": 300}],
+        0.6)
 
 
 def _logs(level=None):
@@ -175,6 +207,116 @@ class TestNode:
             assert msgs[0]["payload"] == "hello world"
             assert msgs[0]["error"]["message"] == "Error: test error"
             assert [log["msg"] for log in _logs("ERROR")] == ["Error: test error"]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('triggers onComplete hook when done callback provided')
+        async def test_on_complete_hook(self):
+            events = []
+            with _Hooks() as hooks:
+                hooks.add("onComplete", _of_123(events.append))
+                flows = _flow({**_function("node.done();", node_id="123"), "wires": []},
+                              {"id": "7", "z": TAB, "type": "complete", "scope": ["123"], "uncaught": False,
+                               "wires": [["2"]]})
+                msgs = await run_flow_with_msgs_ntimes(flows, [{"payload": "hello world"}], 1, injectee_node_id="123")
+            # The hook runs before `handleComplete`, which the `complete` node shows.
+            assert msgs[0]["payload"] == "hello world"
+            assert len(events) == 1
+            assert events[0]["error"] is None
+            assert events[0]["msg"]["payload"] == "hello world"
+            assert events[0]["node"]["id"] == N123
+            assert events[0]["node"]["node"]["id"] == N123
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('triggers onComplete hook when done callback provided - with error')
+        async def test_on_complete_hook_with_error(self):
+            events = []
+            with _Hooks() as hooks:
+                hooks.add("onComplete", _of_123(events.append))
+                # `node.done()` in the script tells the function node that the script completes its
+                # messages: the node is then a node with a `done` callback, as upstream's.
+                func = "if (false) { node.done(); } node.done(new Error('test error'));"
+                flows = _flow({**_function(func, node_id="123"), "wires": []},
+                              _catch("123"),
+                              {"id": "7", "z": TAB, "type": "complete", "scope": ["123"], "uncaught": False,
+                               "wires": [["2"]]})
+                msgs = await _run_with_sentinel(flows, {"payload": "hello world"})
+            assert len(events) == 1
+            assert events[0]["error"] == "Error: test error"
+            assert events[0]["msg"]["payload"] == "hello world"
+            assert events[0]["node"]["node"]["id"] == N123
+            # The error goes to `catch`, and `handleComplete` is not called: no `complete` message.
+            assert [m.get("error", {}).get("message") for m in msgs] == ["Error: test error", None]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("triggers hooks when receiving a message")
+        async def test_receive_hooks(self):
+            called = []
+            refs = []
+
+            def on_receive(event):
+                called.append("onReceive")
+                refs.append(event["msgRef"])
+                assert event["destination"]["node"]["id"] == N123
+
+            def post_receive(event):
+                called.append("postReceive")
+                refs.append(event["msgRef"])
+
+            with _Hooks() as hooks:
+                hooks.add("onReceive", _of_123(on_receive))
+                hooks.add("postReceive", _of_123(post_receive))
+                # The `send` of the node shows when its input handler runs.
+                hooks.add("onSend", lambda events: called.append("input") if events[0]["source"]["id"] == N123
+                          else None)
+                flows = _flow(_function("return msg;", node_id="123"))
+                msgs = await run_flow_with_msgs_ntimes(flows, [{"payload": "hello world"}], 1, injectee_node_id="123")
+            assert msgs[0]["payload"] == "hello world"
+            assert called == ["onReceive", "input", "postReceive"]
+            assert refs[0] == refs[1]
+
+        @pytest.mark.describe("errors thrown by hooks are reported")
+        class TestHookErrors:
+
+            async def _test_hook(self, hook, msg_expected):
+                def fail(name):
+                    def handler(event):
+                        if event["msg"]["payload"] == "trigger-" + name:
+                            raise Exception(name + " Error")
+                    return _of_123(handler)
+
+                with _Hooks() as hooks:
+                    hooks.add("onReceive", fail("onReceive"))
+                    hooks.add("postReceive", fail("postReceive"))
+                    take_node_logs()
+                    flows = _flow(_function("return msg;", node_id="123"))
+                    msgs = await _run_with_sentinel(flows, {"payload": "trigger-" + hook})
+                assert len(msgs) == (2 if msg_expected else 1)
+                errors = [log["msg"] for log in _logs("ERROR") if log["id"] == N123]
+                assert len(errors) == 1 and hook in errors[0]
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("onReceive")
+            async def test_on_receive(self):
+                await self._test_hook("onReceive", False)
+
+            @pytest.mark.asyncio
+            @pytest.mark.it("postReceive")
+            async def test_post_receive(self):
+                await self._test_hook("postReceive", True)
+
+    @pytest.mark.describe("hooks can halt receive")
+    class TestHooksCanHaltReceive:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("onReceive")
+        async def test_on_receive(self):
+            with _Hooks() as hooks:
+                hooks.add("onReceive", _of_123(lambda e: False if e["msg"]["payload"] == "trigger-onReceive" else None))
+                take_node_logs()
+                flows = _flow(_function("return msg;", node_id="123"))
+                msgs = await _run_with_sentinel(flows, {"payload": "trigger-onReceive"})
+            assert [m["payload"] for m in msgs] == ["sentinel"]
+            assert _logs("ERROR") == []
 
     @pytest.mark.describe('#send')
     class TestSend:

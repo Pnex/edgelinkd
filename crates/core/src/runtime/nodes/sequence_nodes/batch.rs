@@ -476,7 +476,8 @@ impl FlowNodeBehavior for BatchNode {
                 if is_interval_mode {
                     *task = Some(self.start_interval_timer(cancel.clone()).await);
                 }
-                self.notify_uow_completed(msg, cancel.child_token()).await;
+                self.notify_uow_completed(msg.clone(), cancel.child_token()).await;
+                self.post_receive(&msg, cancel.clone()).await;
                 continue;
             }
             let out = match self.config.mode.as_str() {
@@ -488,7 +489,8 @@ impl FlowNodeBehavior for BatchNode {
             let out = match out {
                 Ok(out) => out,
                 Err(err) => {
-                    self.report_error(err.to_string(), msg, cancel.child_token()).await;
+                    self.report_error(err.to_string(), msg.clone(), cancel.child_token()).await;
+                    self.post_receive(&msg, cancel.clone()).await;
                     continue;
                 }
             };
@@ -500,6 +502,7 @@ impl FlowNodeBehavior for BatchNode {
                 }
                 self.notify_uow_completed(output, cancel.child_token()).await;
             }
+            self.post_receive(&msg, cancel.clone()).await;
         }
         log::debug!("BatchNode process() task has been terminated.");
     }

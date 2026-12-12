@@ -8,6 +8,7 @@ pub mod flow;
 pub mod flows_module;
 pub mod flows_util;
 pub mod group;
+pub mod hooks;
 pub mod http_registry;
 pub mod model;
 pub mod node_log_channel;
