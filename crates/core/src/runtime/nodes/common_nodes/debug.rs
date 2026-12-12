@@ -714,3 +714,11 @@ mod debug_web {
         }
     }
 }
+
+// Node settings, as `registerType` declares them in `21-debug.js`: none is exportable.
+inventory::submit! {
+    crate::runtime::settings::NodeSettingsDefinition {
+        type_name: "debug",
+        settings: &[("debugUseColors", Some("false"), false), ("debugMaxLength", Some("1000"), false)],
+    }
+}

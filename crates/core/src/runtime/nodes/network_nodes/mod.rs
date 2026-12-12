@@ -28,7 +28,7 @@ mod http_in;
 mod http_out;
 
 #[cfg(feature = "nodes_http")]
-mod http_request;
+pub(crate) mod http_request;
 
 #[cfg(feature = "nodes_mqtt")]
 mod mqtt_out;

@@ -326,6 +326,31 @@
                 "flows/util",
                 "runtime/test_flows_util.py",
                 "test/unit/@node-red/runtime/lib/flows/util_spec.js"
+            ],
+            [
+                "settings",
+                "runtime/test_settings.py",
+                "test/unit/@node-red/runtime/lib/settings_spec.js"
+            ],
+            [
+                "telemetry",
+                "runtime/telemetry/test_telemetry.py",
+                "test/unit/@node-red/runtime/lib/telemetry/index_spec.js"
+            ],
+            [
+                "telemetry/metrics/01-core",
+                "runtime/telemetry/test_metrics_01_core.py",
+                "test/unit/@node-red/runtime/lib/telemetry/metrics/01-core_spec.js"
+            ],
+            [
+                "telemetry/metrics/02-os",
+                "runtime/telemetry/test_metrics_02_os.py",
+                "test/unit/@node-red/runtime/lib/telemetry/metrics/02-os_spec.js"
+            ],
+            [
+                "telemetry/metrics/03-env",
+                "runtime/telemetry/test_metrics_03_env.py",
+                "test/unit/@node-red/runtime/lib/telemetry/metrics/03-env_spec.js"
             ]
         ]
     },

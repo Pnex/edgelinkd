@@ -13,13 +13,16 @@ pub mod http_registry;
 pub mod model;
 pub mod node_log_channel;
 pub mod nodes;
+pub mod os_info;
 pub mod paths;
 pub mod red_env;
 pub mod red_log;
 pub mod registry;
 pub mod request_session;
+pub mod settings;
 pub mod status_channel;
 pub mod subflow;
+pub mod telemetry;
 pub mod usage;
 
 #[cfg(feature = "js")]

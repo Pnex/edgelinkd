@@ -21,6 +21,7 @@ mod hooks;
 mod json;
 mod proxy;
 mod red_log;
+mod settings;
 
 #[pymodule]
 fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -42,6 +43,8 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(context::take_context_store_calls, m)?)?;
     m.add_class::<credentials::PyCredentials>()?;
     m.add_class::<flows_module::PyFlows>()?;
+    m.add_class::<settings::PyRuntimeSettings>()?;
+    m.add_class::<settings::PyTelemetry>()?;
     m.add_function(wrap_pyfunction!(proxy::proxy_for_url, m)?)?;
     for f in [
         wrap_pyfunction!(red_log::log_init, m)?,

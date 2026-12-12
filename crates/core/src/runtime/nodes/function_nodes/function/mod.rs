@@ -836,3 +836,12 @@ mod tests {
         assert_eq!(msgs[0]["evaluated"], "foo".into());
     }
 }
+
+// Node settings, as `registerType` declares them in `10-function.js`. The sandbox has no module
+// loader, so `functionExternalModules` is `false`: the editor then hides the module setup.
+inventory::submit! {
+    crate::runtime::settings::NodeSettingsDefinition {
+        type_name: "function",
+        settings: &[("functionExternalModules", Some("false"), true), ("functionTimeout", Some("0"), true)],
+    }
+}

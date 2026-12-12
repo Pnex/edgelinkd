@@ -232,3 +232,11 @@ impl GlobalNodeBehavior for TlsConfigNode {
 inventory::submit! {
     crate::runtime::credentials::CredentialsDefinition { type_name: "tls-config", fields: &[("certdata", "text"), ("keydata", "text"), ("cadata", "text"), ("p12data", "text"), ("passphrase", "password")] }
 }
+
+// Node settings, as `registerType` declares them in `05-tls.js`.
+inventory::submit! {
+    crate::runtime::settings::NodeSettingsDefinition {
+        type_name: "tls-config",
+        settings: &[("tlsConfigDisableLocalFiles", Some("false"), true)],
+    }
+}

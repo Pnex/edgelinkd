@@ -29,6 +29,40 @@ use crate::runtime::nodes::*;
 use client::{HttpError, Proxy};
 use pnex_flow_macro::*;
 
+/// One JSON `POST` of the runtime itself (the telemetry ping): no proxy, no cookies, no redirect.
+/// Returns the JSON body of a `2xx` response.
+pub(crate) async fn post_json(
+    url: &str,
+    body: &serde_json::Value,
+    user_agent: &str,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    let url = url::Url::parse(url).map_err(|e| e.to_string())?;
+    let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+    let headers = [
+        ("user-agent".to_owned(), user_agent.to_owned()),
+        ("content-type".to_owned(), "application/json".to_owned()),
+        ("accept".to_owned(), "application/json".to_owned()),
+        ("content-length".to_owned(), body.len().to_string()),
+    ];
+    let route = client::Route {
+        tls: tls_client::default_client_config(),
+        servername: None,
+        proxy: None,
+        insecure_parser: false,
+        pool: None,
+    };
+    let req = client::Request { method: "POST", url: &url, headers: &headers, body: Some(&body) };
+    let response = tokio::time::timeout(timeout, client::send(&req, &route))
+        .await
+        .map_err(|_| "timeout".to_owned())?
+        .map_err(|e| e.message)?;
+    if !(200..300).contains(&response.status) {
+        return Err(format!("HTTP {}", response.status));
+    }
+    serde_json::from_slice(&response.body).map_err(|e| e.to_string())
+}
+
 /// got's `redirectCodes`.
 const REDIRECT_CODES: [u16; 7] = [300, 301, 302, 303, 304, 307, 308];
 const MAX_REDIRECTS: usize = 21;

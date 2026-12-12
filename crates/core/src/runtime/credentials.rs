@@ -461,31 +461,20 @@ impl Credentials {
 /// so the credentials stay unencrypted, as upstream does when its settings are not available.
 pub struct RuntimeSettings {
     credential_secret: Option<Value>,
-    runtime_file: Option<std::path::PathBuf>,
+    settings: crate::runtime::settings::Settings,
 }
 
 impl RuntimeSettings {
     pub fn from_config(cfg: Option<&config::Config>) -> Self {
         let credential_secret = cfg.and_then(|cfg| cfg.get::<Value>("credentialSecret").ok());
-        let runtime_file = cfg
-            .and_then(|cfg| cfg.get_string("home_dir").ok())
-            .map(|dir| std::path::PathBuf::from(dir).join(".config.runtime.json"));
-        RuntimeSettings { credential_secret, runtime_file }
-    }
-
-    fn read_runtime_file(&self) -> Result<Map<String, Value>, String> {
-        let path = self.runtime_file.as_ref().ok_or("no home_dir")?;
-        match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
-            Err(e) => Err(e.to_string()),
+        let settings = crate::runtime::settings::Settings::new(Map::new());
+        if let Some(dir) = cfg.and_then(|cfg| cfg.get_string("home_dir").ok()) {
+            let storage = Arc::new(crate::runtime::settings::LocalSettingsStorage::new(dir));
+            if let Err(e) = settings.load(storage) {
+                log::error!("{e}");
+            }
         }
-    }
-
-    fn write_runtime_file(&self, values: &Map<String, Value>) -> Result<(), String> {
-        let path = self.runtime_file.as_ref().ok_or("no home_dir")?;
-        let text = serde_json::to_string_pretty(values).map_err(|e| e.to_string())?;
-        crate::utils::write_file_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
+        RuntimeSettings { credential_secret, settings }
     }
 }
 
@@ -494,21 +483,15 @@ impl CredentialSettings for RuntimeSettings {
         if key == "credentialSecret" {
             return Ok(self.credential_secret.clone());
         }
-        Ok(self.read_runtime_file()?.get(key).cloned())
+        self.settings.get(key).map_err(|e| e.to_string())
     }
 
     fn set(&self, key: &str, value: Value) -> Result<(), String> {
-        let mut values = self.read_runtime_file()?;
-        values.insert(key.to_owned(), value);
-        self.write_runtime_file(&values)
+        self.settings.set(key, value).map_err(|e| e.to_string())
     }
 
     fn delete(&self, key: &str) -> Result<(), String> {
-        let mut values = self.read_runtime_file()?;
-        if values.shift_remove(key).is_some() {
-            self.write_runtime_file(&values)?;
-        }
-        Ok(())
+        self.settings.delete(key).map_err(|e| e.to_string())
     }
 }
 
