@@ -73,19 +73,19 @@ Build requirements: Rust 1.88, Node.js 22.9 or later (to build the editor), and 
 
 PNeX Flow is compatible with Node-RED **5.0.9** (`3rd-party/node-red`). What we ship behaves like Node-RED. What does not fit an embedded budget, we do not offer, and the runtime says so with an error (`docs/architecture/compatibility.md`).
 
-Status on 2026-12-11: **1929 of the 2998 upstream spec tests are ported** (`scripts/spec_inventory.py`), 70 of them as out of scope. A ported test is an `it()` of the Node-RED mocha suite with the same title in pytest (`tests/`).
+Status on 2026-12-12: **all 2998 upstream spec tests are ported** (`scripts/spec_inventory.py`), 230 of them as skips. A skip is out of scope or an upstream placeholder without a body. A ported test is an `it()` of the Node-RED mocha suite with the same title in pytest (`tests/`).
 
-| Area | Upstream tests | Ported | Of them, out of scope (skip) | Status |
+| Area | Upstream tests | Ported | Of them, skipped | Status |
 |---|---:|---:|---:|---|
-| Core nodes (`test/nodes`) | 1631 | 1630 | 52 | done |
-| `util` | 260 | 214 | 12 | `util.js` done. `events`, `exec`, `hooks`, `log` to do |
-| Runtime nodes (context, credentials, flow helpers) | 218 | 85 | 6 | in progress |
-| Runtime: flows, API, storage, library, settings, telemetry | 463 | 0 | 0 | to do |
-| Editor API (admin, auth, editor) | 241 | 0 | 0 | to do |
-| Registry (palette, plugins) | 160 | 0 | 0 | to do |
-| Other (editor client, start-up) | 25 | 0 | 0 | to do |
+| Core nodes (`test/nodes`) | 1631 | 1631 | 50 | done |
+| `util` | 260 | 260 | 16 | done |
+| Runtime nodes (context, credentials, flow helpers) | 218 | 218 | 14 | done |
+| Runtime: flows, API, storage, library, settings, telemetry | 463 | 463 | 15 | done |
+| Editor API (admin, auth, editor) | 241 | 241 | 28 | done |
+| Registry (palette, plugins) | 160 | 160 | 102 | done |
+| Other (editor client, start-up) | 25 | 25 | 5 | done |
 
-All core node types of Node-RED have a Rust implementation. The missing core node test is the upstream placeholder for the MQTT tests that need a live broker.
+All core node types of Node-RED have a Rust implementation. The editor client specs run with mocha in Node.js on the editor code that the server serves.
 
 Out of scope, by decision: npm install of palette modules, the `libs` of the `function` node and `$moment` in JSONata (they need Node.js). The list with the reasons is in `docs/architecture/compatibility.md`.
 
