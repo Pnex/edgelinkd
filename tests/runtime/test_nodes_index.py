@@ -5,8 +5,8 @@ In PNeX Flow the node types are Rust and register at build time (`#[flow_node]` 
 D5), so `registerType` has no runtime caller. The tests check the same behaviour on the nodes and
 the stores that exist.
 
-Not ported, because PNeX Flow does not have the feature yet: enable and disable of node types
-(`PUT /nodes/{module}`, planned in `docs/architecture/palette.md`).
+The enable and disable tests use the Admin API of a `pnex-flow` process (`PUT /nodes/<module>/<set>`,
+`docs/architecture/palette.md`): it is the caller of upstream `disableNode`.
 """
 
 import base64
@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from tests import *
+from tests.editor_api import RedServer
 
 _JS_REGISTRATION = ("`registerType` is the registration API of node modules written in JavaScript: PNeX Flow "
                     "node types are Rust, registered at build time (D5), and it has no Node.js module loader")
@@ -119,6 +120,39 @@ class TestNodesIndex:
             @pytest.mark.it('logs invalid settings')
             def test_invalid_settings(self):
                 pass
+
+    @pytest.mark.describe('allows nodes to be added/removed/enabled/disabled from the registry')
+    class TestEnableDisable:
+
+        _FLOWS = [{"id": "f1", "type": "tab"},
+                  {"id": "n1", "type": "comment", "z": "f1", "x": 10, "y": 10, "wires": []}]
+
+        @pytest.fixture
+        def server(self, tmp_path):
+            with RedServer(tmp_path, flows=self._FLOWS) as srv:
+                yield srv
+
+        @pytest.mark.timeout(60)
+        @pytest.mark.it('allows an unused node type to be disabled')
+        def test_unused(self, server):
+            res = server.put('/nodes/node-red/inject', {"enabled": False})
+            assert res.status == 200
+            assert res.json()['types'] == ['inject']
+            assert res.json()['enabled'] is False
+
+        @pytest.mark.timeout(60)
+        @pytest.mark.it('prevents disabling a node type that is in use')
+        def test_in_use(self, server):
+            res = server.put('/nodes/node-red/comment', {"enabled": False})
+            assert res.status == 400
+            assert res.json()['code'] == 'type_in_use'
+
+        @pytest.mark.timeout(60)
+        @pytest.mark.it('prevents disabling a node type that is unknown')
+        def test_unknown(self, server):
+            res = server.put('/nodes/node-red/doesnotexist', {"enabled": False})
+            assert res.status == 400
+            assert res.json()['code'] == 'not_found'
 
     @pytest.mark.describe('allows modules to be removed from the registry')
     class TestRemoveModule:

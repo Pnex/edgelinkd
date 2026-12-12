@@ -328,5 +328,50 @@
                 "test/unit/@node-red/runtime/lib/flows/util_spec.js"
             ]
         ]
+    },
+    {
+        "category": "editor api",
+        "nodes": [
+            [
+                "api/admin/index",
+                "editor_api/test_admin_index.py",
+                "test/unit/@node-red/editor-api/lib/admin/index_spec.js"
+            ],
+            [
+                "api/admin/context",
+                "editor_api/test_admin_context.py",
+                "test/unit/@node-red/editor-api/lib/admin/context_spec.js"
+            ],
+            [
+                "api/admin/diagnostics",
+                "editor_api/test_admin_diagnostics.py",
+                "test/unit/@node-red/editor-api/lib/admin/diagnostics_spec.js"
+            ],
+            [
+                "api/admin/flow",
+                "editor_api/test_admin_flow.py",
+                "test/unit/@node-red/editor-api/lib/admin/flow_spec.js"
+            ],
+            [
+                "api/admin/flows",
+                "editor_api/test_admin_flows.py",
+                "test/unit/@node-red/editor-api/lib/admin/flows_spec.js"
+            ],
+            [
+                "api/admin/nodes",
+                "editor_api/test_admin_nodes.py",
+                "test/unit/@node-red/editor-api/lib/admin/nodes_spec.js"
+            ],
+            [
+                "api/admin/plugins",
+                "editor_api/test_admin_plugins.py",
+                "test/unit/@node-red/editor-api/lib/admin/plugins_spec.js"
+            ],
+            [
+                "api/admin/settings",
+                "editor_api/test_admin_settings.py",
+                "test/unit/@node-red/editor-api/lib/admin/settings_spec.js"
+            ]
+        ]
     }
 ]
