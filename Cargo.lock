@@ -2546,6 +2546,7 @@ dependencies = [
  "futures-util",
  "inventory",
  "log 0.4.27",
+ "mime_guess",
  "pnex-flow-core",
  "serde",
  "serde_json",

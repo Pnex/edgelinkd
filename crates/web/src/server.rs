@@ -5,13 +5,13 @@ use axum::serve;
 use axum::{Extension, Router};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tower_http::services::ServeDir;
 
 use pnex_flow_core::runtime::registry::RegistryHandle;
 
 use crate::api::create_all_routes;
+use crate::handlers::theme::Theme;
 use crate::handlers::{FlowEngineRestartCallback, WebState};
-use crate::models::*;
+use crate::red_settings::RedSettings;
 
 pub struct WebServer {
     pub static_dir: PathBuf,
@@ -20,18 +20,24 @@ pub struct WebServer {
 
 impl WebServer {
     pub fn new(static_dir: impl Into<PathBuf>, cancel_token: CancellationToken, cfg: &config::Config) -> Self {
-        let args = match RedSystemSettings::load(cfg) {
-            Ok(a) => Arc::new(a),
-            Err(e) => {
-                log::warn!("Failed to load WebServerArgs from config: {e}, using default");
-                Arc::new(RedSystemSettings::default())
-            }
-        };
+        Self::try_new(static_dir, cancel_token, cfg).expect("invalid `[web]` settings")
+    }
+
+    /// The server of the admin API and the editor. Fails when the `[web]` table is not valid.
+    pub fn try_new(
+        static_dir: impl Into<PathBuf>,
+        cancel_token: CancellationToken,
+        cfg: &config::Config,
+    ) -> pnex_flow_core::Result<Self> {
+        let settings = RedSettings::from_config(cfg)?;
         let web_state = Arc::new(WebState {
-            red_settings: args,
+            theme: Theme::new(&settings),
+            settings,
+            user_dir: cfg.get_string("home_dir").ok().map(PathBuf::from),
             registry: tokio::sync::RwLock::new(None),
             comms: crate::handlers::CommsManager::new(),
             flows_file_path: tokio::sync::RwLock::new(None),
+            deploy_lock: Default::default(),
             restart_callback: tokio::sync::RwLock::new(None),
             engine: tokio::sync::RwLock::new(None),
             cancel_token: tokio::sync::RwLock::new(Some(cancel_token.clone())),
@@ -39,16 +45,7 @@ impl WebServer {
             web_handlers: pnex_flow_core::web::WebHandlerRegistry::new(),
         });
 
-        // Start heartbeat task
-        tokio::spawn({
-            let comms = web_state.comms.clone();
-            let cancel = cancel_token.clone();
-            async move {
-                comms.start_heartbeat_task(cancel).await;
-            }
-        });
-
-        Self { static_dir: web_state.static_dir.clone(), state: web_state }
+        Ok(Self { static_dir: web_state.static_dir.clone(), state: web_state })
     }
 
     pub async fn with_registry(self, registry: RegistryHandle) -> Self {
@@ -97,16 +94,8 @@ impl WebServer {
     }
 
     pub fn router(&self) -> Router {
-        // Create API routes (directly under root path, compatible with Node-RED frontend)
-        let api_routes = create_all_routes(&self.state);
-
-        // Static file service - use the static directory from the instance
-        let static_service = ServeDir::new(&self.static_dir);
-
-        // Use trait object for Extension so handlers using Extension<Arc<dyn WebStateCore + Send + Sync>> work
-        Router::new()
-            .merge(api_routes)
-            .fallback_service(static_service)
+        // The admin API and the editor, under `httpAdminRoot` (none when it is `false`).
+        create_all_routes(&self.state)
             .layer(axum::middleware::from_fn(crate::handlers::websocket_node_handler))
             .layer(Extension(self.state.clone()))
             .layer(Extension(

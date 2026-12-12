@@ -3,7 +3,8 @@ use axum::Router;
 use pnex_flow_core::runtime::paths;
 
 use crate::handlers::CommsManager;
-use crate::models::RedSystemSettings;
+use crate::handlers::theme::Theme;
+use crate::red_settings::RedSettings;
 use pnex_flow_core::runtime::engine::Engine;
 use pnex_flow_core::runtime::engine_events::EngineEvent;
 use pnex_flow_core::runtime::registry::RegistryHandle;
@@ -23,15 +24,22 @@ pub type FlowEngineRestartCallback = Arc<dyn Fn(PathBuf) -> tokio::task::JoinHan
 ///
 /// Always use `Arc<WebState>` for sharing between handlers and layers.
 pub struct WebState {
-    pub red_settings: Arc<RedSystemSettings>,
+    /// The Node-RED settings of the admin API (the `[web]` table).
+    pub settings: RedSettings,
+    /// The editor theme, resolved from `editorTheme`.
+    pub theme: Theme,
+    /// The user directory (upstream `userDir`): library, user settings, node states.
+    pub user_dir: Option<PathBuf>,
     pub registry: RwLock<Option<RegistryHandle>>, // Node registry
     pub comms: CommsManager,                      // WebSocket communication manager
     pub flows_file_path: RwLock<Option<PathBuf>>, // Path to the flows.json file
+    /// One deploy at a time (upstream `api/flows.js` mutex).
+    pub deploy_lock: tokio::sync::Mutex<()>,
     pub restart_callback: RwLock<Option<FlowEngineRestartCallback>>, // Callback to restart the engine
-    pub engine: RwLock<Option<Arc<Engine>>>,      // Engine instance for direct integration
-    pub cancel_token: RwLock<Option<CancellationToken>>, // Cancellation token for graceful shutdown
-    pub static_dir: PathBuf,                      // Static files directory
-    pub web_handlers: WebHandlerRegistry,         // Dynamic/static web handler registry
+    pub engine: RwLock<Option<Arc<Engine>>>,                         // Engine instance for direct integration
+    pub cancel_token: RwLock<Option<CancellationToken>>,             // Cancellation token for graceful shutdown
+    pub static_dir: PathBuf,                                         // Static files directory
+    pub web_handlers: WebHandlerRegistry,                            // Dynamic/static web handler registry
 }
 
 /// Implement WebStateCore trait for WebState
@@ -60,14 +68,17 @@ impl WebState {
     /// Construct a new WebState wrapped in Arc for use everywhere.
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            red_settings: Arc::new(RedSystemSettings::default()),
+            settings: RedSettings::default(),
+            theme: Theme::new(&RedSettings::default()),
+            user_dir: None,
             registry: RwLock::new(None), // No registry by default, needs to be set later
             comms: CommsManager::new(),  // Create WebSocket communication manager
             flows_file_path: RwLock::new(None), // No flows file path by default
-            restart_callback: RwLock::new(None), // No restart callback by default
-            engine: RwLock::new(None),   // No engine by default
-            cancel_token: RwLock::new(None), // No cancellation token by default
-            static_dir: Self::default_static_dir(), // Set static_dir using helper
+            deploy_lock: Default::default(),
+            restart_callback: RwLock::new(None),     // No restart callback by default
+            engine: RwLock::new(None),               // No engine by default
+            cancel_token: RwLock::new(None),         // No cancellation token by default
+            static_dir: Self::default_static_dir(),  // Set static_dir using helper
             web_handlers: WebHandlerRegistry::new(), // Initialize web handler registry
         })
     }
@@ -173,7 +184,7 @@ impl WebState {
                                             comms.send_notification("success", "Flow deployment completed").await;
                                         }
                                         EngineEvent::Custom { event_type, data } if event_type == "runtime-state" => {
-                                            comms.broadcast_message("notification/runtime-state", &data).await;
+                                            comms.publish("notification/runtime-state", &data, true).await;
                                         }
                                         EngineEvent::Custom { event_type, .. } => {
                                             comms.send_notification("info", &format!("Custom event: {event_type}")).await;

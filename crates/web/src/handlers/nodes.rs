@@ -1,584 +1,480 @@
-use crate::handlers::WebState;
+//! The nodes routes of the admin API (upstream `editor-api/lib/admin/nodes.js` and
+//! `runtime/lib/api/nodes.js`): the node sets of the registry, their editor configuration, their
+//! message catalogs, their icons and their enabled state.
+//!
+//! The nodes of PNeX Flow are linked into the binary: a module cannot be installed or removed at
+//! run time (`docs/architecture/palette.md`).
+
+use std::collections::HashMap;
+use std::path::{Path as StdPath, PathBuf};
 use std::sync::Arc;
-// use crate::handlers::utils::get_static_dir;
+
 use axum::{
     Extension,
     extract::{Path, Query},
-    http::{HeaderMap, StatusCode},
-    response::{Html, IntoResponse, Json},
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse, Json, Response},
 };
-use pnex_flow_core::runtime::paths;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde_json::{Value, json};
 
-#[derive(Debug, Clone)]
-struct NodeInfo {
-    name: String,
-    module: String,
-    version: String,
-    local: bool,
-    user: bool,
-    types: Vec<String>,
+use pnex_flow_core::runtime::nodes::MetaNode;
+use pnex_flow_core::runtime::registry::{NODE_STATES_FILE, RegistryHandle};
+use pnex_flow_core::web::StaticNodeLocale;
+
+use crate::handlers::theme::mime_of;
+use crate::handlers::{ApiError, WebState, is_lang, lang_from_headers};
+
+async fn registry_of(state: &WebState) -> Result<RegistryHandle, ApiError> {
+    state.registry.read().await.clone().ok_or_else(|| ApiError::bad_request("unexpected_error", "No node registry"))
 }
-type GroupedNodes = HashMap<String, NodeInfo>;
 
-// nodes/plugins related handler
-// ...existing code...
+/// Upstream `filterNodeInfo`: the info of a node set.
+fn set_info(registry: &RegistryHandle, id: &str, metas: &[&'static MetaNode]) -> Value {
+    let meta = metas[0];
+    json!({
+        "id": id,
+        "name": meta.red_name,
+        "types": metas.iter().map(|m| m.type_).collect::<Vec<_>>(),
+        "enabled": registry.is_set_enabled(id),
+        "local": meta.local,
+        "user": meta.user,
+        "module": meta.module,
+        "version": meta.version,
+    })
+}
 
-/// Get all nodes
-pub async fn get_nodes(
-    Extension(state): Extension<Arc<WebState>>,
-    headers: HeaderMap,
-) -> Result<axum::response::Response, StatusCode> {
-    // Check Accept header to determine response format
-    let accept_header = headers.get("accept").and_then(|h| h.to_str().ok()).unwrap_or("application/json");
+/// Upstream `getNodeList`.
+fn node_list(registry: &RegistryHandle) -> Vec<Value> {
+    registry.node_sets().iter().map(|(id, metas)| set_info(registry, id, metas)).collect()
+}
 
-    if accept_header.contains("text/html") {
-        // Return HTML config for all nodes
-        let html_content = generate_nodes_html().await;
-        Ok(Html(html_content).into_response())
-    } else {
-        // Return node list in JSON format - based on actual node registry
-        let registry_guard = state.registry.read().await;
-        if let Some(registry) = registry_guard.as_ref() {
-            // Use actual node registry
-            let mut grouped_nodes: GroupedNodes = GroupedNodes::new();
+/// Upstream `getModuleInfo`, or `None` for a module the registry does not have.
+fn module_info(registry: &RegistryHandle, module: &str) -> Option<Value> {
+    let sets: Vec<_> = registry.node_sets().into_iter().filter(|(_, metas)| metas[0].module == module).collect();
+    let meta = sets.first()?.1[0];
+    Some(json!({
+        "name": module,
+        "version": meta.version,
+        "local": meta.local,
+        "user": meta.user,
+        "nodes": sets.iter().map(|(id, metas)| set_info(registry, id, metas)).collect::<Vec<_>>(),
+    }))
+}
 
-            for meta_node in registry.all().values() {
-                let entry = grouped_nodes.entry(meta_node.red_id.to_string()).or_insert_with(|| NodeInfo {
-                    name: meta_node.red_name.to_string(),
-                    module: meta_node.module.to_string(),
-                    version: meta_node.version.to_string(),
-                    local: meta_node.local,
-                    user: meta_node.user,
-                    types: Vec::new(),
-                });
-                entry.types.push(meta_node.type_.to_string());
+/// The editor HTML files of the nodes, with the node set each one defines: `nodes/core/<category>/
+/// <NN-name>.html` is the set `node-red/<name>`, the files of a module directory are the module.
+async fn node_html_files(static_dir: &StdPath, registry: &RegistryHandle) -> Vec<(String, PathBuf, Option<PathBuf>)> {
+    let mut files = Vec::new();
+    let nodes_dir = static_dir.join("nodes");
+    let mut categories: Vec<PathBuf> = Vec::new();
+    if let Ok(mut entries) = tokio::fs::read_dir(nodes_dir.join("core")).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if entry.path().is_dir() {
+                categories.push(entry.path());
             }
-
-            let flat_nodes: Vec<_> = grouped_nodes
-                .into_iter()
-                .map(|(red_id, node_info)| {
-                    serde_json::json!({
-                        "id": red_id,
-                        "name": node_info.name,
-                        "types": node_info.types,
-                        "enabled": true,
-                        "local": node_info.local,
-                        "user": node_info.user,
-                        "module": node_info.module,
-                        "version": node_info.version
-                    })
-                })
-                .collect();
-
-            Ok(Json(serde_json::Value::Array(flat_nodes)).into_response())
-        } else {
-            Err(StatusCode::NOT_FOUND)
         }
     }
-}
-
-/// Generate HTML config for all nodes
-async fn generate_nodes_html() -> String {
-    // Dynamically generate node HTML at runtime - read and merge all HTML files under Node-RED node directory
-    let node_red_nodes_dir = paths::ui_static_dir().join("nodes");
-
-    if !node_red_nodes_dir.exists() {
-        return get_fallback_nodes_html();
+    categories.sort();
+    for category in categories {
+        let mut list = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&category).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("html") {
+                    list.push(path);
+                }
+            }
+        }
+        list.sort();
+        for path in list {
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            let name =
+                stem.split_once('-').filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit())).map_or(stem, |(_, n)| n);
+            // The help of a core node: `locales/<lang>/<category>/<file>.html`.
+            let help = category.file_name().map(|c| PathBuf::from(c).join(path.file_name().unwrap_or_default()));
+            files.push((format!("node-red/{name}"), path.clone(), help));
+        }
     }
-
-    let mut html_content = String::new();
-
-    // Handle core nodes
-    let core_dir = node_red_nodes_dir.join("core");
-    if core_dir.exists() {
-        process_node_directory_runtime(&core_dir, &mut html_content).await;
-    }
-
-    // Handle example nodes (if any)
-    let examples_dir = node_red_nodes_dir.join("examples");
-    if examples_dir.exists() {
-        process_node_directory_runtime(&examples_dir, &mut html_content).await;
-    }
-
-    if let Ok(mut entries) = tokio::fs::read_dir(&node_red_nodes_dir).await {
+    if let Ok(mut entries) = tokio::fs::read_dir(&nodes_dir).await {
+        let mut modules = Vec::new();
         while let Ok(Some(entry)) = entries.next_entry().await {
             let path = entry.path();
-            if !path.is_dir() || matches!(entry.file_name().to_str(), Some("core" | "examples")) {
-                continue;
-            }
-            let Some(module) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            process_plugin_node_directory_runtime(&path, module, &mut html_content).await;
-        }
-    }
-
-    if html_content.is_empty() {
-        return get_fallback_nodes_html();
-    }
-
-    html_content
-}
-
-async fn process_plugin_node_directory_runtime(dir: &std::path::Path, module: &str, output: &mut String) {
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(current) = pending.pop() {
-        let Ok(mut entries) = tokio::fs::read_dir(&current).await else {
-            continue;
-        };
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().and_then(|ext| ext.to_str()) == Some("html")
-                && let Ok(content) = tokio::fs::read_to_string(&path).await
-            {
-                extract_node_html_with_module(&content, module, output);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // A directory of a module the registry has: not `core`, `locales` or `icons`.
+            if path.is_dir() && name != "node-red" && registry.all().values().any(|m| m.module == name) {
+                modules.push(path);
             }
         }
-    }
-}
-
-/// Recursively process node directory at runtime
-async fn process_node_directory_runtime(dir: &std::path::Path, html_content: &mut String) {
-    use std::future::Future;
-    use std::pin::Pin;
-
-    fn process_dir_recursive<'a>(
-        dir: &'a std::path::Path,
-        html_content: &'a mut String,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            if let Ok(entries) = tokio::fs::read_dir(dir).await {
-                let mut entries = entries;
+        modules.sort();
+        for module_dir in modules {
+            let module = module_dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+            let mut pending = vec![module_dir.clone()];
+            while let Some(dir) = pending.pop() {
+                let Ok(mut entries) = tokio::fs::read_dir(&dir).await else { continue };
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let path = entry.path();
-
                     if path.is_dir() {
-                        // Skip lib directory - they contain files for dynamic services
-                        if path.file_name().and_then(|s| s.to_str()) == Some("lib") {
-                            continue;
-                        }
-
-                        // Recursively process subdirectories
-                        process_dir_recursive(&path, html_content).await;
-                    } else if path.extension().and_then(|s| s.to_str()) == Some("html") {
-                        // Handle HTML files
-                        if let Ok(file_content) = tokio::fs::read_to_string(&path).await {
-                            extract_node_html_content_runtime(&file_content, &path, html_content);
-                        }
+                        pending.push(path);
+                    } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
+                        // The set of the file name (`70-cbor.html` is `<module>/cbor`), else the
+                        // first set of the module.
+                        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+                        let name = stem.split_once('-').map_or(stem, |(_, n)| n);
+                        let sets = registry.node_sets();
+                        let set = sets
+                            .iter()
+                            .find(|(id, _)| *id == format!("{module}/{name}"))
+                            .or_else(|| sets.iter().find(|(_, metas)| metas[0].module == module))
+                            .map_or_else(|| module.clone(), |(id, _)| (*id).to_owned());
+                        files.push((set, path, None));
                     }
                 }
             }
-        })
+        }
     }
-
-    process_dir_recursive(dir, html_content).await;
+    files
 }
 
-/// Extract node HTML content at runtime
-fn extract_node_html_content_runtime(file_content: &str, file_path: &std::path::Path, output: &mut String) {
-    // Extract module name from file path
-    let module_name = extract_module_name_runtime(file_path);
-
-    extract_node_html_with_module(file_content, &module_name, output);
+/// Upstream `getNodeHelp`: the help in `lang`, its primary tag, then `en-US`.
+async fn node_help(static_dir: &StdPath, help: &StdPath, lang: &str) -> Option<String> {
+    let mut langs = vec![lang.to_owned()];
+    if let Some((primary, _)) = lang.split_once('-') {
+        langs.push(primary.to_owned());
+    }
+    langs.push("en-US".to_owned());
+    for lang in langs {
+        if let Ok(text) = tokio::fs::read_to_string(static_dir.join("locales").join(lang).join(help)).await {
+            return Some(text);
+        }
+    }
+    None
 }
 
-fn extract_node_html_with_module(file_content: &str, module_name: &str, output: &mut String) {
-    output.push_str(&format!("<!-- --- [red-module:{module_name}] --- -->\n"));
+/// Upstream `getNodeConfigs` (`id: None`) and `getNodeConfig`: the editor HTML of the enabled node
+/// sets, each after its `red-module` marker, with its help in `lang`.
+async fn node_configs(state: &WebState, registry: &RegistryHandle, id: Option<&str>, lang: &str) -> String {
+    let mut html = String::new();
+    for (set, path, help) in node_html_files(&state.static_dir, registry).await {
+        if id.is_some_and(|id| id != set) || !registry.is_set_enabled(&set) {
+            continue;
+        }
+        let Ok(content) = tokio::fs::read_to_string(&path).await else { continue };
+        html.push_str(&format!("<!-- --- [red-module:{set}] --- -->\n"));
+        html.push_str(&content);
+        if !content.ends_with('\n') {
+            html.push('\n');
+        }
+        if let Some(help) = help
+            && let Some(text) = node_help(&state.static_dir, &help, lang).await
+        {
+            html.push_str(&text);
+            if !text.ends_with('\n') {
+                html.push('\n');
+            }
+        }
+    }
+    html
+}
 
-    // Add original file content
-    output.push_str(file_content);
+fn wants_json(headers: &HeaderMap) -> bool {
+    headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/json")
+}
 
-    // Ensure content ends with a newline
-    if !file_content.ends_with('\n') {
-        output.push('\n');
+/// `GET /nodes`: the node list (`Accept: application/json`), else the editor HTML of the nodes.
+pub async fn get_nodes(Extension(state): Extension<Arc<WebState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let registry = registry_of(&state).await?;
+    if wants_json(&headers) {
+        return Ok(Json(node_list(&registry)).into_response());
+    }
+    Ok(Html(node_configs(&state, &registry, None, &lang_from_headers(&headers)).await).into_response())
+}
+
+/// A path under `/nodes/` (upstream routes of `admin/index.js`).
+#[derive(Debug, PartialEq)]
+enum NodesPath {
+    /// `/nodes/messages`
+    Catalogs,
+    /// `/nodes/<module>/<set>/messages`
+    Catalog(String),
+    /// `/nodes/<module>`
+    Module(String),
+    /// `/nodes/<module>/<set>`
+    Set(String),
+}
+
+fn parse_nodes_path(path: &str) -> Option<NodesPath> {
+    if path.starts_with("messages") {
+        return Some(NodesPath::Catalogs);
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let module_len = if parts[0].starts_with('@') { 2 } else { 1 };
+    if parts.len() < module_len || parts[..module_len].iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let module = parts[..module_len].join("/");
+    match &parts[module_len..] {
+        [] => Some(NodesPath::Module(module)),
+        [set] if !set.is_empty() => Some(NodesPath::Set(format!("{module}/{set}"))),
+        [set, "messages"] if !set.is_empty() => Some(NodesPath::Catalog(format!("{module}/{set}"))),
+        _ => None,
     }
 }
 
-/// Extract module name from file path at runtime
-fn extract_module_name_runtime(file_path: &std::path::Path) -> String {
-    if let Some(file_name) = file_path.file_name().and_then(|f| f.to_str()) {
-        // Remove .html extension
-        let name_without_ext = file_name.trim_end_matches(".html");
+/// The message catalog of a node set namespace (`<module>/<set>`): the locale file the module
+/// registers, in `lang`, its primary tag, then `en-US`. Core nodes use the `node-red` catalog.
+async fn set_catalog(state: &WebState, module: &str, lang: &str) -> Value {
+    let mut langs = vec![lang.to_owned()];
+    if let Some((primary, _)) = lang.split_once('-') {
+        langs.push(primary.to_owned());
+    }
+    langs.push("en-US".to_owned());
+    for provider in inventory::iter::<StaticNodeLocale> {
+        if !provider.relative_path.starts_with(&format!("{module}/")) {
+            continue;
+        }
+        for lang in &langs {
+            let path = state.static_dir.join("locales").join(lang).join(provider.relative_path);
+            if let Ok(text) = tokio::fs::read_to_string(path).await
+                && let Ok(catalog) = serde_json::from_str::<Value>(&text)
+            {
+                return catalog;
+            }
+        }
+    }
+    json!({})
+}
 
-        // For all Node-RED core nodes, use "node-red/nodename" pattern
-        // Extract node name part (remove numeric prefix)
-        let node_name = if let Some(pos) = name_without_ext.find('-') {
-            // Remove numeric prefix, e.g. "20-inject" -> "inject"
-            &name_without_ext[pos + 1..]
-        } else {
-            // No prefix, use directly (e.g. "view", "rbe")
-            name_without_ext
+fn query_lang(params: &HashMap<String, String>) -> String {
+    params.get("lng").filter(|l| is_lang(l)).cloned().unwrap_or_else(|| "en-US".to_owned())
+}
+
+/// `GET /nodes/...`: the catalogs, a module, a node set or the catalog of a node set.
+pub async fn get_nodes_path(
+    Extension(state): Extension<Arc<WebState>>,
+    Path(path): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let registry = registry_of(&state).await?;
+    match parse_nodes_path(&path).ok_or_else(|| ApiError::not_found("Not Found"))? {
+        NodesPath::Catalogs => {
+            let lang = query_lang(&params);
+            let mut result = serde_json::Map::new();
+            for (id, metas) in registry.node_sets() {
+                if metas[0].module != "node-red" {
+                    result.insert(id.to_owned(), set_catalog(&state, metas[0].module, &lang).await);
+                }
+            }
+            Ok(Json(Value::Object(result)).into_response())
+        }
+        NodesPath::Catalog(id) => {
+            let module = id.rsplit_once('/').map(|(m, _)| m).unwrap_or_default();
+            let catalog =
+                if module == "node-red" { json!({}) } else { set_catalog(&state, module, &query_lang(&params)).await };
+            Ok(Json(catalog).into_response())
+        }
+        NodesPath::Module(module) => module_info(&registry, &module)
+            .map(|i| Json(i).into_response())
+            .ok_or_else(|| ApiError::not_found("Module not found")),
+        NodesPath::Set(id) => {
+            let Some((_, metas)) = registry.node_sets().into_iter().find(|(set, _)| *set == id) else {
+                return Err(ApiError::not_found("Node not found"));
+            };
+            if wants_json(&headers) {
+                return Ok(Json(set_info(&registry, &id, &metas)).into_response());
+            }
+            Ok(Html(node_configs(&state, &registry, Some(&id), &lang_from_headers(&headers)).await).into_response())
+        }
+    }
+}
+
+/// Upstream `putNode`: enable or disable a node set. A set whose types the flows use cannot be
+/// disabled (`type_in_use`).
+async fn put_set(state: &WebState, registry: &RegistryHandle, id: &str, enabled: bool) -> Result<(), ApiError> {
+    if registry.is_set_enabled(id) == enabled {
+        return Ok(());
+    }
+    if !enabled {
+        let types: Vec<&str> = registry.all().values().filter(|m| m.red_id == id).map(|m| m.type_).collect();
+        let flows = match state.flows_file_path.read().await.as_ref() {
+            Some(path) => {
+                tokio::fs::read_to_string(path).await.ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            }
+            None => None,
         };
-
-        // Always use node-red/ prefix for core nodes
-        format!("node-red/{node_name}")
-    } else {
-        "unknown".to_string()
+        let in_use: Vec<&str> = types
+            .into_iter()
+            .filter(|t| {
+                flows.as_ref().and_then(Value::as_array).into_iter().flatten().any(|n| n.get("type") == Some(&json!(t)))
+            })
+            .collect();
+        if !in_use.is_empty() {
+            return Err(ApiError::bad_request("type_in_use", format!("Type in use: {}", in_use.join(", "))));
+        }
     }
+    registry.set_set_enabled(id, enabled).map_err(ApiError::from)?;
+    if let Some(dir) = &state.user_dir {
+        registry.save_node_states(&dir.join(NODE_STATES_FILE)).map_err(ApiError::from)?;
+    }
+    state
+        .comms
+        .send_to_topic(
+            &format!("notification/node/{}", if enabled { "enabled" } else { "disabled" }),
+            &json!({"id": id}),
+        )
+        .await;
+    Ok(())
 }
 
-/// Get fallback node HTML config
-fn get_fallback_nodes_html() -> String {
-    r#"<script type="text/javascript">
-// Node-RED node configurations (fallback)
-(function() {
-    // Inject node
-    RED.nodes.registerType('inject',{
-        category: 'common',
-        color: '#a6bbcf',
-        defaults: {
-            name: {value:""},
-            topic: {value:""},
-            payload: {value:"", type:"msg"},
-            payloadType: {value:"date"},
-            repeat: {value:""},
-            crontab: {value:""},
-            once: {value:false}
-        },
-        inputs:0,
-        outputs:1,
-        icon: "inject.svg",
-        label: function() {
-            return this.name||this.topic||"inject";
-        }
-    });
-
-    // Debug node
-    RED.nodes.registerType('debug',{
-        category: 'common',
-        color: '#87a980',
-        defaults: {
-            name: {value:""},
-            active: {value:true},
-            console: {value:"false"},
-            complete: {value:"false", required:true}
-        },
-        inputs:1,
-        outputs:0,
-        icon: "debug.svg",
-        label: function() {
-            return this.name||"debug";
-        }
-    });
-
-    // Function node
-    RED.nodes.registerType('function',{
-        category: 'function',
-        color: '#fdd0a2',
-        defaults: {
-            name: {value:""},
-            func: {value:"return msg;"},
-            outputs: {value:1},
-            noerr: {value:0,required:true}
-        },
-        inputs:1,
-        outputs:1,
-        icon: "function.svg",
-        label: function() {
-            return this.name||"function";
-        }
-    });
-})();
-</script>"#
-        .to_string()
-}
-
-/// Get node module info
-pub async fn get_node_module(
+/// `PUT /nodes/<module>` and `PUT /nodes/<module>/<set>`: `{enabled}` enables or disables a
+/// module or a node set.
+pub async fn put_nodes_path(
     Extension(state): Extension<Arc<WebState>>,
-    Path(module_name): Path<String>,
-) -> Result<Json<Value>, StatusCode> {
-    let registry_guard = state.registry.read().await;
-    if let Some(registry) = registry_guard.as_ref() {
-        // Lookup module info from registry
-        for meta_node in registry.all().values() {
-            if meta_node.module == module_name {
-                let module_info = serde_json::json!({
-                    "name": meta_node.module,
-                    "version": meta_node.version,
-                    "enabled": true,
-                    "local": meta_node.local,
-                    "user": meta_node.user
-                });
-                return Ok(Json(module_info));
-            }
+    Path(path): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    let target = parse_nodes_path(&path).ok_or_else(|| ApiError::not_found("Not Found"))?;
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let Some(enabled) = body.get("enabled") else {
+        return Err(ApiError::bad_request("invalid_request", "Invalid request"));
+    };
+    // `enabled` is truthy or falsy upstream.
+    let enabled = !matches!(enabled, Value::Bool(false) | Value::Null) && enabled != &json!(0) && enabled != &json!("");
+    let registry = registry_of(&state).await?;
+    match target {
+        NodesPath::Set(id) => {
+            let Some((_, metas)) = registry.node_sets().into_iter().find(|(set, _)| *set == id) else {
+                // Upstream reports the `not_found` of `setNodeSetState` with a 400.
+                return Err(ApiError::bad_request("not_found", "Node not found"));
+            };
+            put_set(&state, &registry, &id, enabled).await?;
+            Ok(Json(set_info(&registry, &id, &metas)).into_response())
         }
+        NodesPath::Module(module) => {
+            let sets: Vec<_> = registry.node_sets().into_iter().filter(|(_, m)| m[0].module == module).collect();
+            if sets.is_empty() {
+                return Err(ApiError::bad_request("not_found", "Module not found"));
+            }
+            for (id, _) in sets {
+                put_set(&state, &registry, id, enabled).await?;
+            }
+            Ok(Json(module_info(&registry, &module).unwrap_or(Value::Null)).into_response())
+        }
+        _ => Err(ApiError::not_found("Not Found")),
     }
-
-    Err(StatusCode::NOT_FOUND)
 }
 
-/// Install node module
-pub async fn install_node_module(
-    Extension(_state): Extension<Arc<WebState>>,
-    Json(_payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
-    // Node module installation is now managed by registry, just return unimplemented status here
-    Err(StatusCode::NOT_IMPLEMENTED)
-}
-
-/// Enable/disable node module
-pub async fn toggle_node_module(
-    Extension(_state): Extension<Arc<WebState>>,
-    Path(_module_name): Path<String>,
-    Json(_payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
-    // Node module enable/disable is now managed by registry, just return unimplemented status here
-    Err(StatusCode::NOT_IMPLEMENTED)
-}
-
-/// Uninstall node module
-pub async fn uninstall_node_module(
-    Extension(_state): Extension<Arc<WebState>>,
-    Path(_module_name): Path<String>,
-) -> Result<StatusCode, StatusCode> {
-    // Node module uninstall is now managed by registry, just return unimplemented status here
-    Err(StatusCode::NOT_IMPLEMENTED)
-}
-
-/// Get node message directory
-pub async fn get_node_messages(
+/// `DELETE /nodes/<module>` (upstream `removeModule`): a module that the registry does not have is
+/// not found. The modules of PNeX Flow are linked into the binary, so none is a user module that
+/// can be removed (upstream `unrecognised-module`).
+pub async fn delete_nodes_path(
     Extension(state): Extension<Arc<WebState>>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, StatusCode> {
-    let lang = super::lng(&params);
+    Path(path): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let Some(NodesPath::Module(module)) = parse_nodes_path(&path) else {
+        return Err(ApiError::not_found("Not Found"));
+    };
+    let registry = registry_of(&state).await?;
+    if module_info(&registry, &module).is_none() {
+        return Err(ApiError::not_found("Module not found"));
+    }
+    Err(ApiError::bad_request("unexpected_error", format!("Unrecognised module: {module}")))
+}
 
-    log::info!("Getting node messages for language: {lang}");
+/// `POST /nodes` (upstream `addModule`): installing a module needs npm and a Node.js module loader,
+/// which PNeX Flow does not have (`docs/architecture/palette.md`).
+pub async fn install_node_module(body: axum::body::Bytes) -> ApiError {
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    if body.get("module").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return ApiError::bad_request("invalid_request", "Invalid request");
+    }
+    ApiError::bad_request("not_supported", "Installing palette modules is not supported by PNeX Flow")
+}
 
-    // Use static_dir from WebState
-    let static_dir = &state.static_dir;
-
-    // Try to load the locale file from the new structure
-    let locale_path = static_dir.join("locales").join(&lang).join("messages.json");
-
-    match tokio::fs::read_to_string(&locale_path).await {
-        Ok(content) => match serde_json::from_str::<Value>(&content) {
-            Ok(json) => Ok(Json(json)),
-            Err(_) => {
-                log::warn!("Invalid JSON in locale file: {}", locale_path.display());
-                get_fallback_node_messages(&state, &lang).await
+/// `GET /icons` (upstream `getNodeIcons`): the icon files of each module.
+pub async fn get_icons(Extension(state): Extension<Arc<WebState>>) -> Json<Value> {
+    let mut result = serde_json::Map::new();
+    let icons_dir = state.static_dir.join("icons");
+    let mut modules = Vec::new();
+    if let Ok(mut entries) = tokio::fs::read_dir(&icons_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if entry.path().is_dir() {
+                modules.push(entry.path());
             }
-        },
-        Err(_) => {
-            log::warn!("Locale file not found: {}", locale_path.display());
-            // If the specific locale isn't found, try fallback strategies
-            get_fallback_node_messages(&state, &lang).await
         }
+    }
+    modules.sort();
+    for dir in modules {
+        let mut icons = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                if entry.path().is_file() {
+                    icons.push(entry.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        icons.sort();
+        result.insert(dir.file_name().unwrap_or_default().to_string_lossy().into_owned(), json!(icons));
+    }
+    Json(Value::Object(result))
+}
+
+/// Upstream `ui.icon`: the icon of a module, or the default node icon.
+async fn icon_response(state: &WebState, module: &str, icon: &str) -> Response {
+    let path = (!icon.contains('/') && !icon.contains('\\'))
+        .then(|| super::safe_join(&state.static_dir.join("icons"), &format!("{module}/{icon}")))
+        .flatten();
+    if let Some(path) = path
+        && let Ok(content) = tokio::fs::read(&path).await
+    {
+        return ([(header::CONTENT_TYPE, mime_of(&path))], content).into_response();
+    }
+    let default = state.static_dir.join("red/images/icons/arrow-in.svg");
+    match tokio::fs::read(&default).await {
+        Ok(content) => ([(header::CONTENT_TYPE, "image/svg+xml".to_owned())], content).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-/// Get node set info
-pub async fn get_node_set(
+/// `GET /icons/:module/:icon`
+pub async fn get_icon_file(
     Extension(state): Extension<Arc<WebState>>,
-    Path((module_name, set_name)): Path<(String, String)>,
-) -> Result<Json<Value>, StatusCode> {
-    let registry_guard = state.registry.read().await;
-    if let Some(registry) = registry_guard.as_ref() {
-        // Lookup node set info from registry
-        for meta_node in registry.all().values() {
-            if meta_node.module == module_name {
-                let node_set = serde_json::json!({
-                    "id": format!("{}/{}", module_name, set_name),
-                    "module": module_name,
-                    "set": set_name,
-                    "enabled": true,
-                    "nodes": [meta_node.type_]
-                });
-                return Ok(Json(node_set));
-            }
-        }
-    }
-
-    Err(StatusCode::NOT_FOUND)
+    Path((module, icon)): Path<(String, String)>,
+) -> Response {
+    icon_response(&state, &module, &icon).await
 }
 
-/// Enable/disable node set
-pub async fn toggle_node_set(
-    Extension(_state): Extension<Arc<WebState>>,
-    Path((_module_name, _set_name)): Path<(String, String)>,
-    Json(_payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
-    // Node set enable/disable is now managed by registry, just return unimplemented status here
-    Err(StatusCode::NOT_IMPLEMENTED)
-}
-
-/// Get node set messages
-pub async fn get_node_set_messages(
+/// `GET /icons/:scope/:module/:icon`
+pub async fn get_scoped_icon_file(
     Extension(state): Extension<Arc<WebState>>,
-    Path((module_name, set_name)): Path<(String, String)>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, StatusCode> {
-    let lang = super::lng(&params);
-
-    log::info!("Getting node set messages for {module_name}/{set_name} in language: {lang}");
-
-    // Use static_dir from WebState
-    let static_dir = &state.static_dir;
-
-    // Try to load the locale file from the new structure
-    let locale_path = static_dir.join("locales").join(&lang).join("messages.json");
-
-    match tokio::fs::read_to_string(&locale_path).await {
-        Ok(content) => match serde_json::from_str::<Value>(&content) {
-            Ok(full_locale) => {
-                // Look for the specific namespace in the locale data
-                // Try different namespace formats: module_name, set_name, or the combination
-                let formatted_slash = format!("{module_name}/{set_name}");
-                let formatted_underscore = format!("{module_name}_{set_name}");
-                let possible_keys = vec![&module_name, &set_name, &formatted_slash, &formatted_underscore];
-
-                for key in possible_keys {
-                    if let Some(namespace_data) = full_locale.get(key) {
-                        return Ok(Json(namespace_data.clone()));
-                    }
-                }
-
-                // If no specific namespace found, return empty object
-                Ok(Json(serde_json::json!({})))
-            }
-            Err(_) => {
-                log::warn!("Invalid JSON in locale file: {}", locale_path.display());
-                get_fallback_node_set_messages(&state, &module_name, &set_name, &lang).await
-            }
-        },
-        Err(_) => {
-            log::warn!("Locale file not found: {}", locale_path.display());
-            // If the specific locale isn't found, try fallback strategies
-            get_fallback_node_set_messages(&state, &module_name, &set_name, &lang).await
-        }
-    }
+    Path((scope, module, icon)): Path<(String, String, String)>,
+) -> Response {
+    icon_response(&state, &format!("{scope}/{module}"), &icon).await
 }
 
-/// Get fallback node messages with fallback strategies
-async fn get_fallback_node_messages(state: &WebState, requested_lang: &str) -> Result<Json<Value>, StatusCode> {
-    let static_dir = &state.static_dir;
-
-    // Strategy 1: Try primary language (e.g., 'en' for 'en-US')
-    if requested_lang.contains('-') {
-        let primary_lang = requested_lang.split('-').next().unwrap();
-        let primary_path = static_dir.join("locales").join(primary_lang).join("messages.json");
-
-        if let Ok(content) = tokio::fs::read_to_string(&primary_path).await
-            && let Ok(json) = serde_json::from_str::<Value>(&content)
-        {
-            return Ok(Json(json));
-        }
+/// `GET /resources/<module>/<path>` (upstream `ui.moduleResource`): a file of the `resources`
+/// directory of a registered module. A path that leaves it is not found.
+pub async fn get_module_resource(Extension(state): Extension<Arc<WebState>>, Path(path): Path<String>) -> Response {
+    let parts: Vec<&str> = path.splitn(if path.starts_with('@') { 3 } else { 2 }, '/').collect();
+    let (module, rest) = match parts.as_slice() {
+        [scope, name, rest] if scope.starts_with('@') => (format!("{scope}/{name}"), *rest),
+        [name, rest] if !name.starts_with('@') => ((*name).to_owned(), *rest),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let registered = match state.registry.read().await.as_ref() {
+        Some(registry) => registry.all().values().any(|m| m.module == module),
+        None => false,
+    };
+    let Some(file) = registered
+        .then(|| super::safe_join(&state.static_dir.join("nodes").join(&module).join("resources"), rest))
+        .flatten()
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(&file).await {
+        Ok(content) => ([(header::CONTENT_TYPE, mime_of(&file))], content).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
-
-    // Strategy 2: Try en-US as ultimate fallback
-    if requested_lang != "en-US" {
-        let en_us_path = static_dir.join("locales/en-US/messages.json");
-        if let Ok(content) = tokio::fs::read_to_string(&en_us_path).await
-            && let Ok(json) = serde_json::from_str::<Value>(&content)
-        {
-            return Ok(Json(json));
-        }
-    }
-
-    // Strategy 3: Return hardcoded fallback
-    Ok(Json(get_hardcoded_fallback_node_messages()))
-}
-
-/// Get fallback node set messages with fallback strategies  
-async fn get_fallback_node_set_messages(
-    state: &WebState,
-    module_name: &str,
-    set_name: &str,
-    requested_lang: &str,
-) -> Result<Json<Value>, StatusCode> {
-    let static_dir = &state.static_dir;
-
-    // Strategy 1: Try primary language (e.g., 'en' for 'en-US')
-    if requested_lang.contains('-') {
-        let primary_lang = requested_lang.split('-').next().unwrap();
-        let primary_path = static_dir.join("locales").join(primary_lang).join("messages.json");
-
-        if let Ok(content) = tokio::fs::read_to_string(&primary_path).await
-            && let Ok(full_locale) = serde_json::from_str::<Value>(&content)
-        {
-            // Look for the specific namespace in the locale data
-            let formatted_slash = format!("{module_name}/{set_name}");
-            let formatted_underscore = format!("{module_name}_{set_name}");
-            let possible_keys = vec![module_name, set_name, &formatted_slash, &formatted_underscore];
-
-            for key in possible_keys {
-                if let Some(namespace_data) = full_locale.get(key) {
-                    return Ok(Json(namespace_data.clone()));
-                }
-            }
-        }
-    }
-
-    // Strategy 2: Try en-US as ultimate fallback
-    if requested_lang != "en-US" {
-        let en_us_path = static_dir.join("locales/en-US/messages.json");
-        if let Ok(content) = tokio::fs::read_to_string(&en_us_path).await
-            && let Ok(full_locale) = serde_json::from_str::<Value>(&content)
-        {
-            let formatted_slash = format!("{module_name}/{set_name}");
-            let formatted_underscore = format!("{module_name}_{set_name}");
-            let possible_keys = vec![module_name, set_name, &formatted_slash, &formatted_underscore];
-
-            for key in possible_keys {
-                if let Some(namespace_data) = full_locale.get(key) {
-                    return Ok(Json(namespace_data.clone()));
-                }
-            }
-        }
-    }
-
-    // Strategy 3: Return hardcoded fallback
-    Ok(Json(get_hardcoded_fallback_node_set_messages(module_name, set_name)))
-}
-
-/// Get hardcoded fallback node messages for when files aren't available
-fn get_hardcoded_fallback_node_messages() -> Value {
-    serde_json::json!({
-        "node-red": {
-            "common": {
-                "label": {
-                    "name": "Name",
-                    "input": "Input",
-                    "output": "Output",
-                    "payload": "Payload",
-                    "topic": "Topic"
-                },
-                "status": {
-                    "connected": "connected",
-                    "disconnected": "disconnected"
-                }
-            },
-            "inject": {
-                "inject": "inject",
-                "label": {
-                    "repeat": "repeat",
-                    "payload": "payload",
-                    "topic": "topic"
-                }
-            },
-            "debug": {
-                "output": "output",
-                "label": {
-                    "name": "name"
-                }
-            }
-        }
-    })
-}
-
-/// Get hardcoded fallback node set messages
-fn get_hardcoded_fallback_node_set_messages(module_name: &str, set_name: &str) -> Value {
-    serde_json::json!({
-        format!("{}/{}", module_name, set_name): {
-            "help": "Help text for this node set",
-            "label": "Node Set Label",
-            "description": "Node set description"
-        }
-    })
 }
 
 /// `GET /udp-ports/:id`: the ports `udp in` nodes listen on (upstream `32-udp.js`).
@@ -587,14 +483,21 @@ pub async fn get_udp_ports() -> axum::Json<Vec<String>> {
 }
 
 #[cfg(test)]
-mod serial_plugin_palette_tests {
-    use super::extract_node_html_with_module;
+mod tests {
+    use super::*;
 
     #[test]
-    fn static_plugin_editor_html_uses_plugin_module_marker() {
-        let mut output = String::new();
-        extract_node_html_with_module("<script></script>", "node-red-node-serialport", &mut output);
-        assert!(output.starts_with("<!-- --- [red-module:node-red-node-serialport] --- -->"));
-        assert!(output.contains("<script></script>"));
+    fn nodes_paths_follow_the_upstream_routes() {
+        assert_eq!(parse_nodes_path("messages"), Some(NodesPath::Catalogs));
+        assert_eq!(parse_nodes_path("module"), Some(NodesPath::Module("module".into())));
+        assert_eq!(parse_nodes_path("@scope/module"), Some(NodesPath::Module("@scope/module".into())));
+        assert_eq!(parse_nodes_path("module/set"), Some(NodesPath::Set("module/set".into())));
+        assert_eq!(parse_nodes_path("@scope/module/set"), Some(NodesPath::Set("@scope/module/set".into())));
+        assert_eq!(parse_nodes_path("module/set/messages"), Some(NodesPath::Catalog("module/set".into())));
+        assert_eq!(
+            parse_nodes_path("@scope/module/set/messages"),
+            Some(NodesPath::Catalog("@scope/module/set".into()))
+        );
+        assert_eq!(parse_nodes_path("a/b/c/d"), None);
     }
 }

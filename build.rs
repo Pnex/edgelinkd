@@ -445,12 +445,14 @@ fn copy_node_red_locales(static_dir: &Path) -> Result<(), Box<dyn std::error::Er
                         let dest_category_dir = dest_lang_dir.join(category_name);
                         std::fs::create_dir_all(&dest_category_dir)?;
 
-                        // Copy all JSON files in this category
+                        // Copy the JSON catalogs and the HTML help of the nodes in this category
                         for category_entry in std::fs::read_dir(&category_path)? {
                             let category_entry = category_entry?;
                             let src_file = category_entry.path();
 
-                            if src_file.is_file() && src_file.extension().is_some_and(|ext| ext == "json") {
+                            if src_file.is_file()
+                                && src_file.extension().is_some_and(|ext| ext == "json" || ext == "html")
+                            {
                                 let dest_file = dest_category_dir.join(category_entry.file_name());
                                 std::fs::copy(&src_file, &dest_file)?;
                             }

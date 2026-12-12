@@ -2,16 +2,13 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use pnex_flow_web::{WebServer, models::RedSystemSettings};
+use pnex_flow_web::WebServer;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 fn server(editor: &str) -> WebServer {
-    let mut settings = serde_json::to_value(RedSystemSettings::default()).unwrap();
-    settings["editorTheme"]["codeEditor"]["lib"] = editor.into();
-    let cfg = config::Config::try_from(&json!({"web": settings})).unwrap();
-    RedSystemSettings::load(&cfg).expect("valid editor settings");
+    let cfg = config::Config::try_from(&json!({"web": {"editorTheme": {"codeEditor": {"lib": editor}}}})).unwrap();
     WebServer::new(concat!(env!("CARGO_MANIFEST_DIR"), "/public"), CancellationToken::new(), &cfg)
 }
 
@@ -59,11 +56,23 @@ async fn admin_api_does_not_grant_cross_origin_access_by_default() {
 
 #[tokio::test]
 async fn editor_bootstrap_matches_advertised_library() {
+    use pnex_flow_core::runtime::{engine::Engine, registry::RegistryBuilder};
+
     for (requested, effective) in [("monaco", "monaco"), ("ace", "ace"), ("basic", "basic"), ("unknown", "basic")] {
-        let router = server(requested).router();
+        // Without a runtime the editor page is not served (upstream `ensureRuntimeStarted`).
+        let response =
+            server(requested).router().oneshot(Request::get("/").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let registry = RegistryBuilder::new().with_builtins().build().unwrap();
+        let engine = Engine::with_json(&registry, json!([]), None).unwrap();
+        let router = server(requested)
+            .with_engine(std::sync::Arc::new(tokio::sync::RwLock::new(engine)), CancellationToken::new())
+            .await
+            .router();
         let response = router.clone().oneshot(Request::get("/settings").body(Body::empty()).unwrap()).await.unwrap();
         let settings: Value = serde_json::from_slice(&to_bytes(response.into_body(), 16384).await.unwrap()).unwrap();
-        assert_eq!(settings["editorTheme"]["codeEditor"]["lib"], effective);
+        assert_eq!(settings["codeEditor"]["lib"], effective);
         assert_eq!(settings["editorTheme"]["schemes"], json!(["light", "dark"]));
 
         let response = router.clone().oneshot(Request::get("/theme").body(Body::empty()).unwrap()).await.unwrap();
@@ -102,7 +111,7 @@ async fn file_routes_refuse_path_traversal() {
         format!("/core/{up}etc%2Fpasswd"),
         format!("/debug/view/{up}etc%2Fpasswd"),
         format!("/icons/{up}etc/passwd"),
-        format!("/library/{up}etc/passwd"),
+        format!("/library/local/flows/{up}etc/passwd"),
         format!("/locales/editor?lng={up}etc"),
     ] {
         let response = router.clone().oneshot(Request::get(&uri).body(Body::empty()).unwrap()).await.unwrap();
@@ -111,7 +120,7 @@ async fn file_routes_refuse_path_traversal() {
     }
     let response = router
         .oneshot(
-            Request::post(format!("/library/flows/{up}tmp%2Fpnex-flow-traversal"))
+            Request::post(format!("/library/local/flows/{up}tmp%2Fpnex-flow-traversal"))
                 .header("content-type", "application/json")
                 .body(Body::from("{}"))
                 .unwrap(),
@@ -151,7 +160,11 @@ async fn deploy_keeps_credentials_out_of_the_flows() {
          "credentials": {"user": "alice", "password": "secret"}}
     ]});
     let deploy = |body: Value| {
-        Request::post("/flows").header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()
+        Request::post("/flows")
+            .header("content-type", "application/json")
+            .header("Node-RED-API-Version", "v2")
+            .body(Body::from(body.to_string()))
+            .unwrap()
     };
     let response = router.clone().oneshot(deploy(flows)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);

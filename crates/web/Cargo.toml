@@ -6,7 +6,7 @@ build = "build.rs"
 
 [dependencies]
 inventory.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["original-uri"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6.8", features = ["fs", "cors"] }
 
@@ -22,5 +22,6 @@ anyhow = { workspace = true }
 sha2 = { workspace = true }
 tokio-tungstenite = { workspace = true, optional = true, features = ["rustls-tls-native-roots"] }
 config = { workspace = true }
+mime_guess = { workspace = true }
 
 pnex-flow-core = { path = "../core" }

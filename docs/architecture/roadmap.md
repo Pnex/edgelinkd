@@ -34,7 +34,7 @@ flowchart LR
 |---|---|---|
 | Compatibility | Node-RED upgrade, serial test on a device | `compatibility.md` §7 |
 | UI | serve the App from the binary, port the pnex-rust flow editor | `ui.md` §7 |
-| Palette | enable/disable of compiled-in modules | `palette.md` |
+| Palette | Node set names of the Plug-ins | `palette.md` §7 |
 | Licensing | legal check | `licensing.md` §6 |
 
 ## 4. Open choices for the user

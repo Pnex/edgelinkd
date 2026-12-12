@@ -87,6 +87,30 @@ pub struct CommsManager {
     pub broadcast_tx: broadcast::Sender<String>,
     /// Active connections
     pub connections: Arc<RwLock<HashMap<String, ConnectionInfo>>>,
+    /// The retained messages by topic, sent to a connection when it subscribes to a matching topic
+    /// (upstream `runtime/lib/api/comms.js`).
+    pub retained: Arc<RwLock<HashMap<String, Value>>>,
+}
+
+/// Upstream subscription matching: `+` matches one topic level, a trailing `/#` matches the topic
+/// and all its sub-topics.
+pub fn topic_matches(subscription: &str, topic: &str) -> bool {
+    if subscription == topic {
+        return true;
+    }
+    let (pattern, multi) = match subscription.strip_suffix("/#") {
+        Some(prefix) => (prefix, true),
+        None => (subscription, false),
+    };
+    let mut levels = topic.split('/');
+    for part in pattern.split('/') {
+        match levels.next() {
+            Some(level) if part == "+" && !level.is_empty() => {}
+            Some(level) if part == level => {}
+            _ => return false,
+        }
+    }
+    multi || levels.next().is_none()
 }
 
 /// Connection information
@@ -166,7 +190,7 @@ impl CommsManager {
     }
     pub fn new() -> Self {
         let (broadcast_tx, _) = broadcast::channel(1000);
-        Self { broadcast_tx, connections: Arc::new(RwLock::new(HashMap::new())) }
+        Self { broadcast_tx, connections: Arc::new(RwLock::new(HashMap::new())), retained: Default::default() }
     }
 
     /// Create a single Node-RED message
@@ -248,9 +272,7 @@ impl CommsManager {
         let connections = self.connections.read().await;
         for connection in connections.values() {
             let subscriptions = connection.subscriptions.read().await;
-            if subscriptions.contains(topic)
-                || subscriptions.contains(&format!("{}/#", topic.split('/').next().unwrap_or("")))
-            {
+            if subscriptions.iter().any(|sub| topic_matches(sub, topic)) {
                 let _ = connection.tx.send(message_str.clone());
             }
         }
@@ -264,10 +286,37 @@ impl CommsManager {
         let connections = self.connections.read().await;
         for connection in connections.values() {
             let subscriptions = connection.subscriptions.read().await;
-            if subscriptions.contains(sub_topic) {
+            if subscriptions.contains(sub_topic) || subscriptions.iter().any(|sub| topic_matches(sub, rep_topic)) {
                 let _ = connection.tx.send(message_str.clone());
             }
         }
+    }
+
+    /// Send a message and keep it for the connections that subscribe later (upstream
+    /// `publish(topic, data, retain)`). Without `retain`, a retained message of the topic is
+    /// dropped.
+    pub async fn publish(&self, topic: &str, data: &Value, retain: bool) {
+        {
+            let mut retained = self.retained.write().await;
+            if retain {
+                retained.insert(topic.to_owned(), data.clone());
+            } else {
+                retained.remove(topic);
+            }
+        }
+        self.send_to_topic(topic, data).await;
+    }
+
+    /// The retained messages that match a subscription.
+    pub async fn retained_for(&self, subscription: &str) -> Vec<NodeRedMessage> {
+        let retained = self.retained.read().await;
+        let mut messages: Vec<NodeRedMessage> = retained
+            .iter()
+            .filter(|(topic, _)| topic_matches(subscription, topic))
+            .map(|(topic, data)| Self::create_message(topic, data))
+            .collect();
+        messages.sort_by(|a, b| a.topic.cmp(&b.topic));
+        messages
     }
 
     /// Send a single message to a connection
@@ -291,9 +340,7 @@ impl CommsManager {
         let connections = self.connections.read().await;
         for connection in connections.values() {
             let subscriptions = connection.subscriptions.read().await;
-            if subscriptions.contains(topic)
-                || subscriptions.contains(&format!("{}/#", topic.split('/').next().unwrap_or("")))
-            {
+            if subscriptions.iter().any(|sub| topic_matches(sub, topic)) {
                 let _ = connection.tx.send(message_str.clone());
             }
         }
@@ -314,31 +361,6 @@ impl CommsManager {
     pub async fn broadcast_batch(&self, batch: &NodeRedMessageBatch) {
         let message_str = Self::serialize_batch(batch);
         let _ = self.broadcast_tx.send(message_str);
-    }
-
-    /// Send heartbeat message to all connections
-    pub async fn send_heartbeat(&self) {
-        let heartbeat_data = serde_json::json!(chrono::Utc::now().timestamp_millis());
-        self.broadcast_message("hb", &heartbeat_data).await;
-    }
-    /// Start heartbeat task
-    pub async fn start_heartbeat_task(&self, cancel_token: tokio_util::sync::CancellationToken) {
-        let comms_manager = self.clone();
-        tokio::spawn(async move {
-            let mut interval = interval(Duration::from_secs(15)); // Send heartbeat every 15 seconds
-
-            loop {
-                tokio::select! {
-                    _ = interval.tick() => {
-                        comms_manager.send_heartbeat().await;
-                    }
-                    _ = cancel_token.cancelled() => {
-                        log::debug!("UI Heartbeat task shutting down...");
-                        break;
-                    }
-                }
-            }
-        });
     }
 
     /// Start debug message listener task
@@ -438,7 +460,17 @@ impl CommsManager {
 
     /// Send node status update
     pub async fn send_node_status_json(&self, node_id: &str, status_json: serde_json::Value) {
-        self.send_raw_json("status/#", &format!("status/{node_id}"), status_json).await;
+        let topic = format!("status/{node_id}");
+        let empty = ["text", "fill", "shape"].iter().all(|k| status_json.get(k).is_none_or(Value::is_null));
+        {
+            let mut retained = self.retained.write().await;
+            if empty {
+                retained.remove(&topic);
+            } else {
+                retained.insert(topic.clone(), status_json.clone());
+            }
+        }
+        self.send_raw_json("status/#", &topic, status_json).await;
     }
 
     /// Send notification message
@@ -458,34 +490,7 @@ impl CommsManager {
             "revision": revision,
         });
 
-        self.send_to_topic("notification/runtime-deploy", &deploy_data).await;
-    }
-
-    /// Send runtime deploy initial data
-    pub async fn send_runtime_deploy_initial(
-        &self,
-        connection_id: &str,
-        engine: Option<&pnex_flow_core::runtime::engine::Engine>,
-    ) {
-        let revision = if let Some(engine) = engine { Some(engine.flows_rev().await) } else { None };
-
-        let deploy_data = serde_json::json!({
-            "revision": revision
-        });
-
-        // Send runtime state and deploy info as batch
-        let batch = vec![
-            Self::create_message(
-                "notification/runtime-state",
-                &serde_json::json!({
-                    "state": "start",
-                    "deploy": true
-                }),
-            ),
-            Self::create_message("notification/runtime-deploy", &deploy_data),
-        ];
-
-        self.send_to_connection(connection_id, "batch", &serde_json::json!(batch)).await;
+        self.publish("notification/runtime-deploy", &deploy_data, true).await;
     }
 }
 
@@ -518,9 +523,23 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
     let tx_clone = tx.clone();
     let connection_id_clone = connection_id.clone();
     let broadcast_cancel_token = cancel_token.clone();
+    // Upstream `webSocketKeepAliveTime`: a heartbeat when nothing was sent for that time.
+    let keep_alive = Duration::from_millis(state.settings.keep_alive_ms().max(1));
     let broadcast_task = tokio::spawn(async move {
+        let mut heartbeat = interval(keep_alive);
+        heartbeat.tick().await;
+        let mut last_sent = tokio::time::Instant::now();
         loop {
             tokio::select! {
+                _ = heartbeat.tick() => {
+                    if last_sent.elapsed() >= keep_alive {
+                        let batch = vec![CommsManager::create_message("hb", &serde_json::json!(chrono::Utc::now().timestamp_millis()))];
+                        if sender.send(axum::extract::ws::Message::Text(CommsManager::serialize_batch(&batch).into())).await.is_err() {
+                            break;
+                        }
+                        last_sent = tokio::time::Instant::now();
+                    }
+                }
                 msg_result = rx.recv() => {
                     match msg_result {
                         Ok(msg) => {
@@ -528,6 +547,7 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
                                 log::error!("Failed to send WebSocket message: {e}");
                                 break;
                             }
+                            last_sent = tokio::time::Instant::now();
                         }
                         Err(_) => {
                             log::debug!("WebSocket broadcast channel closed for connection: {connection_id_clone}");
@@ -604,16 +624,6 @@ async fn handle_websocket(socket: WebSocket, state: Arc<WebState>) {
         log::info!("WebSocket message task ended for connection: {connection_id_clone}");
     });
 
-    // Send initial connection confirmation (Node-RED auth format)
-    let welcome_msg = serde_json::json!({
-        "auth": "required",
-        "version": env!("NODE_RED_VERSION")
-    });
-
-    if let Err(e) = tx.send(welcome_msg.to_string()) {
-        log::error!("Failed to send welcome message: {e}");
-    }
-
     // Wait for tasks to complete
     tokio::select! {
         _ = broadcast_task => {},
@@ -642,50 +652,37 @@ async fn handle_websocket_message(
         // Add to connection's subscription list
         comms_manager.subscribe(connection_id, topic).await;
 
-        // Send initial data according to the subscribed topic (Node-RED compatible format)
-        match topic {
-            "debug" => {
-                // Debug topic doesn't send initial data
+        // The retained messages that match the subscription (upstream `comms.subscribe`). The
+        // state and the revision of the flows come from the engine until a deploy retains them.
+        let mut messages = comms_manager.retained_for(topic).await;
+        for (retained_topic, data) in [
+            (
+                "notification/runtime-state",
+                engine.map(|e| {
+                    if e.is_running() {
+                        serde_json::json!({"state": "start", "deploy": true})
+                    } else {
+                        serde_json::json!({"state": "stop"})
+                    }
+                }),
+            ),
+            (
+                "notification/runtime-deploy",
+                match engine {
+                    Some(engine) => Some(serde_json::json!({"revision": engine.flows_rev().await})),
+                    None => None,
+                },
+            ),
+        ] {
+            if let Some(data) = data
+                && topic_matches(topic, retained_topic)
+                && !messages.iter().any(|m| m.topic == retained_topic)
+            {
+                messages.push(CommsManager::create_message(retained_topic, &data));
             }
-            topic if topic.starts_with("status/") => {
-                // Send status info initialization
-                let status_init_data = serde_json::json!({
-                    "type": "status",
-                    "status": {}
-                });
-                let status_batch = vec![CommsManager::create_message(topic, &status_init_data)];
-                let _ = tx.send(CommsManager::serialize_batch(&status_batch));
-            }
-            "notification/#" => {
-                // Send runtime deploy notification with revision
-                let revision = if let Some(engine) = engine { Some(engine.flows_rev().await) } else { None };
-                let deploy_data = serde_json::json!({
-                    "revision": revision
-                });
-
-                // Send runtime state and deploy info as batch
-                let batch = vec![
-                    CommsManager::create_message(
-                        "notification/runtime-state",
-                        &serde_json::json!({
-                            "state": "start",
-                            "deploy": true
-                        }),
-                    ),
-                    CommsManager::create_message("notification/runtime-deploy", &deploy_data),
-                ];
-                let _ = tx.send(CommsManager::serialize_batch(&batch));
-            }
-            "notification/runtime-deploy" => {
-                // Send deploy notification for notification/# wildcard
-                let revision = if let Some(engine) = engine { Some(engine.flows_rev().await) } else { None };
-                // Send deploy notification (success = true)
-                comms_manager.send_deploy_notification(true, revision.as_deref()).await;
-            }
-            topic if topic.starts_with("notification/") => {
-                // Other notification topics - no initial data needed
-            }
-            _ => {}
+        }
+        if !messages.is_empty() {
+            let _ = tx.send(CommsManager::serialize_batch(&messages));
         }
     }
 

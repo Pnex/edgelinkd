@@ -28,6 +28,7 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Upstream**: the pinned Node-RED checkout `3rd-party/node-red`. It is the behaviour reference.
 - **Spec test**: one upstream mocha `it()` test, ported to pytest in `tests/`.
 - **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
+- **Node set**: a group of Node types of one module, `<module>/<set>`. The Admin API enables and disables Node sets (`palette.md`).
 - **Hook**: a handler that the runtime calls at one point of the Msg path, as Upstream `RED.hooks` (`crates/core/src/runtime/hooks.rs`).
 - **Node-RED log**: the log of the Nodes and of the Engine, filtered by the `logging` settings, as Upstream `@node-red/util/lib/log.js` (`crates/core/src/runtime/red_log.rs`).
 

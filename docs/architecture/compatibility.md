@@ -91,7 +91,9 @@ Known Out-of-scope features:
 | Feature | Behaviour |
 |---|---|
 | Third-party login (`POST /auth/token`) | HTTP 501, `error: "not_supported"` |
-| Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 501 (`palette.md`) |
+| Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 400 (`palette.md`) |
+| Node-RED plugins and theme plugins (Node.js modules) | `GET /plugins` gives an empty list |
+| `web.adminAuth`, `web.httpNodeAuth`, `web.https` | `NotSupported` at start: the web server has no authentication and no TLS |
 | Serial CTS/DSR output control | configuration error at deploy |
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
 | Node modules written in JavaScript (`RED.nodes.registerType`) | no loader. Node types are Rust and register at build time (D5) |
@@ -114,7 +116,13 @@ Environment variables of type `cred` read the credentials of their owner: `crede
 
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
-Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
+Admin API settings: the `[web]` table holds the Node-RED settings of the Admin API, with their Node-RED names. The server reads `httpAdminRoot` (`false` removes the Admin API), `httpNodeRoot`, `disableEditor`, `httpAdminCors`, `apiMaxLength`, `webSocketKeepAliveTime`, `diagnostics`, `runtimeState`, `editorTheme`, `paletteCategories`, `flowFilePretty`, `externalModules` and `nodeDefaults`. `editorTheme` is the Upstream theme (`editor/theme.js`). `editorTheme.codeEditor.lib` can be `monaco`, `ace` or `basic` (other values give `basic`). `editorTheme.schemes` can hold `light` and `dark`: both by default.
+
+Admin API files in the user directory, as Upstream: `.config.nodes.json` (Node set states, `palette.md`), `.config.users.json` (the settings of the Editor user) and `lib/<type>/` (the `local` library). A library path that leaves `lib/<type>/` gives HTTP 403.
+
+Admin API deploy: `POST /flows` with `Node-RED-API-Version: v2` and a `rev` that is not the current revision gives HTTP 409, `version_mismatch`. One deploy runs at a time. An error gives HTTP 400 with `{code, message}`.
+
+The Spec tests of the Admin API are in `tests/editor_api/`. Each test starts the `pnex-flow` binary with a new user directory. Then it sends HTTP and websocket requests (`tests/editor_api/__init__.py`).
 
 The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":[...]}` (`tests/PYTHON-BUFFER-BRIDGE.md`).
 
@@ -123,5 +131,5 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Upgrade to the latest Node-RED release (D12): see `roadmap.md`.
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
-- Admin API context routes (`/context/...`): they return empty data. Connect them to the context manager.
+- Admin authentication (`adminAuth`) and its Spec tests (`editor-api/lib/auth`, the authentication tests of `editor/comms_spec.js`).
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.

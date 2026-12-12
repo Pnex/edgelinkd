@@ -103,7 +103,7 @@ async def _client_case(title):
             if title == "should close on delete":
                 from urllib.request import Request, urlopen
                 def deploy():
-                    request = Request(runtime.replace("ws://", "http://") + "/flows", data=json.dumps({"flows":[{"id":"a","type":"tab"}]}).encode(), headers={"Content-Type":"application/json"}, method="POST")
+                    request = Request(runtime.replace("ws://", "http://") + "/flows", data=json.dumps({"flows":[{"id":"a","type":"tab"}]}).encode(), headers={"Content-Type":"application/json", "Node-RED-API-Version":"v2"}, method="POST")
                     with urlopen(request, timeout=2) as response:
                         assert response.status == 200
                 await asyncio.to_thread(deploy)
@@ -164,7 +164,7 @@ async def _delete_listener():
         async with websockets.connect(url + "/ws") as socket:
             from urllib.request import Request, urlopen
             def deploy():
-                request = Request(url.replace("ws://", "http://") + "/flows", data=json.dumps({"flows":[{"id":"a","type":"tab"}]}).encode(), headers={"Content-Type":"application/json"}, method="POST")
+                request = Request(url.replace("ws://", "http://") + "/flows", data=json.dumps({"flows":[{"id":"a","type":"tab"}]}).encode(), headers={"Content-Type":"application/json", "Node-RED-API-Version":"v2"}, method="POST")
                 with urlopen(request, timeout=2) as response:
                     assert response.status == 200
             await asyncio.to_thread(deploy)
@@ -318,9 +318,10 @@ async def _shared_client_connection(case):
             assert len(active) == 1
             if case.endswith("redeployed"):
                 from urllib.request import Request, urlopen
-                body = json.dumps({"flows": flow, "rev": "1"}).encode()
+                body = json.dumps({"flows": flow}).encode()
                 request = Request(runtime.replace("ws://", "http://") + "/flows", data=body,
-                                  headers={"Content-Type": "application/json"}, method="POST")
+                                  headers={"Content-Type": "application/json", "Node-RED-API-Version": "v2"},
+                                  method="POST")
                 await asyncio.to_thread(lambda: urlopen(request, timeout=2).read())
                 for _ in range(100):
                     if len(active) == 1:
