@@ -20,6 +20,7 @@ inventory::submit! {
     StaticWebHandler {
         type_: "/serialports",
         router: serialport_route,
+        permission: "serial.read",
     }
 }
 

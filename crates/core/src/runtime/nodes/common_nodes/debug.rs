@@ -702,6 +702,7 @@ mod debug_web {
         StaticWebHandler {
             type_: "/debug/{id_str}/{action}",
             router: debug_action_router,
+            permission: "debug.write",
         }
     }
 
@@ -709,6 +710,7 @@ mod debug_web {
         StaticWebHandler {
             type_: "/debug/{action}",
             router: debug_bulk_action_router,
+            permission: "debug.write",
         }
     }
 }

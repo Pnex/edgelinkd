@@ -58,6 +58,8 @@ impl HttpMethod {
 struct HttpInNode {
     base: BaseFlowNodeState,
     config: HttpInNodeConfig,
+    /// Upstream `httpNodeAuth` (or `httpAuth`): basic authentication of the node routes.
+    auth: Option<Arc<crate::web::basic_auth::BasicAuth>>,
 }
 
 impl HttpInNode {
@@ -65,11 +67,16 @@ impl HttpInNode {
         _flow: &Flow,
         state: BaseFlowNodeState,
         config: &RedFlowNodeConfig,
-        _options: Option<&config::Config>,
+        options: Option<&config::Config>,
     ) -> crate::Result<Box<dyn FlowNodeBehavior>> {
         let http_config = HttpInNodeConfig::deserialize(&config.rest)?;
+        let web = options.and_then(|o| o.get::<Value>("web").ok()).unwrap_or(Value::Null);
+        let auth = match web.get("httpNodeRoot") {
+            Some(Value::Bool(false)) => None,
+            _ => crate::web::basic_auth::BasicAuth::from_settings(&web, "httpNodeAuth", Some("httpAuth"))?.map(Arc::new),
+        };
 
-        let node = HttpInNode { base: state, config: http_config };
+        let node = HttpInNode { base: state, config: http_config, auth };
         Ok(Box::new(node))
     }
 }
@@ -279,13 +286,6 @@ impl HttpInNode {
             (full_path.to_string(), None)
         };
 
-        // Check if this request matches our endpoint
-        if !self.path_matches(&path) || !self.method_matches(method) {
-            let response = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
-            let _ = stream.write_all(response.as_bytes()).await;
-            return;
-        }
-
         // Read headers
         let mut headers = Map::new();
         let mut content_length = 0;
@@ -311,6 +311,31 @@ impl HttpInNode {
 
                 headers.insert(key, Value::String(value.to_string()));
             }
+        }
+
+        // Upstream `httpNodeAuth` comes before the routes: an unknown path also needs it.
+        let authorized = match self.auth.clone() {
+            Some(auth) if method != "OPTIONS" => {
+                let header = headers.get("authorization").and_then(Value::as_str).map(str::to_owned);
+                // bcrypt is slow on purpose: keep it off the async workers.
+                tokio::task::spawn_blocking(move || auth.check(header.as_deref())).await.unwrap_or(false)
+            }
+            _ => true,
+        };
+        if !authorized {
+            let response = format!(
+                "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 12\r\n\r\nUnauthorized",
+                crate::web::basic_auth::CHALLENGE
+            );
+            let _ = buf_reader.get_mut().write_all(response.as_bytes()).await;
+            return;
+        }
+
+        // Check if this request matches our endpoint
+        if !self.path_matches(&path) || !self.method_matches(method) {
+            let response = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
+            let _ = buf_reader.get_mut().write_all(response.as_bytes()).await;
+            return;
         }
 
         // Read body if present

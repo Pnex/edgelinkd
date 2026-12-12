@@ -121,6 +121,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc
 webpki-roots = "1"
 httparse = "1"
 md-5 = "0.10"
+# adminAuth, httpNodeAuth, httpStaticAuth: Node-RED stores the passwords as bcrypt hashes.
+bcrypt = { version = "0.19", default-features = false, features = ["std"] }
 mime_guess = "2"
 httpdate = "1"
 tokio-tungstenite = { version = "0.26.2", features = [

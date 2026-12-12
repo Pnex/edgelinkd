@@ -82,7 +82,8 @@ rustls = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
 webpki-roots = { workspace = true, optional = true }
 httparse = { workspace = true, optional = true }
-md-5 = { workspace = true, optional = true }
+md-5.workspace = true
+bcrypt.workspace = true
 mime_guess = { workspace = true, optional = true }
 httpdate = { workspace = true, optional = true }
 axum.workspace = true
@@ -115,8 +116,8 @@ nodes_parser = ["dep:jsonschema", "nodes_xml", "nodes_yaml", "scraper"]
 nodes_storage = ["nodes_storage_watch"]
 nodes_file_encodings = ["dep:encoding_rs"]
 file_encodings_legacy = []
-nodes_mqtt = ["rumqttc", "dep:rustls", "dep:webpki-roots", "dep:md-5"]
-nodes_http = ["tokio/net", "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots", "dep:httparse", "dep:md-5", "dep:mime_guess", "dep:httpdate", "urlencoding"]
+nodes_mqtt = ["rumqttc", "dep:rustls", "dep:webpki-roots"]
+nodes_http = ["tokio/net", "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots", "dep:httparse", "dep:mime_guess", "dep:httpdate", "urlencoding"]
 nodes_tcp = ["tokio/net"]
 nodes_udp = ["tokio/net", "dep:socket2", "dep:if-addrs"]
 nodes_websocket = ["tokio-tungstenite"]

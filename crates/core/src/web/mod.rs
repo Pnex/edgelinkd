@@ -3,6 +3,7 @@ use axum::{Router, routing::MethodRouter};
 use inventory;
 use std::sync::{Arc, Mutex};
 
+pub mod basic_auth;
 pub mod web_state_trait;
 
 /// Descriptor for statically registered web handlers (compile-time).
@@ -10,6 +11,8 @@ pub mod web_state_trait;
 pub struct StaticWebHandler {
     pub type_: &'static str,
     pub router: fn() -> MethodRouter,
+    /// The permission of the route with `adminAuth` (upstream `RED.auth.needsPermission`).
+    pub permission: &'static str,
 }
 
 /// Locale file contributed by a statically linked node plugin.
@@ -24,6 +27,8 @@ pub struct StaticNodeLocale {
 pub struct WebHandlerDescriptor {
     pub path: String,
     pub router: MethodRouter,
+    /// The permission of the route with `adminAuth` (upstream `RED.auth.needsPermission`).
+    pub permission: &'static str,
 }
 
 inventory::collect!(StaticWebHandler);
@@ -52,8 +57,11 @@ impl WebHandlerRegistry {
     fn register_static_handlers(&mut self) {
         log::info!("Collecting static HTTP request handlers...");
         for static_handler in inventory::iter::<StaticWebHandler> {
-            let desc =
-                WebHandlerDescriptor { path: static_handler.type_.to_string(), router: (static_handler.router)() };
+            let desc = WebHandlerDescriptor {
+                path: static_handler.type_.to_string(),
+                router: (static_handler.router)(),
+                permission: static_handler.permission,
+            };
             log::info!("  - {}", desc.path);
             self.register_route(desc);
         }

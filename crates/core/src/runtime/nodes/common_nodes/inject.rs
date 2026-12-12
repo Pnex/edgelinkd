@@ -318,6 +318,7 @@ mod inject_web {
             type_: "/inject/{node_id_str}",
             // Handler is registered with Extension extractor for Arc<dyn WebStateCore>
             router: _inject_post_router,
+            permission: "inject.write",
         }
     }
 }
