@@ -556,6 +556,91 @@
                 "api/editor/ui",
                 "editor_api/test_editor_ui.py",
                 "test/unit/@node-red/editor-api/lib/editor/ui_spec.js"
+            ],
+            [
+                "api/editor/projects",
+                "editor_api/test_editor_projects.py",
+                "test/unit/@node-red/editor-api/lib/editor/projects_spec.js"
+            ]
+        ]
+    },
+    {
+        "category": "storage",
+        "nodes": [
+            [
+                "storage/index",
+                "runtime/storage/test_storage_index.py",
+                "test/unit/@node-red/runtime/lib/storage/index_spec.js"
+            ],
+            [
+                "storage/localfilesystem",
+                "runtime/storage/test_localfilesystem.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/index_spec.js"
+            ],
+            [
+                "storage/localfilesystem/library",
+                "runtime/storage/test_library.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/library_spec.js"
+            ],
+            [
+                "storage/localfilesystem/sessions",
+                "runtime/storage/test_sessions.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/sessions_spec.js"
+            ],
+            [
+                "storage/localfilesystem/settings",
+                "runtime/storage/test_settings.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/settings_spec.js"
+            ],
+            [
+                "storage/localfilesystem/util",
+                "runtime/storage/test_util.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/util_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/Project",
+                "runtime/storage/projects/test_project.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/Project_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/defaultFileSet",
+                "runtime/storage/projects/test_default_file_set.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/defaultFileSet_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/index",
+                "runtime/storage/projects/test_git_index.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/index_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/git/index",
+                "runtime/storage/projects/test_git_index.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/git/index_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/git/authCache",
+                "runtime/storage/projects/test_auth.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/git/authCache_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/git/authServer",
+                "runtime/storage/projects/test_auth.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/git/authServer_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/git/authWriter",
+                "runtime/storage/projects/test_auth.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/git/authWriter_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/ssh",
+                "runtime/storage/projects/test_ssh.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/ssh/index_spec.js"
+            ],
+            [
+                "storage/localfilesystem/projects/ssh/keygen",
+                "runtime/storage/projects/test_keygen.py",
+                "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/ssh/keygen_spec.js"
             ]
         ]
     }
