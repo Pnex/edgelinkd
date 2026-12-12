@@ -486,17 +486,6 @@ impl CommsManager {
         self.send_raw_json("status/#", &topic, data).await;
     }
 
-    /// Send notification message
-    pub async fn send_notification(&self, level: &str, text: &str) {
-        let notification_data = serde_json::json!({
-            "level": level,
-            "text": text,
-            "timestamp": chrono::Utc::now().timestamp_millis()
-        });
-
-        self.send_to_topic("notification/runtime", &notification_data).await;
-    }
-
     /// Send deploy notification
     pub async fn send_deploy_notification(&self, _success: bool, revision: Option<&str>) {
         let deploy_data = serde_json::json!({

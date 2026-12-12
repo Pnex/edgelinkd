@@ -198,86 +198,20 @@ impl WebState {
             let comms = self.comms.clone();
             let event_cancel_token = cancel_token.clone();
 
+            // Upstream `comms.js` forwards each `runtime-event` as `notification/<id>`. The other
+            // engine events are internal: Node-RED sends nothing for them.
             tokio::spawn(async move {
                 loop {
                     tokio::select! {
-                        result = event_rx.recv() => {
-                            match result {
-                                Ok(event) => {
-                                    log::debug!("Received engine event: {event:?}");
-
-                                    match event {
-                                        EngineEvent::EngineStarted => {
-                                            comms.send_notification("info", "Engine started").await;
-                                        }
-                                        EngineEvent::EngineStopped => {
-                                            comms.send_notification("info", "Engine stopped").await;
-                                        }
-                                        EngineEvent::EngineRestartStarted => {
-                                            comms.send_notification("info", "Engine restart started").await;
-                                        }
-                                        EngineEvent::EngineRestartCompleted => {
-                                            comms.send_notification("success", "Engine restart completed").await;
-                                        }
-                                        EngineEvent::DebugChannelReinitialized => {
-                                            comms
-                                                .send_notification("info", "Debug channel reinitialized - please refresh debug panel")
-                                                .await;
-                                        }
-                                        EngineEvent::FlowDeploymentStarted => {
-                                            comms.send_notification("info", "Flow deployment started").await;
-                                        }
-                                        EngineEvent::FlowDeploymentCompleted => {
-                                            comms.send_notification("success", "Flow deployment completed").await;
-                                        }
-                                        EngineEvent::Custom { event_type, data } if event_type == "runtime-state" => {
-                                            comms.publish("notification/runtime-state", &data, true).await;
-                                        }
-                                        EngineEvent::Custom { event_type, .. } => {
-                                            comms.send_notification("info", &format!("Custom event: {event_type}")).await;
-                                        }
-                                    }
-                                }
-                                Err(_) => {
-                                    log::debug!("Engine event channel closed");
-                                    break;
-                                }
+                        result = event_rx.recv() => match result {
+                            Ok(EngineEvent::Custom { event_type, data }) if event_type == "runtime-state" => {
+                                comms.publish("notification/runtime-state", &data, true).await;
                             }
-                        }
-                        _ = event_cancel_token.cancelled() => {
-                            // Cancellation signal received, wait a short time for Engine to send final events
-                            log::debug!("Cancellation signal received, waiting for final engine events...");
-
-                            // Give Engine some time to send EngineStopped event
-                            let timeout = tokio::time::Duration::from_millis(1000); // 1 second timeout
-                            let mut timeout_timer = tokio::time::interval(timeout);
-                            timeout_timer.tick().await; // Skip the first immediate trigger
-
-                            tokio::select! {
-                                result = event_rx.recv() => {
-                                    match result {
-                                        Ok(EngineEvent::EngineStopped) => {
-                                            log::debug!("Received final EngineStopped event");
-                                            comms.send_notification("info", "Engine stopped").await;
-                                            break;
-                                        }
-                                        Ok(event) => {
-                                            log::debug!("Received final engine event: {event:?}");
-                                            // Handle other events but continue waiting
-                                        }
-                                        Err(_) => {
-                                            log::debug!("Engine event channel closed during shutdown");
-                                            break;
-                                        }
-                                    }
-                                }
-                                _ = timeout_timer.tick() => {
-                                    log::debug!("Timeout waiting for final engine events, shutting down event listener");
-                                    break;
-                                }
-                            }
-                            break;
-                        }
+                            Ok(event) => log::debug!("Received engine event: {event:?}"),
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                            Err(_) => break,
+                        },
+                        _ = event_cancel_token.cancelled() => break,
                     }
                 }
             });
