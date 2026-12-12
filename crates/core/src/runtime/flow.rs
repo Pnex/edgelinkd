@@ -96,6 +96,22 @@ impl Default for FlowSettings {
     }
 }
 
+/// A node that [`Flow::get_node`] finds: a flow node or a config node.
+#[derive(Clone)]
+pub enum NodeRef {
+    Flow(Arc<dyn FlowNodeBehavior>),
+    Config(Arc<dyn GlobalNodeBehavior>),
+}
+
+impl NodeRef {
+    pub fn id(&self) -> ElementId {
+        match self {
+            NodeRef::Flow(node) => node.id(),
+            NodeRef::Config(node) => node.id(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Flow {
     inner: Arc<InnerFlow>,
@@ -753,6 +769,29 @@ impl Flow {
 
     pub fn get_all_flow_nodes(&self) -> Vec<Arc<dyn FlowNodeBehavior>> {
         self.inner.nodes.iter().map(|x| x.value().clone()).collect()
+    }
+
+    /// Upstream `Flow#getNode(id, cancelBubble)`: a node or a config node of the flow, else of the
+    /// parent (the flow of a subflow instance, or all the flows and the global config nodes).
+    pub fn get_node(&self, id: &ElementId, cancel_bubble: bool) -> Option<NodeRef> {
+        if let Some(node) = self.get_node_by_id(id) {
+            return Some(NodeRef::Flow(node));
+        }
+        let config = self.inner.config_nodes.lock().expect("config nodes lock").iter().find(|n| n.id() == *id).cloned();
+        if let Some(config) = config {
+            return Some(NodeRef::Config(config));
+        }
+        if cancel_bubble {
+            return None;
+        }
+        if let Some((_, parent)) = self.subflow_instance_and_parent() {
+            return parent.get_node(id, false);
+        }
+        let engine = self.engine()?;
+        engine
+            .find_flow_node_by_id(id)
+            .map(NodeRef::Flow)
+            .or_else(|| engine.find_global_node_by_id(id).map(NodeRef::Config))
     }
 
     pub fn get_node_by_id(&self, id: &ElementId) -> Option<Arc<dyn FlowNodeBehavior>> {

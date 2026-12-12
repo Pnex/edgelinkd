@@ -26,6 +26,7 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_flows_once, m)?)?;
     m.add_function(wrap_pyfunction!(run_flows_for_once, m)?)?;
     m.add_function(wrap_pyfunction!(redeploy_flows, m)?)?;
+    m.add_function(wrap_pyfunction!(flow_get_node, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_diff_nodes, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_parse_config, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_diff_configs, m)?)?;
@@ -281,6 +282,25 @@ fn run_flows_once<'a>(
             Ok(pyo)
         })
     })
+}
+
+/// Load `flows` and return the id of the node that `Flow#getNode(node_id, cancel_bubble)` of the
+/// flow `flow_id` finds, or `None`.
+#[pyfunction]
+#[pyo3(signature = (flows, flow_id, node_id, cancel_bubble, app_cfg))]
+fn flow_get_node(
+    flows: &Bound<'_, PyAny>,
+    flow_id: &str,
+    node_id: &str,
+    cancel_bubble: bool,
+    app_cfg: &Bound<'_, PyAny>,
+) -> PyResult<Option<String>> {
+    let engine = build_engine_only(flows, app_cfg)?;
+    let bad_id = |id: &str| PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("bad node id: {id}"));
+    let flow_id: ElementId = flow_id.parse().map_err(|_| bad_id(flow_id))?;
+    let node_id: ElementId = node_id.parse().map_err(|_| bad_id(node_id))?;
+    let flow = engine.get_flow(&flow_id).ok_or_else(|| bad_id("flow"))?;
+    Ok(flow.get_node(&node_id, cancel_bubble).map(|node| node.id().to_string()))
 }
 
 /// Start `flows`, wait `wait_seconds`, deploy `new_flows`, wait again, then stop the engine. The

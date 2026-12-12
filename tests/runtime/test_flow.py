@@ -14,8 +14,10 @@ The process environment of upstream (`getSetting: v => process.env[v]`) is the g
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
 Not ported, because PNeX Flow does not have the feature yet:
-- the internal `Flow#getNode` and `Flow#send` API, which has no form in a flow;
+- `Flow#send` (`sends a message - no cloning`, `- cloning`, `sends multiple messages`): the send events
+  come with the message hooks;
 - the message hooks (`RED.hooks`), pending a decision.
+
 """
 
 import pytest
@@ -263,6 +265,33 @@ class TestFlow:
             # The stop does not wait for 1 past the timeout: 1 reports the timeout, and closes later.
             assert [_count(logs, k, "stopped") for k in "123"] == [0, 1, 1]
             assert _count(logs, "1", "Error stopping node: Close timed out") == 1
+
+    @pytest.mark.describe('#getNode')
+    class TestGetNode:
+
+        @staticmethod
+        def _flows():
+            # The parent of upstream knows any id: here the parent knows the node of another flow.
+            return [{"id": T1, "type": "tab"}, _test("1", [["2"]], foo="a"), _test("2", [["3"]], foo="a"),
+                    _test("3", foo="a"), _config("4", foo="a"), {"id": _id("t2"), "type": "tab"},
+                    {"id": _id("parentNode"), "z": _id("t2"), "type": "test-once"}]
+
+        def _get(self, key, cancel_bubble=False):
+            return pnex_flow.flow_get_node(self._flows(), T1, _id(key), cancel_bubble, TEST_PNEX_FLOW_CONFIG)
+
+        @pytest.mark.it('gets a node known to the flow')
+        def test_gets_a_node_known_to_the_flow(self):
+            assert [self._get(k) for k in "1234"] == [_id(k) for k in "1234"]
+
+        @pytest.mark.it('passes to parent if node not known locally')
+        def test_passes_to_parent_if_node_not_known_locally(self):
+            assert self._get("1") == _id("1")
+            assert self._get("parentNode") == _id("parentNode")
+
+        @pytest.mark.it('does not pass to parent if cancelBubble set')
+        def test_does_not_pass_to_parent_if_cancel_bubble_set(self):
+            assert self._get("1", True) == _id("1")
+            assert self._get("parentNode", True) is None
 
     @pytest.mark.describe('#handleStatus')
     class TestHandleStatus:
