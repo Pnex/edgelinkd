@@ -773,6 +773,24 @@ mod tests {
         assert_eq!(msg.get("payload").unwrap(), &Variant::from(123 * 2));
     }
 
+    /// Upstream accepts a subflow without an instance: it is a template that runs nothing, as the
+    /// subflows that only it holds.
+    #[tokio::test]
+    async fn a_subflow_without_instance_is_a_template() {
+        let mut flows_json = make_simple_flows_json();
+        let unused = json!([
+            { "id": "300", "type": "subflow", "name": "unused", "in": [{"wires": [{"id": "301"}]}], "out": [] },
+            { "id": "301", "z": "300", "type": "function", "func": "return msg;", "wires": [] },
+            { "id": "302", "z": "300", "type": "subflow:400", "wires": [] },
+            { "id": "400", "type": "subflow", "name": "nested", "in": [], "out": [] },
+            { "id": "401", "z": "400", "type": "function", "func": "return msg;", "wires": [] }
+        ]);
+        flows_json.as_array_mut().unwrap().extend(unused.as_array().unwrap().iter().cloned());
+        let engine = build_test_engine(flows_json).unwrap();
+        let msgs = engine.run_once(1, Duration::from_millis(200)).await.unwrap();
+        assert_eq!(msgs[0].as_variant_object().get("payload").unwrap(), &Variant::from("foo"));
+    }
+
     #[tokio::test]
     async fn test_it_should_json_flows_multiple_times() {
         let flows_json = make_flows_json_that_contains_subflows();

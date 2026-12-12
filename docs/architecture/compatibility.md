@@ -110,6 +110,8 @@ Config nodes of a flow (a config node with a `z`): the flow builds them before i
 
 Missing node types: when the flows use a node type that the registry does not have, the engine does not start. It logs `Waiting for missing types to be registered:` and each type, and the editor gets the `runtime-state` notification with the error `missing-types`. A partial deploy needs a configuration without missing types. An embedder that leaves node types out on purpose can set `runtime.engine.missing_types = "placeholder"`. Then each node of a missing type runs as the inert `unknown` node, the flows start, and the engine logs each missing type as a warning. The default is `"wait"`, the upstream behaviour.
 
+Subflows without an instance: Node-RED accepts a subflow that has no instance. The subflow is a template and nothing in it runs. The subflows that only this subflow uses do not run either.
+
 Flows module: `runtime::flows_module::FlowsModule` is the upstream `flows/index.js`. It reads the flows from a `FlowStorage` (`load`), saves the deployed flows without their credentials (`set_flows`), and owns the engine. It also gives `each_node`, `check_type_in_use` (error code `type_in_use`) and `add_flow`.
 
 Flow settings: `runtime.flow.node_close_timeout` is the Node-RED `nodeCloseTimeout`, in milliseconds (default 15000). A stop waits this long for each node. A node that closes later reports `Error stopping node: Close timed out`. An error that a node raises again on the message of its own error stops at the tenth catch, with the warning `Message exceeded maximum number of catches`.

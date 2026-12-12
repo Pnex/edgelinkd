@@ -182,8 +182,37 @@ fn preprocess_subflows(jv_root: JsonValue) -> crate::Result<JsonValue> {
 
     let mut subflow_packs = Vec::new();
 
+    // Upstream keeps a subflow without an instance as a template that runs nothing. A subflow is
+    // live when an instance of it sits outside every subflow, or in a live subflow.
+    let definitions: HashSet<&str> =
+        elements.iter().filter(|x| x.get_str("type") == Some("subflow")).filter_map(|x| x.get_str("id")).collect();
+    let mut live: HashSet<&str> = HashSet::new();
+    loop {
+        let before = live.len();
+        for jv in elements.iter() {
+            if let Some(("subflow", subflow_id)) = jv.get_str("type").and_then(|x| x.split_once(':'))
+                && jv.get_str("z").is_none_or(|z| !definitions.contains(z) || live.contains(z))
+            {
+                live.insert(subflow_id);
+            }
+        }
+        if live.len() == before {
+            break;
+        }
+    }
+    let dead = |id: Option<&str>| id.is_some_and(|id| definitions.contains(id) && !live.contains(id));
+    for jv in elements.iter() {
+        let definition = jv.get_str("type") == Some("subflow");
+        if (definition && dead(jv.get_str("id"))) || dead(jv.get_str("z")) {
+            elements_to_delete.insert(jv);
+        }
+    }
+
     // Find out all of subflow related elements
     for jv in elements.iter() {
+        if dead(jv.get_str("z")) {
+            continue;
+        }
         if let Some(("subflow", subflow_id)) = jv.get_str("type").and_then(|x| x.split_once(':')) {
             let subflow = elements.iter().find(|x| x.get_str("id").is_some_and(|y| y == subflow_id)).ok_or(
                 PnexFlowError::BadFlowsJson(format!(
