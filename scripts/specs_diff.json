@@ -421,6 +421,11 @@
                 "runtime-api/settings",
                 "runtime_api/test_settings.py",
                 "test/unit/@node-red/runtime/lib/api/settings_spec.js"
+            ],
+            [
+                "runtime-api/projects",
+                "runtime_api/test_projects.py",
+                "test/unit/@node-red/runtime/lib/api/projects_spec.js"
             ]
         ]
     },

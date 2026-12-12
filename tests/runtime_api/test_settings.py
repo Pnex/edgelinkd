@@ -150,3 +150,208 @@ class TestRuntimeApiSettings:
                 assert res.status == 400
                 assert res.json()['message'] == 'Settings not available'
                 assert _stored(server) == USERS
+
+
+# --- Projects: the project fields of `getRuntimeSettings` and the SSH keys of the users ---
+#
+# The server runs with Projects enabled. `HOME` is a temporary directory with a git user, so the
+# global git user is known and the keys of `~/.ssh` do not show. The keys of a user are the files
+# `<userDir>/projects/.sshkeys/<user>_<name>`: `__default` is the user without a name.
+
+PROJECTS = {"editorTheme": {"projects": {"enabled": True}}}
+GIT_USER = {"name": "foo", "email": "foo@example.com"}
+
+
+def _projects_server(tmp_path, settings=None, **kwargs):
+    home = tmp_path / 'home'
+    home.mkdir(exist_ok=True)
+    (home / '.gitconfig').write_text('[user]\n\tname = foo\n\temail = foo@example.com\n'
+                                     '[init]\n\tdefaultBranch = main\n')
+    env = {'HOME': str(home), 'GIT_CONFIG_NOSYSTEM': '1'}
+    return RedServer(tmp_path / 'user', settings={**PROJECTS, **(settings or {})}, env=env, **kwargs)
+
+
+def _key_files(server):
+    keys = server.user_dir / 'projects' / '.sshkeys'
+    return sorted(p.name for p in keys.iterdir())
+
+
+def _anonymous():
+    return {"adminAuth": credentials(NICK, default={"permissions": "*"})}
+
+
+def _nick():
+    return {"adminAuth": credentials(NICK)}
+
+
+@pytest.mark.describe('runtime-api/settings')
+class TestRuntimeApiSettingsProjects:
+
+    @pytest.mark.describe('getRuntimeSettings')
+    class TestGetRuntimeSettings:
+
+        @pytest.mark.it('includes project settings if projects available')
+        def test_includes_project_settings(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                res = server.post('/projects', {"name": "p1", "files": {"flow": "flow.json"},
+                                                "credentialSecret": False})
+                assert res.status == 200
+                result = server.get('/settings').json()
+            assert result['project']['name'] == 'p1'
+            assert 'files' not in result
+            assert result['git'] == {"globalUser": GIT_USER}
+
+        @pytest.mark.it('includes existing files details if projects enabled but no active project and files exist')
+        def test_includes_files(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                result = server.get('/settings').json()
+            assert 'project' not in result
+            assert result['files'] == {"flow": "flows.json", "credentials": "flows_cred.json"}
+            assert result['git'] == {"globalUser": GIT_USER}
+
+        @pytest.mark.it('does not include file details if projects enabled but no active project and files do not exist')
+        def test_no_files(self, tmp_path):
+            server = _projects_server(tmp_path)
+            # An empty flows file is a missing one (upstream `readFile` gives `null`).
+            (server.user_dir / 'flows.json').write_text('')
+            with server:
+                result = server.get('/settings').json()
+            assert 'project' not in result
+            assert 'files' not in result
+            assert result['git'] == {"globalUser": GIT_USER}
+
+    @pytest.mark.describe('getUserKeys')
+    class TestGetUserKeys:
+
+        @pytest.mark.it('returns the default users keys')
+        def test_default(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1.pub').write_text('public')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_k2').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_k2.pub').write_text('public')
+                assert server.get('/settings/user/keys').json() == {"keys": [{"name": "k1"}]}
+
+        @pytest.mark.it('returns the default users keys for anonymous')
+        def test_default_anonymous(self, tmp_path):
+            with _projects_server(tmp_path, _anonymous()) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1.pub').write_text('public')
+                assert server.get('/settings/user/keys').json() == {"keys": [{"name": "k1"}]}
+
+        @pytest.mark.it('returns the users keys')
+        def test_user(self, tmp_path):
+            with _projects_server(tmp_path, _nick()) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_k1.pub').write_text('public')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_k2').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_k2.pub').write_text('public')
+                res = server.get('/settings/user/keys', bearer(_token(server)))
+                assert res.json() == {"keys": [{"name": "k2"}]}
+
+        @pytest.mark.it('rejects with suitable error')
+        def test_rejects(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                keys = server.user_dir / 'projects' / '.sshkeys'
+                keys.rmdir()
+                keys.write_text('not a directory')
+                assert server.get('/settings/user/keys').status == 400
+
+    @pytest.mark.describe('getUserKey')
+    class TestGetUserKey:
+
+        @pytest.mark.it('returns the default user key')
+        def test_default(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid.pub').write_text('default key')
+                assert server.get('/settings/user/keys/keyid').json() == {"publickey": "default key"}
+
+        @pytest.mark.it('returns the default user key - anonymous')
+        def test_default_anonymous(self, tmp_path):
+            with _projects_server(tmp_path, _anonymous()) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid.pub').write_text('default key')
+                assert server.get('/settings/user/keys/keyid').json() == {"publickey": "default key"}
+
+        @pytest.mark.it('returns the user key')
+        def test_user(self, tmp_path):
+            with _projects_server(tmp_path, _nick()) as server:
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid.pub').write_text('default key')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_keyid').write_text('private')
+                (server.user_dir / 'projects' / '.sshkeys' / 'nick_keyid.pub').write_text('nick key')
+                res = server.get('/settings/user/keys/keyid', bearer(_token(server)))
+                assert res.json() == {"publickey": "nick key"}
+
+        @pytest.mark.it('404s for unknown key')
+        def test_404(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                res = server.get('/settings/user/keys/keyid')
+                assert res.status == 404
+                assert res.json()['code'] == 'not_found'
+
+        @pytest.mark.it('rejects with suitable error')
+        def test_rejects(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                assert server.get('/settings/user/keys/key%20id').status == 400
+
+    @pytest.mark.describe('generateUserKey')
+    class TestGenerateUserKey:
+
+        @pytest.mark.it('generates for the default user')
+        def test_default(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                assert server.post('/settings/user/keys', {"name": "keyid"}).json() == {"name": "keyid"}
+                assert _key_files(server) == ['__default_keyid', '__default_keyid.pub']
+
+        @pytest.mark.it('generates for the default user - anonymous')
+        def test_default_anonymous(self, tmp_path):
+            with _projects_server(tmp_path, _anonymous()) as server:
+                assert server.post('/settings/user/keys', {"name": "keyid"}).json() == {"name": "keyid"}
+                assert _key_files(server) == ['__default_keyid', '__default_keyid.pub']
+
+        @pytest.mark.it('generates for the user')
+        def test_user(self, tmp_path):
+            with _projects_server(tmp_path, _nick()) as server:
+                res = server.post('/settings/user/keys', {"name": "keyid"}, bearer(_token(server)))
+                assert res.json() == {"name": "keyid"}
+                assert _key_files(server) == ['nick_keyid', 'nick_keyid.pub']
+
+        @pytest.mark.it('rejects with suitable error')
+        def test_rejects(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                res = server.post('/settings/user/keys', {"name": "keyid", "size": 512})
+                assert res.status == 400
+                assert res.json()['code'] == 'key_length_too_short'
+
+    @pytest.mark.describe('removeUserKey')
+    class TestRemoveUserKey:
+
+        @pytest.mark.it('removes for the default user')
+        def test_default(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                server.post('/settings/user/keys', {"name": "keyid"})
+                assert server.delete('/settings/user/keys/keyid').status == 204
+                assert _key_files(server) == []
+
+        @pytest.mark.it('removes for the default user key - anonymous')
+        def test_default_anonymous(self, tmp_path):
+            with _projects_server(tmp_path, _anonymous()) as server:
+                server.post('/settings/user/keys', {"name": "keyid"})
+                assert server.delete('/settings/user/keys/keyid').status == 204
+                assert _key_files(server) == []
+
+        @pytest.mark.it('returns the user key')
+        def test_user(self, tmp_path):
+            with _projects_server(tmp_path, _nick()) as server:
+                token = bearer(_token(server))
+                server.post('/settings/user/keys', {"name": "keyid"}, token)
+                (server.user_dir / 'projects' / '.sshkeys' / '__default_keyid').write_text('private')
+                assert server.delete('/settings/user/keys/keyid', token).status == 204
+                assert _key_files(server) == ['__default_keyid']
+
+        @pytest.mark.it('rejects with suitable error')
+        def test_rejects(self, tmp_path):
+            with _projects_server(tmp_path) as server:
+                assert server.delete('/settings/user/keys/keyid').status == 400

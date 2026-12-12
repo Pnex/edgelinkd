@@ -286,7 +286,9 @@ impl Engine {
         elcfg: Option<config::Config>,
     ) -> crate::Result<Engine> {
         let json_str = tokio::fs::read_to_string(flows_json_path).await?;
-        let json: serde_json::Value = serde_json::from_str(&json_str)?;
+        // Upstream `readFile`: an empty flows file holds no flows.
+        let json: serde_json::Value =
+            if json_str.trim().is_empty() { serde_json::json!([]) } else { serde_json::from_str(&json_str)? };
         let cred_path = super::credentials::credentials_file_path(std::path::Path::new(flows_json_path));
         let credentials = match tokio::fs::read_to_string(&cred_path).await {
             Ok(text) => serde_json::from_str(&text)?,

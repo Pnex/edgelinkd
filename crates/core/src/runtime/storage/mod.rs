@@ -309,6 +309,8 @@ pub async fn load_flows(
     })
     .await
     .map_err(|e| crate::PnexFlowError::InvalidOperation(e.to_string()))?;
+    // Upstream `flows.load` keeps the error: a `runtime-state` warning, a log line and no flows.
+    let stop = || engine.deploy_flows(json!([]), registry, None, crate::runtime::engine::DeploymentType::Full);
     let (config, key) = match loaded {
         Ok(loaded) => loaded,
         Err(e) => {
@@ -317,23 +319,20 @@ pub async fn load_flows(
                 (Some("project_not_found"), Some(project)) => red_log::warn(format!("Project not found : {project}")),
                 _ => red_log::warn(format!("Error loading flows: {}", e.to_js_string())),
             }
-            return Err(e.into());
+            return stop().await;
         }
     };
     let projects = storage.projects();
     if let Err(e) = engine.load_project_credentials(config.credentials, key) {
+        red_log::warn(format!("Error loading flows: {e}"));
         match projects {
             // The key of the project is wrong: the editor asks for it.
             Some(projects) => {
                 projects.set_credential_secret_invalid(true);
                 warn("credentials_load_failed", None);
-                red_log::warn(format!("Error loading flows: {e}"));
-                return Err(e);
+                return stop().await;
             }
-            None => {
-                red_log::warn(format!("Error loading flows: {e}"));
-                warn("credentials_load_failed_reset", None);
-            }
+            None => warn("credentials_load_failed_reset", None),
         }
     } else {
         if let Some(projects) = projects {

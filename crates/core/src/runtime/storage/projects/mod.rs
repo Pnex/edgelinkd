@@ -773,8 +773,10 @@ impl Projects {
             if state.enabled {
                 red_log::info(format!("Projects directory: {}", state.projects_dir.display()));
             }
-            if let Some(name) = state.active_name.clone().filter(|_| state.active.is_none()) {
-                if let Err(mut e) = self.load_project(&mut state, &name) {
+            if let Some(name) = state.active_name.clone() {
+                if state.active.is_none()
+                    && let Err(mut e) = self.load_project(&mut state, &name)
+                {
                     if e.code.as_deref() == Some("project_not_found") {
                         e.project = Some(name);
                     }

@@ -264,14 +264,19 @@ impl WebServer {
         // Start event listeners and debug listeners
         self.state.start_event_listeners(cancel_token).await;
 
-        // With Projects, the flows come from the storage: the active project, else the flows file.
-        if self.state.projects().is_some_and(|p| p.active_project_name().is_some()) {
-            let state = self.state.clone();
-            tokio::spawn(async move {
-                if let Err(e) = state.reload_flows_from_storage(false).await {
-                    log::warn!("{e}");
-                }
-            });
+        // With Projects, the flows come from the storage: the active project, else the flows file
+        // (read once, so the storage knows whether it exists).
+        if let Some(projects) = self.state.projects() {
+            if projects.active_project_name().is_some() {
+                let state = self.state.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = state.reload_flows_from_storage(false).await {
+                        log::warn!("{e}");
+                    }
+                });
+            } else if let Some(storage) = self.state.storage.clone() {
+                let _ = tokio::task::spawn_blocking(move || storage.get_flows()).await;
+            }
         }
 
         self
