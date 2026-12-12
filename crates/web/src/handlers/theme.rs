@@ -203,7 +203,7 @@ fn escape_html(text: &str) -> String {
 pub async fn get_editor_index(Extension(state): Extension<Arc<WebState>>, OriginalUri(uri): OriginalUri) -> Response {
     // Upstream `ensureRuntimeStarted`.
     if state.engine.read().await.is_none() {
-        log::error!("PNeX Flow runtime not started");
+        pnex_flow_core::runtime::red_log::error("PNeX Flow runtime not started");
         return (StatusCode::SERVICE_UNAVAILABLE, "Not started").into_response();
     }
     if !uri.path().ends_with('/') && !uri.path().ends_with("/index.html") {

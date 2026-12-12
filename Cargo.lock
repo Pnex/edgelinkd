@@ -2581,6 +2581,7 @@ version = "5.0.9"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "config",
  "log 0.4.27",
  "log4rs",
@@ -2588,11 +2589,14 @@ dependencies = [
  "pnex-flow-nodes-cbor",
  "pnex-flow-nodes-dummy",
  "pnex-flow-nodes-serialport",
+ "pnex-flow-web",
  "pyo3",
  "pyo3-async-runtimes",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
+ "tower",
 ]
 
 [[package]]

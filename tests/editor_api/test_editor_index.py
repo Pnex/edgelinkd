@@ -52,3 +52,19 @@ class TestEditorIndex:
         @pytest.mark.it('handles page not there')
         def test_handles_page_not_there(self, server):
             assert server.get('/foo').status == 404
+
+        @pytest.mark.it('warns if runtime not started')
+        def test_warns_if_runtime_not_started(self):
+            # The binary starts the runtime before it listens. A web server that an embedder builds
+            # without an engine (`WebServer` without `with_engine`) is the case upstream checks.
+            from tests import pnex_flow
+            from tests.editor_api import REPO_ROOT
+            recorder = pnex_flow.log_add_recorder()
+            try:
+                status, body = pnex_flow.editor_get_without_runtime(str(REPO_ROOT / 'target' / 'ui_static'), '/')
+                errors = [m["msg"] for m in pnex_flow.log_recorded(recorder) if m["level"] == 20]
+            finally:
+                pnex_flow.log_remove_recorder(recorder)
+            assert status == 503
+            assert body == "Not started"
+            assert errors == ["PNeX Flow runtime not started"]

@@ -18,10 +18,14 @@ async-trait.workspace = true
 config.workspace = true
 log4rs.workspace = true
 log.workspace = true
+tokio-util.workspace = true
+axum.workspace = true
+tower = { version = "0.5", features = ["util"] }
 
 pnex-flow-core = { path = "../../crates/core", default-features = true, features = [
     "pymod", "default"
 ] }
+pnex-flow-web = { path = "../../crates/web" }
 # Node plug-ins:
 pnex-flow-nodes-dummy = { path = "../../node-plugins/pnex-flow-nodes-dummy" }
 pnex-flow-nodes-serialport = { path = "../../node-plugins/pnex-flow-nodes-serialport" }

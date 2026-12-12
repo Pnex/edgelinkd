@@ -24,6 +24,7 @@ mod red_log;
 mod registry;
 mod settings;
 mod storage;
+mod util_exec;
 
 #[pymodule]
 fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -65,6 +66,8 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(hooks::hooks_has, m)?,
         wrap_pyfunction!(hooks::hooks_clear, m)?,
         wrap_pyfunction!(hooks::hooks_trigger, m)?,
+        wrap_pyfunction!(util_exec::util_exec_run, m)?,
+        wrap_pyfunction!(util_exec::editor_get_without_runtime, m)?,
     ] {
         m.add_function(f)?;
     }

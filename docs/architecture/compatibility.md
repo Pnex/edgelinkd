@@ -149,6 +149,8 @@ Admin API deploy: `POST /flows` with `Node-RED-API-Version: v2` and a `rev` that
 
 The Spec tests of the Admin API are in `tests/editor_api/`. Each test starts the `pnex-flow` binary with a new user directory. Then it sends HTTP and websocket requests (`tests/editor_api/__init__.py`).
 
+`pnex_flow_core::utils::exec::run` is the Upstream `RED.util.exec`. It runs a command and gives `{code, stdout, stderr}`. It can send each output chunk to a receiver of `event-log` events.
+
 The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":[...]}` (`tests/PYTHON-BUFFER-BRIDGE.md`).
 
 ## 7. Remaining work
