@@ -136,6 +136,10 @@ struct InnerFlow {
 
     pub(crate) groups: DashMap<ElementId, Group>,
     pub(crate) nodes: DashMap<ElementId, Arc<dyn FlowNodeBehavior>>,
+    /// The config nodes of the flow (a config node with a `z`), in the order of their creation.
+    config_nodes: std::sync::Mutex<Vec<Arc<dyn GlobalNodeBehavior>>>,
+    /// The config nodes that the flow built and did not start yet.
+    config_nodes_to_start: std::sync::Mutex<Vec<Arc<dyn GlobalNodeBehavior>>>,
     pub(crate) complete_nodes_map: DashMap<ElementId, Vec<Arc<dyn FlowNodeBehavior>>>,
     pub(crate) status_nodes: std::sync::RwLock<Vec<Arc<dyn FlowNodeBehavior>>>,
     pub(crate) catch_nodes: std::sync::RwLock<Vec<Arc<dyn FlowNodeBehavior>>>,
@@ -335,6 +339,8 @@ impl Flow {
             },
             groups: DashMap::new(),
             nodes: DashMap::new(),
+            config_nodes: Default::default(),
+            config_nodes_to_start: Default::default(),
             complete_nodes_map: DashMap::new(),
             status_nodes: std::sync::RwLock::new(Vec::new()),
             catch_nodes: std::sync::RwLock::new(Vec::new()),
@@ -365,9 +371,15 @@ impl Flow {
 
     /// Stop the listed nodes of the flow and forget them (the `stopList` of a partial deploy).
     pub(crate) async fn remove_nodes(&self, ids: &[ElementId]) -> Vec<Arc<dyn FlowNodeBehavior>> {
-        let ids: Vec<ElementId> = ids.iter().filter(|id| self.inner.nodes.contains_key(id)).copied().collect();
-        self.stop_node_list(&ids).await;
-        ids.iter().filter_map(|id| self.inner.nodes.remove(id).map(|(_, node)| node)).collect()
+        let node_ids: Vec<ElementId> = ids.iter().filter(|id| self.inner.nodes.contains_key(id)).copied().collect();
+        self.stop_node_list(&node_ids).await;
+        if let Err(e) = self.stop_config_nodes(Some(ids)).await {
+            log::error!("Failed to stop a config node: {e}");
+        }
+        if let Some(engine) = self.engine() {
+            ids.iter().for_each(|id| engine.unregister_flow_config_node(id));
+        }
+        node_ids.iter().filter_map(|id| self.inner.nodes.remove(id).map(|(_, node)| node)).collect()
     }
 
     /// Upstream `Flow#update` then `Flow#start(diff)` of a partial deploy: keep the running nodes,
@@ -413,6 +425,7 @@ impl Flow {
 
     /// Start nodes that a partial deploy added to a running flow.
     pub(crate) async fn start_new_nodes(&self, nodes: Vec<Arc<dyn FlowNodeBehavior>>) -> crate::Result<()> {
+        self.start_config_nodes().await?;
         let token = self.inner.stop_token.clone();
         self.start_node_list(nodes, &token).await
     }
@@ -448,9 +461,13 @@ impl Flow {
         engine: &Engine,
         settings: Option<&config::Config>,
     ) -> crate::Result<Vec<Arc<dyn FlowNodeBehavior>>> {
+        self.populate_config_nodes(flow_config, reg, engine, settings)?;
         let mut new_nodes = Vec::new();
+        let is_config = |n: &RedFlowNodeConfig| {
+            reg.get(&n.type_name).is_some_and(|meta| matches!(meta.factory, NodeFactory::Global(_)))
+        };
         // Adding nodes: a partial deploy keeps the nodes that the flow has.
-        for node_config in flow_config.nodes.iter().filter(|n| !self.inner.nodes.contains_key(&n.id)) {
+        for node_config in flow_config.nodes.iter().filter(|n| !self.inner.nodes.contains_key(&n.id) && !is_config(n)) {
             let meta_node = if let Some(meta_node) = reg.get(&node_config.type_name) {
                 meta_node
             } else if node_config.type_name.starts_with("subflow:") {
@@ -507,6 +524,104 @@ impl Flow {
 
         self.register_internal_nodes(flow_config)?;
         Ok(new_nodes)
+    }
+
+    /// Build the config nodes of the flow before its other nodes, a config node after the config
+    /// nodes that it refers to (upstream `Flow#start`). A disabled config node is not built.
+    fn populate_config_nodes(
+        &self,
+        flow_config: &RedFlowConfig,
+        reg: &dyn Registry,
+        engine: &Engine,
+        settings: Option<&config::Config>,
+    ) -> crate::Result<()> {
+        let configs: Vec<(&RedFlowNodeConfig, GlobalNodeFactoryFn)> = flow_config
+            .nodes
+            .iter()
+            .filter(|n| !n.disabled)
+            .filter_map(|n| match reg.get(&n.type_name)?.factory {
+                NodeFactory::Global(factory) => Some((n, factory)),
+                NodeFactory::Flow(_) => None,
+            })
+            .sorted_by_key(|(n, _)| n.source_index)
+            .collect();
+        let config_ids: Vec<&str> = configs.iter().map(|(n, _)| n.red_id.as_str()).collect();
+        let mut pending: std::collections::VecDeque<_> = configs
+            .iter()
+            .filter(|(n, _)| engine.find_global_node_by_id(&n.id).is_none())
+            .map(|(n, factory)| (*n, *factory))
+            .collect();
+        let mut attempts: HashMap<ElementId, usize> = HashMap::new();
+        while let Some((node_config, factory)) = pending.pop_front() {
+            let waits_for_config = node_config.rest.as_object().is_some_and(|props| {
+                props.iter().filter(|(k, _)| !matches!(k.as_str(), "id" | "wires" | "_users")).any(|(_, v)| {
+                    v.as_str().is_some_and(|id| {
+                        config_ids.contains(&id)
+                            && id != node_config.red_id
+                            && crate::runtime::model::json::deser::parse_red_id_str(id)
+                                .is_some_and(|id| engine.find_global_node_by_id(&id).is_none())
+                    })
+                })
+            });
+            if waits_for_config {
+                let attempt = attempts.entry(node_config.id).or_default();
+                *attempt += 1;
+                if *attempt == 100 {
+                    return Err(PnexFlowError::InvalidOperation(format!(
+                        "Circular config node dependency detected: {}",
+                        node_config.red_id
+                    ))
+                    .into());
+                }
+                pending.push_back((node_config, factory));
+                continue;
+            }
+            let mapped = self.map_env_var_properties(node_config);
+            let global_config = RedGlobalNodeConfig {
+                id: mapped.id,
+                type_name: mapped.type_name,
+                name: mapped.name,
+                active: None,
+                disabled: mapped.disabled,
+                ordering: mapped.ordering,
+                rest: mapped.rest,
+            };
+            let node: Arc<dyn GlobalNodeBehavior> = Arc::from(factory(engine, &global_config, settings)?);
+            engine.register_flow_config_node(node.clone());
+            self.inner.config_nodes.lock().expect("config nodes lock").push(node.clone());
+            self.inner.config_nodes_to_start.lock().expect("config nodes lock").push(node);
+        }
+        Ok(())
+    }
+
+    /// The ids of the config nodes of the flow.
+    pub(crate) fn config_node_ids(&self) -> Vec<ElementId> {
+        self.inner.config_nodes.lock().expect("config nodes lock").iter().map(|n| n.id()).collect()
+    }
+
+    async fn start_config_nodes(&self) -> crate::Result<()> {
+        let to_start = std::mem::take(&mut *self.inner.config_nodes_to_start.lock().expect("config nodes lock"));
+        for node in to_start {
+            node.start(self.inner.stop_token.child_token()).await?;
+        }
+        Ok(())
+    }
+
+    /// Stop config nodes, in the order of their creation.
+    async fn stop_config_nodes(&self, ids: Option<&[ElementId]>) -> crate::Result<()> {
+        let stopping: Vec<_> = {
+            let mut configs = self.inner.config_nodes.lock().expect("config nodes lock");
+            let (stopping, kept) = configs
+                .drain(..)
+                .partition(|n: &Arc<dyn GlobalNodeBehavior>| ids.is_none_or(|ids| ids.contains(&n.id())));
+            *configs = kept;
+            stopping
+        };
+        let mut result = Ok(());
+        for node in stopping {
+            result = result.and(node.stop().await);
+        }
+        result
     }
 
     /// Register the `catch`, `status` and `complete` nodes of the flow (upstream `Flow#start`).
@@ -691,9 +806,8 @@ impl Flow {
             subflow_state.start_tx_tasks(self.inner.stop_token.clone()).await?;
         }
 
-        {
-            self.start_nodes(self.inner.stop_token.clone()).await?;
-        }
+        self.start_config_nodes().await?;
+        self.start_nodes(self.inner.stop_token.clone()).await?;
 
         Ok(())
     }
@@ -715,9 +829,10 @@ impl Flow {
         }
         */
 
-        // Wait all nodes
+        // Wait all nodes, then stop the config nodes last (upstream `Flow#stop`).
         {
             self.stop_nodes().await?;
+            self.stop_config_nodes(None).await?;
         }
         log::info!("---- All node in flow/subflow(id='{}') has been stopped.", self.id());
 

@@ -69,11 +69,12 @@ impl Engine {
     }
 
     pub fn find_global_node_by_id(&self, id: &ElementId) -> Option<Arc<dyn GlobalNodeBehavior>> {
-        self.inner.global_nodes.get(id).map(|x| x.value().clone())
+        self.inner.global_nodes.get(id).or_else(|| self.inner.flow_config_nodes.get(id)).map(|x| x.value().clone())
     }
 
     pub fn find_global_node_by_name(&self, name: &str) -> crate::Result<Option<Arc<dyn GlobalNodeBehavior>>> {
-        let mut iter = self.inner.global_nodes.iter().filter(|val| val.name() == name);
+        let mut iter =
+            self.inner.global_nodes.iter().chain(self.inner.flow_config_nodes.iter()).filter(|val| val.name() == name);
         let nfound = iter.clone().count();
         if nfound == 1 {
             Ok(iter.next().map(|x| x.clone()))

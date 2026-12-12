@@ -15,4 +15,6 @@ mod subflow;
 mod unknown;
 
 #[cfg(any(test, feature = "pymod"))]
+mod test_config;
+#[cfg(any(test, feature = "pymod"))]
 mod test_once;

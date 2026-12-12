@@ -129,6 +129,11 @@ pub fn load_flows_json_value(root_jv: JsonValue) -> crate::Result<ResolvedFlows>
         }
     }
 
+    let source_index: HashMap<ElementId, usize> = all_values
+        .iter()
+        .enumerate()
+        .filter_map(|(i, v)| Some((v.get("id").and_then(parse_red_id_value)?, i)))
+        .collect();
     let mut flow_configs = Vec::with_capacity(flows.len());
     for (flow_ordering, flow) in sorted_flows.into_iter().enumerate() {
         let mut flow_config: RedFlowConfig = serde_json::from_value(flow)?;
@@ -151,6 +156,7 @@ pub fn load_flows_json_value(root_jv: JsonValue) -> crate::Result<ResolvedFlows>
             let mut node_config: RedFlowNodeConfig = serde_json::from_value(flow_node_jv.clone())?;
             node_config.red_id = flow_node_jv.get("id").and_then(JsonValue::as_str).unwrap_or_default().to_owned();
             node_config.ordering = i;
+            node_config.source_index = source_index.get(&node_config.id).copied().unwrap_or(usize::MAX);
             flow_config.nodes.push(node_config);
         }
 

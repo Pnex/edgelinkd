@@ -75,6 +75,8 @@ struct InnerEngine {
     _context: Variant,
     flows: DashMap<ElementId, Flow>,
     global_nodes: DashMap<ElementId, Arc<dyn GlobalNodeBehavior>>,
+    /// The config nodes of the flows (a config node with a `z`): their flow starts and stops them.
+    flow_config_nodes: DashMap<ElementId, Arc<dyn GlobalNodeBehavior>>,
     all_flow_nodes: DashMap<ElementId, Arc<dyn FlowNodeBehavior>>,
     request_sessions: Arc<crate::runtime::request_session::RequestSessionManager>,
     debug_channel: DebugChannel,
@@ -108,6 +110,14 @@ impl Engine {
     /// Whether the redeploy that stops this node removes it (the `removed` argument of `close`).
     pub fn is_node_removed(&self, id: &ElementId) -> bool {
         self.inner.removed_nodes.lock().expect("removed nodes lock").contains(id)
+    }
+
+    pub(crate) fn register_flow_config_node(&self, node: Arc<dyn GlobalNodeBehavior>) {
+        self.inner.flow_config_nodes.insert(node.id(), node);
+    }
+
+    pub(crate) fn unregister_flow_config_node(&self, id: &ElementId) {
+        self.inner.flow_config_nodes.remove(id);
     }
 
     /// Get flows revision hash as hex string
@@ -190,6 +200,7 @@ impl Engine {
                 stop_token: tokio::sync::RwLock::new(CancellationToken::new()),
                 all_flow_nodes: DashMap::new(),
                 global_nodes: DashMap::new(),
+                flow_config_nodes: DashMap::new(),
                 flows: DashMap::new(),
                 _context: Variant::empty_object(),
                 envs,
@@ -323,8 +334,7 @@ impl Engine {
             let global_node = match meta_node.factory {
                 NodeFactory::Global(factory) => {
                     // Upstream `createNode` maps `${NAME}` settings of config nodes and their credentials.
-                    // shortcut: from the global settings only, also for a config node in a tab,
-                    // whose flow is not built yet. Resolve from the tab when a user needs it.
+                    // A config node in a tab is built by its flow, with the env of the flow.
                     let mut global_config = global_config.clone();
                     crate::runtime::eval::map_env_var_properties(&mut global_config.rest, &|name| self.get_env(name));
                     factory(self, &global_config, settings)?

@@ -109,6 +109,7 @@ impl Engine {
                 .iter()
                 .map(|n| *n.key())
                 .chain(self.inner.global_nodes.iter().map(|n| *n.key()))
+                .chain(self.inner.flow_config_nodes.iter().map(|n| *n.key()))
                 .filter(|id| !kept.contains(id))
                 .collect();
             *self.inner.removed_nodes.lock().expect("removed nodes lock") = removed;
@@ -122,6 +123,7 @@ impl Engine {
         self.inner.flows.clear();
         self.inner.all_flow_nodes.clear();
         self.inner.global_nodes.clear();
+        self.inner.flow_config_nodes.clear();
         self.publish_event(EngineEvent::DebugChannelReinitialized);
 
         let json_values = self.load_deployed_json(json).await?;
@@ -151,6 +153,7 @@ impl Engine {
         let mut active_nodes: Vec<ElementId> = self.inner.flows.iter().map(|f| *f.key()).collect();
         active_nodes.extend(self.inner.all_flow_nodes.iter().map(|n| *n.key()));
         active_nodes.extend(self.inner.global_nodes.iter().map(|n| *n.key()));
+        active_nodes.extend(self.inner.flow_config_nodes.iter().map(|n| *n.key()));
         self.inner.context_manager.clean_all(&active_nodes).await
     }
 
@@ -159,7 +162,9 @@ impl Engine {
     async fn drop_flow_tree(&self, flow: Flow) -> crate::Result<()> {
         let nodes = flow.get_all_flow_nodes();
         self.drop_subflows_of(nodes.iter().map(|n| n.id()).collect()).await?;
+        let config_ids = flow.config_node_ids();
         flow.stop().await?;
+        config_ids.iter().for_each(|id| self.unregister_flow_config_node(id));
         self.inner.flows.remove(&flow.id());
         for node in nodes.iter() {
             self.inner.all_flow_nodes.remove(&node.id());
@@ -225,8 +230,13 @@ impl Engine {
             if flow_state_changed.contains(&tab.id()) {
                 stopped = stopped.and(self.drop_flow_tree(tab).await);
             } else {
-                let to_stop: Vec<ElementId> =
-                    tab.get_all_flow_nodes().iter().map(|n| n.id()).filter(|id| stop_list.contains(id)).collect();
+                let to_stop: Vec<ElementId> = tab
+                    .get_all_flow_nodes()
+                    .iter()
+                    .map(|n| n.id())
+                    .chain(tab.config_node_ids())
+                    .filter(|id| stop_list.contains(id))
+                    .collect();
                 let removed = tab.remove_nodes(&to_stop).await;
                 stopped = stopped.and(self.forget_nodes(&removed).await);
             }

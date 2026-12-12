@@ -102,6 +102,8 @@ Known Out-of-scope features:
 
 Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flows`, `nodes`, `reload`). `Engine::deploy_flows` compares the new configuration with the running one (`flows_util::diff_configs`). A `nodes` deploy restarts the changed and removed nodes. A `flows` deploy also restarts the linked and rewired nodes. The other nodes keep running and get their new wires. Another value gives HTTP 400.
 
+Config nodes of a flow (a config node with a `z`): the flow builds them before its other nodes, in the order of the flows JSON. A config node that refers to another config node of the flow is built after it. A loop of references gives the deploy error `Circular config node dependency detected`. The flow stops its config nodes after its other nodes. `${NAME}` in a config node of a flow reads the environment of the flow.
+
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).

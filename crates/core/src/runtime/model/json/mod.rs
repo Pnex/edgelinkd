@@ -117,6 +117,10 @@ pub struct RedFlowNodeConfig {
     #[serde(skip, default)]
     pub ordering: usize,
 
+    /// The position of the node in the flows JSON: Node-RED creates config nodes in this order.
+    #[serde(skip, default)]
+    pub source_index: usize,
+
     #[serde(flatten)]
     pub rest: JsonValue,
 }

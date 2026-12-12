@@ -67,7 +67,7 @@ impl fmt::Display for NodeKind {
     }
 }
 
-type GlobalNodeFactoryFn =
+pub(crate) type GlobalNodeFactoryFn =
     fn(&Engine, &RedGlobalNodeConfig, Option<&config::Config>) -> crate::Result<Box<dyn GlobalNodeBehavior>>;
 
 type FlowNodeFactoryFn = fn(

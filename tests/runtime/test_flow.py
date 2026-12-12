@@ -3,6 +3,7 @@
 Upstream: `3rd-party/node-red/test/unit/@node-red/runtime/lib/flows/Flow_spec.js` (v5.0.9).
 The upstream spec registers stub node types and calls `Flow` methods. Here the stubs are real nodes:
 
+- a config node of the flow (no `x` and `y`): `test-config`, a config node type for the specs;
 - `test`: a `function` node that logs `handled` for each message and `stopped` when it closes;
 - `handleStatus` / `handleError` of a node: a `function` node that calls `node.status()` or
   `node.error()`;
@@ -13,8 +14,6 @@ The process environment of upstream (`getSetting: v => process.env[v]`) is the g
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
 Not ported, because PNeX Flow does not have the feature yet:
-- the order of the flow-level config nodes (`instantiates config nodes in the right order`,
-  `detects dependency loops in config nodes`, `stops config nodes last`);
 - the `nodeCloseTimeout` setting (`Times out a node that fails to close`);
 - the error loop guard, `msg.error.source.count` (`prevents an error looping more than 10 times`);
 - environment variables of type `cred` (`global flow can access global-config defined environment
@@ -56,6 +55,17 @@ async def _partial_deploy(flows, new_flows, deployment_type="nodes"):
     take_node_logs()
     await pnex_flow.redeploy_flows(flows, new_flows, 0.1, TEST_PNEX_FLOW_CONFIG, deployment_type)
     return take_node_logs()
+
+
+def _config(key, /, **extra):
+    """A config node in the flow: `test-config` logs `created`, `started` and `stopped`."""
+    return {"id": _id(key), "z": T1, "type": "test-config", **extra}
+
+
+def _events(logs, keys):
+    """The `(key, msg)` log events of the listed nodes, in order."""
+    names = {_id(k): k for k in keys}
+    return [(names[log["id"]], log["msg"]) for log in logs if log["id"] in names]
 
 
 def _func(key, func, /, wires=None, **extra):
@@ -161,6 +171,27 @@ class TestFlow:
             }
 
         @pytest.mark.asyncio
+        @pytest.mark.it('instantiates config nodes in the right order')
+        async def test_instantiates_config_nodes_in_the_right_order(self):
+            flows = [{"id": T1, "type": "tab"}, _live("1", [["2"]], foo="a"), _live("2", [["3"]], foo="a"),
+                     _live("3", foo="a"), _config("4", foo=_id("5")), _config("5"), _collector()]  # 4 depends on 5
+            take_node_logs()
+            await _run(flows, [("out", {})])
+            events = _events(take_node_logs(), "12345")
+            # The config nodes are created first, 5 before 4, and start before the other nodes.
+            started = [k for k, msg in events if msg == "started"]
+            assert started[:2] == ["5", "4"] and sorted(started[2:]) == ["1", "2", "3"]
+            assert sorted(k for k, msg in events if msg == "stopped") == ["1", "2", "3", "4", "5"]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('detects dependency loops in config nodes')
+        async def test_detects_dependency_loops_in_config_nodes(self):
+            flows = [{"id": T1, "type": "tab"}, _config("node1", foo=_id("node2")),
+                     _config("node2", foo=_id("node1"))]
+            with pytest.raises(Exception, match=f"Circular config node dependency detected: {_id('node1')}"):
+                await _run(flows, [])
+
+        @pytest.mark.asyncio
         @pytest.mark.it('rewires nodes specified by diff')
         async def test_rewires_nodes_specified_by_diff(self):
             flows = [{"id": T1, "type": "tab"}, _live("1", [["2"]], foo="a"), _live("2", [["3"]], foo="a"),
@@ -212,6 +243,17 @@ class TestFlow:
             # The deploy stops and starts 2 only. The last stop of the engine stops all the nodes.
             assert [_count(logs, k, "stopped") for k in "123"] == [1, 2, 1]
             assert [_count(logs, k, "started") for k in "123"] == [1, 2, 1]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('stops config nodes last')
+        async def test_stops_config_nodes_last(self):
+            flows = [{"id": T1, "type": "tab"}, _test("1", [["2"]], foo="a"), _config("c1"),
+                     _test("2", [["3"]], foo="a"), _config("c2"), _test("3", foo="a"), _config("c3"), _collector()]
+            take_node_logs()
+            await _run(flows, [("out", {})])
+            stopped = [k for k, msg in _events(take_node_logs(), ["1", "2", "3", "c1", "c2", "c3"]) if msg == "stopped"]
+            # The nodes stop at the same time, so their order is free. The config nodes stop after them.
+            assert sorted(stopped[:3]) == ["1", "2", "3"] and stopped[3:] == ["c1", "c2", "c3"]
 
     @pytest.mark.describe('#handleStatus')
     class TestHandleStatus:
