@@ -8,10 +8,6 @@ impl Engine {
             return Err(PnexFlowError::invalid_operation("already started."));
         }
 
-        if self.inner.flows.is_empty() {
-            return Err(PnexFlowError::invalid_operation("no flows loaded in the engine."));
-        }
-
         // Upstream `flows.start`: with node types that the runtime does not have, no flow starts.
         // PNeX Flow registers its node types at build time (D5), so the wait never ends.
         let missing = self.missing_types();
