@@ -29,6 +29,8 @@ This section is the project lexicon. All the docs use these words with these mea
 - **Spec test**: one upstream mocha `it()` test, ported to pytest in `tests/`.
 - **Plug-in**: a Node crate in `node-plugins/`, linked at build time.
 - **Node set**: a group of Node types of one module, `<module>/<set>`. The Admin API enables and disables Node sets (`palette.md`).
+- **Module list**: the modules of the Registry with their Node sets, as Upstream `registry.js` (`TypeRegistry`, `palette.md`).
+- **Subflow module**: a package whose Node is a Subflow in a JSON file (`palette.md`).
 - **Hook**: a handler that the runtime calls at one point of the Msg path, as Upstream `RED.hooks` (`crates/core/src/runtime/hooks.rs`).
 - **Storage**: the files of the user directory that keep the Flows, the Credentials, the settings, the sessions and the library, as Upstream `localfilesystem` (`crates/core/src/runtime/storage/`).
 - **Project**: a git repository in `<userDir>/projects/<name>` that holds the Flows file and the Credentials file. When a Project is active, the Flows come from it.
@@ -294,7 +296,10 @@ flowchart LR
 
 - **D21 Projects with the system `git` and `ssh-keygen`**: the Projects run the programs of the system, with the Upstream arguments, environment and error codes. No libgit2: the binary stays small, and a system without git disables the Projects at start.
 
-Next free number: **D22**.
+- **D22 Module list as Upstream**: the Registry keeps its modules and Node sets as Upstream `registry.js`. The first Node set keeps a Node type, another one gets `type_already_registered`.
+- **D23 Subflow modules from the user directory**: the Registry loads the JSON Subflow modules of `<userDir>/node_modules`. A package with a JavaScript Node is not loaded, and the log says it.
+
+Next free number: **D24**.
 
 ## 6. Remaining work
 

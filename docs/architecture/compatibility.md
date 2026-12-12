@@ -98,7 +98,7 @@ Known Out-of-scope features:
 | `web.https` options other than `key` and `cert` (`pfx`, `passphrase`, `ca`), an `https` function | `NotSupported` at start |
 | Serial CTS/DSR output control | configuration error at deploy |
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
-| Node modules written in JavaScript (`RED.nodes.registerType`) | no loader. Node types are Rust and register at build time (D5) |
+| Node modules written in JavaScript (`RED.nodes.registerType`) | no loader. Node types are Rust and register at build time (D5). A package of `<userDir>/node_modules` with a JavaScript Node is not loaded, the log says it. Subflow modules load (D23, `palette.md`) |
 | `$moment` in JSONata | expression error |
 | A `logging` logger with a JavaScript `handler` | `NotSupported` when the Engine loads |
 | TLS keys and PKCS#12 files encrypted with 3DES, RC2 or RC4 (AES only) | `NotSupported` at the connection. Node.js 18 and later also refuse RC2 and RC4 |
