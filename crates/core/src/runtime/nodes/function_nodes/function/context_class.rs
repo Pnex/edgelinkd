@@ -42,10 +42,25 @@ impl ContextClass {
         ContextClass { red_ctx }
     }
 
-    /// `get(key)` or `get([keys])`, in one store. Throws on a store error.
+    /// `get(key)` or `get([keys])`, in one store. Throws on a store error, and on a call without
+    /// callback (`sync`) to a store with only asynchronous access.
     #[qjs(rename = "__get")]
-    pub fn get<'js>(self, keys: Value<'js>, store: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+    pub fn get<'js>(
+        self,
+        keys: Value<'js>,
+        store: Opt<Value<'js>>,
+        sync: Opt<bool>,
+        ctx: Ctx<'js>,
+    ) -> rquickjs::Result<Value<'js>> {
         let store = store_name(store)?;
+        if sync.0 == Some(true)
+            && self.red_ctx.async_only(keys.as_string().and_then(|k| k.to_string().ok()).as_deref(), store.as_deref())
+        {
+            return Err(Exception::throw_message(
+                &ctx,
+                "File Store cache disabled - only asynchronous access supported",
+            ));
+        }
         if keys.is_array() {
             let keys: Vec<String> = keys.get()?;
             let values = async move { self.red_ctx.get_values(&keys, store.as_deref()).await }
@@ -72,9 +87,22 @@ impl ContextClass {
         keys: Value<'js>,
         value: Value<'js>,
         store: Opt<Value<'js>>,
+        sync: Opt<bool>,
         ctx: Ctx<'js>,
     ) -> rquickjs::Result<()> {
         let store = store_name(store)?;
+        // Upstream: a store with only asynchronous access reports a `set` error to the callback
+        // alone, so a call without callback does not throw.
+        let key = keys.as_string().and_then(|k| k.to_string().ok());
+        let report_only = sync.0 == Some(true) && self.red_ctx.async_only(key.as_deref(), store.as_deref());
+        let throw = |e: anyhow::Error| {
+            if report_only {
+                log::error!("Context store error: {e}");
+                Ok(())
+            } else {
+                Err(throw(&ctx, e))
+            }
+        };
         if keys.is_array() {
             let keys: Vec<String> = keys.get()?;
             // Node-RED `memory.js`: a value that is not an array is the value of the first key.
@@ -82,22 +110,21 @@ impl ContextClass {
                 Some(array) => array.iter::<Value>().map(|v| to_value(v?)).collect::<rquickjs::Result<Vec<_>>>()?,
                 None => vec![to_value(value)?],
             };
-            async move { self.red_ctx.set_values(&keys, &values, store.as_deref()).await }
-                .wait()
-                .map_err(|e| throw(&ctx, e))
+            async move { self.red_ctx.set_values(&keys, &values, store.as_deref()).await }.wait().or_else(throw)
         } else {
             let key: String = keys.get()?;
             let value = to_value(value)?;
-            async move { self.red_ctx.set_value(&key, value, store.as_deref(), &[]).await }
-                .wait()
-                .map_err(|e| throw(&ctx, e))
+            async move { self.red_ctx.set_value(&key, value, store.as_deref(), &[]).await }.wait().or_else(throw)
         }
     }
 
     /// `keys()`, in one store. Throws on a store error.
     #[qjs(rename = "__keys")]
-    pub fn keys<'js>(self, store: Opt<Value<'js>>, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+    pub fn keys<'js>(self, store: Opt<Value<'js>>, sync: Opt<bool>, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
         let store = store_name(store)?;
+        if sync.0 == Some(true) && self.red_ctx.async_only(None, store.as_deref()) {
+            return Err(Exception::throw_message(&ctx, "Callback must be a function"));
+        }
         let keys = async move { self.red_ctx.keys_of(store.as_deref()).await }.wait().map_err(|e| throw(&ctx, e))?;
         keys.into_js(&ctx)
     }

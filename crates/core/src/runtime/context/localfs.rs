@@ -356,6 +356,11 @@ fn is_missing(err: &anyhow::Error) -> bool {
 
 #[async_trait]
 impl ContextStore for LocalFileSystemContextStore {
+    /// Upstream: "File Store cache disabled - only asynchronous access supported".
+    fn async_only(&self) -> bool {
+        self.inner.cache.is_none()
+    }
+
     async fn name(&self) -> &str {
         &self.inner.name
     }

@@ -131,6 +131,11 @@ pub trait ContextStore: Send + Sync {
 
     async fn delete(&self, scope: &str) -> Result<()>;
     async fn clean(&self, active_nodes: &[ElementId]) -> Result<()>;
+
+    /// A store that gives only asynchronous access: a `get` or `keys` without callback throws.
+    fn async_only(&self) -> bool {
+        false
+    }
 }
 
 /// A context instance, allowed to bind to a flows element
@@ -346,6 +351,13 @@ impl Context {
                 _ => Ok(()),
             },
         }
+    }
+
+    /// The store of `key` (or of `store`, which wins) gives only asynchronous access.
+    pub fn async_only(&self, key: Option<&str>, store: Option<&str>) -> bool {
+        let key_store = key.and_then(|key| evaluate_key(key).ok()).and_then(|parsed| parsed.store);
+        let store = store.filter(|s| !s.is_empty()).or(key_store);
+        self.manager_or_err().is_ok_and(|manager| manager.store_or_default(store).async_only())
     }
 
     /// The keys of this context, as Node-RED `context.keys(store)`. The global context lists the

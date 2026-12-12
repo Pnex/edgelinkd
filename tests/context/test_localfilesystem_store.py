@@ -12,7 +12,7 @@ Two things about the bridge shape the bodies:
 
 * Node-RED's store API is callback based and has a synchronous path when the cache is disabled.
   Ours is a Rust trait whose operations are all `async`, so every call is awaited, and the specs
-  that only exercise the callback contract are skipped.
+  of the callback contract go through the context of a function node, where user code meets it.
 * A missing value and a stored JSON `null` are different things — upstream's `undefined` versus
   `null`. `get()` therefore raises `KeyError` when the key is not set and returns `None` for a
   stored `null`; `get_many()`, which mirrors Node-RED's multi-key form, uses `None` for unset
@@ -58,6 +58,21 @@ async def open_store(options):
     store = pnex_flow.ContextStore.create('localfilesystem', 'file', options)
     await store.open()
     return store
+
+
+async def call_through_flow(directory, call):
+    """`True` when the context call of a function node throws.
+
+    Upstream calls the store object with its callback argument; user code reaches the same
+    contract through the context of a function node, on a store with `cache: false`.
+    """
+    config = {"runtime": {"context": {"default": "memory", "stores": {
+        "memory": {"provider": "memory"},
+        "file": {"provider": "localfilesystem", "dir": str(directory), "cache": False}}}}}
+    node = {"type": "function", "func": "try { %s; msg.thrown = false; } catch (e) { msg.thrown = true; } "
+                                        "return msg;" % call}
+    msgs = await run_single_node_with_msgs_ntimes(node, [{}], 1, config=config)
+    return msgs[0]["thrown"]
 
 
 def context_dir(directory, base=DEFAULT_CONTEXT_BASE):
@@ -293,33 +308,25 @@ class TestLocalFileSystem:
             with pytest.raises((ValueError, RuntimeError)):
                 await store.set('nodeX', ' ', 'bar')
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should throw an error when callback of get() is not a function')
-        async def test_0021(self, store):
-            pass
+        async def test_0021(self, resources):
+            assert await call_through_flow(resources, "flow.get('foo', 'file', 'callback')") == True
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should throw an error when callback of get() is not specified')
-        async def test_0022(self, store):
-            pass
+        async def test_0022(self, resources):
+            assert await call_through_flow(resources, "flow.get('foo', 'file')") == True
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should throw an error when callback of set() is not a function')
-        async def test_0023(self, store):
-            pass
+        async def test_0023(self, resources):
+            assert await call_through_flow(resources, "flow.set('foo', 'bar', 'file', 'callback')") == True
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should not throw an error when callback of set() is not specified')
-        async def test_0024(self, store):
-            pass
+        async def test_0024(self, resources):
+            assert await call_through_flow(resources, "flow.set(' ', 'bar', 'file')") == False
 
         @pytest.mark.asyncio
         @pytest.mark.it('should handle empty context file')
@@ -374,19 +381,15 @@ class TestLocalFileSystem:
             assert await store.keys('nodeX') == ['foo']
             assert await store.keys('nodeY') == ['hoge']
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should throw an error when callback of keys() is not a function')
-        async def test_0003(self, store):
-            pass
+        async def test_0003(self, resources):
+            assert await call_through_flow(resources, "flow.keys('file', 'callback')") == True
 
-        @pytest.mark.skip(reason="the callback-based store API is out of scope: the Rust "
-                                 "ContextStore trait is async-only and takes no callback argument")
         @pytest.mark.asyncio
         @pytest.mark.it('should throw an error when callback of keys() is not specified')
-        async def test_0004(self, store):
-            pass
+        async def test_0004(self, resources):
+            assert await call_through_flow(resources, "flow.keys('file')") == True
 
     @pytest.mark.describe('#delete')
     class TestDelete:

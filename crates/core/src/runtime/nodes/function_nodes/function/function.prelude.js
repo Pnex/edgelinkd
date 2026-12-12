@@ -1277,7 +1277,7 @@ Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
                     }
                     let result;
                     try {
-                        result = native.__get(key, storage);
+                        result = native.__get(key, storage, !callback);
                     } catch (err) {
                         if (callback) { return callback(err); }
                         throw err;
@@ -1308,7 +1308,7 @@ Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
                         throw err;
                     }
                     try {
-                        native.__set(key, value, storage);
+                        native.__set(key, value, storage, !callback);
                     } catch (err) {
                         if (callback) { return callback(err); }
                         throw err;
@@ -1327,7 +1327,7 @@ Object.defineProperty(globalThis, '__pnex_flow_reconcileLinkReturn', {
                     }
                     let keys;
                     try {
-                        keys = native.__keys(storage);
+                        keys = native.__keys(storage, !callback);
                     } catch (err) {
                         if (callback) { return callback(err); }
                         throw err;
