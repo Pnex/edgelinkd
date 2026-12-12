@@ -121,4 +121,3 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Serial nodes: test on a real device.
 - Admin API context routes (`/context/...`): they return empty data. Connect them to the context manager.
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.
-- `node.status()` keeps only `fill`, `shape` and `text`. Upstream also gives the other properties to the `status` node.

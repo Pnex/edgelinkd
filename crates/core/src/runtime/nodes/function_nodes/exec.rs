@@ -178,7 +178,12 @@ pub struct ExecNode {
 impl ExecNode {
     async fn report_status_text(&self, fill: StatusFill, text: impl Into<String>, cancel: &CancellationToken) {
         self.report_status(
-            StatusObject { fill: Some(fill), shape: Some(StatusShape::Dot), text: Some(text.into()) },
+            StatusObject {
+                fill: Some(fill),
+                shape: Some(StatusShape::Dot),
+                text: Some(text.into()),
+                ..Default::default()
+            },
             cancel.clone(),
         )
         .await;

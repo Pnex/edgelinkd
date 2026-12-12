@@ -115,6 +115,7 @@ impl TcpGetNode {
             fill: Some(crate::runtime::nodes::StatusFill::Green),
             shape: Some(crate::runtime::nodes::StatusShape::Dot),
             text: Some(if let Some(c) = count { format!("{text}: {c}") } else { text }),
+            ..Default::default()
         };
         use crate::runtime::nodes::FlowNodeBehavior;
         FlowNodeBehavior::report_status(self, status, stop_token.clone()).await;
@@ -126,6 +127,7 @@ impl TcpGetNode {
             fill: Some(crate::runtime::nodes::StatusFill::Red),
             shape: Some(crate::runtime::nodes::StatusShape::Ring),
             text: Some(err),
+            ..Default::default()
         };
         use crate::runtime::nodes::FlowNodeBehavior;
         FlowNodeBehavior::report_status(self, status, stop_token.clone()).await;

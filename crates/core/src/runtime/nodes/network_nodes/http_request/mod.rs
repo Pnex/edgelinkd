@@ -255,7 +255,7 @@ impl HttpRequestNode {
     }
 
     async fn status(&self, fill: Option<StatusFill>, shape: Option<StatusShape>, text: Option<String>) {
-        self.report_status(StatusObject { fill, shape, text }, CancellationToken::new()).await;
+        self.report_status(StatusObject { fill, shape, text, ..Default::default() }, CancellationToken::new()).await;
     }
 
     /// `node.error(text, msg)`.

@@ -301,7 +301,12 @@ impl DebugNode {
     /// The counter status, which never evaluates an expression.
     fn counter_status_object(&self) -> StatusObject {
         let count = self.counter.load(Ordering::Relaxed);
-        StatusObject { fill: Some(StatusFill::Blue), shape: Some(StatusShape::Ring), text: Some(count.to_string()) }
+        StatusObject {
+            fill: Some(StatusFill::Blue),
+            shape: Some(StatusShape::Ring),
+            text: Some(count.to_string()),
+            ..Default::default()
+        }
     }
 
     /// Build the node status the way the upstream `prepareStatus()` does: the text of the value it
@@ -320,7 +325,12 @@ impl DebugNode {
             }
             DebugStatusType::Auto => debug_status_text(self.status_value(msg)?.as_ref()),
         };
-        Ok(StatusObject { fill: Some(StatusFill::Grey), shape: Some(StatusShape::Dot), text: Some(text) })
+        Ok(StatusObject {
+            fill: Some(StatusFill::Grey),
+            shape: Some(StatusShape::Dot),
+            text: Some(text),
+            ..Default::default()
+        })
     }
 
     /// Report the status of `msg` when it differs from the last one reported (`node.oldState`).
@@ -390,7 +400,12 @@ impl FlowNodeBehavior for DebugNode {
 
         if self._config.tostatus() {
             self.report_status(
-                StatusObject { fill: Some(StatusFill::Grey), shape: Some(StatusShape::Ring), text: None },
+                StatusObject {
+                    fill: Some(StatusFill::Grey),
+                    shape: Some(StatusShape::Ring),
+                    text: None,
+                    ..Default::default()
+                },
                 stop_token.clone(),
             )
             .await;

@@ -354,11 +354,17 @@ impl TriggerNode {
         let count = self.mut_state.lock().await.events.len();
         let status = match count {
             0 => StatusObject::empty(),
-            1 => StatusObject { fill: Some(StatusFill::Blue), shape: Some(StatusShape::Dot), text: None },
+            1 => StatusObject {
+                fill: Some(StatusFill::Blue),
+                shape: Some(StatusShape::Dot),
+                text: None,
+                ..Default::default()
+            },
             count => StatusObject {
                 fill: Some(StatusFill::Blue),
                 shape: Some(StatusShape::Dot),
                 text: Some(count.to_string()),
+                ..Default::default()
             },
         };
         self.report_status(status, cancel.clone()).await;

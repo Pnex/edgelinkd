@@ -308,6 +308,7 @@ impl FlowNodeBehavior for FileInNode {
                             fill: Some(crate::runtime::nodes::StatusFill::Grey),
                             shape: Some(crate::runtime::nodes::StatusShape::Dot),
                             text: Some(filename.clone()),
+                            ..Default::default()
                         },
                         CancellationToken::new(),
                     )
@@ -335,7 +336,7 @@ impl FlowNodeBehavior for FileInNode {
                     match result {
                         Ok(messages) => {
                             node.report_status(
-                                StatusObject { fill: None, shape: None, text: None },
+                                StatusObject { fill: None, shape: None, text: None, ..Default::default() },
                                 CancellationToken::new(),
                             )
                             .await;
@@ -360,6 +361,7 @@ impl FlowNodeBehavior for FileInNode {
                                     fill: Some(crate::runtime::nodes::StatusFill::Red),
                                     shape: Some(crate::runtime::nodes::StatusShape::Dot),
                                     text: Some(format!("{e}")),
+                                    ..Default::default()
                                 },
                                 CancellationToken::new(),
                             )

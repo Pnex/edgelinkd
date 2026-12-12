@@ -930,6 +930,7 @@ impl CsvNode {
                         fill: Some(StatusFill::Red),
                         shape: Some(StatusShape::Dot),
                         text: Some(CSV_ERR_CSV_JS.to_string()),
+                        ..Default::default()
                     },
                     CancellationToken::new(),
                 )
@@ -1164,6 +1165,7 @@ impl CsvNode {
                             fill: Some(StatusFill::Red),
                             shape: Some(StatusShape::Dot),
                             text: Some(CSV_ERR_BAD_TEMPLATE.to_string()),
+                            ..Default::default()
                         },
                         CancellationToken::new(),
                     )
@@ -1363,6 +1365,7 @@ impl FlowNodeBehavior for CsvNode {
                     fill: Some(StatusFill::Red),
                     shape: Some(StatusShape::Dot),
                     text: Some(CSV_ERR_BAD_TEMPLATE.to_string()),
+                    ..Default::default()
                 },
                 stop_token.clone(),
             )

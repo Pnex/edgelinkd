@@ -314,7 +314,12 @@ impl DelayNodeConfig {
 impl DelayNode {
     async fn report_depth(&self, count: usize, cancel: &CancellationToken) {
         self.report_status(
-            StatusObject { fill: Some(StatusFill::Blue), shape: Some(StatusShape::Dot), text: Some(count.to_string()) },
+            StatusObject {
+                fill: Some(StatusFill::Blue),
+                shape: Some(StatusShape::Dot),
+                text: Some(count.to_string()),
+                ..Default::default()
+            },
             cancel.clone(),
         )
         .await;
@@ -322,7 +327,12 @@ impl DelayNode {
 
     async fn report_reset(&self, cancel: &CancellationToken) {
         self.report_status(
-            StatusObject { fill: Some(StatusFill::Blue), shape: Some(StatusShape::Ring), text: Some("0".to_string()) },
+            StatusObject {
+                fill: Some(StatusFill::Blue),
+                shape: Some(StatusShape::Ring),
+                text: Some("0".to_string()),
+                ..Default::default()
+            },
             cancel.clone(),
         )
         .await;
@@ -514,6 +524,7 @@ impl DelayNode {
                 fill: Some(if blocked { StatusFill::Red } else { StatusFill::Green }),
                 shape: Some(if blocked { StatusShape::Dot } else { StatusShape::Ring }),
                 text: Some(String::new()),
+                ..Default::default()
             },
             cancel,
         )
@@ -1173,7 +1184,11 @@ impl FlowNodeBehavior for DelayNode {
         }
         if self.config.pause_type == DelayPauseType::Burst {
             self.burst_state.lock().await.timers.abort_all();
-            self.report_status(StatusObject { fill: None, shape: None, text: None }, CancellationToken::new()).await;
+            self.report_status(
+                StatusObject { fill: None, shape: None, text: None, ..Default::default() },
+                CancellationToken::new(),
+            )
+            .await;
         }
     }
 }

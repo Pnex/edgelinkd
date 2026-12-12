@@ -265,7 +265,7 @@ fn build_parts(flow: &Flow, config: &RedFlowNodeConfig) -> Result<SerialHandle> 
 }
 
 fn status(fill: StatusFill, shape: StatusShape, text: &str) -> StatusObject {
-    StatusObject { fill: Some(fill), shape: Some(shape), text: Some(text.to_owned()) }
+    StatusObject { fill: Some(fill), shape: Some(shape), text: Some(text.to_owned()), ..Default::default() }
 }
 
 #[flow_node("serial in", red_name = "serial in", module = "node-red-node-serialport", version = "2.0.3")]

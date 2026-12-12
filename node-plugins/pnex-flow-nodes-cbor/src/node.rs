@@ -60,7 +60,7 @@ impl FlowNodeBehavior for CborNode {
                         Err(_) => {
                             node.report_error("Bad decode".to_owned(), msg.clone(), cancel.child_token()).await;
                             node.report_status(
-                                StatusObject { fill: None, shape: None, text: Some("not a cbor buffer".to_owned()) },
+                                StatusObject { text: Some("not a cbor buffer".to_owned()), ..Default::default() },
                                 cancel.child_token(),
                             )
                             .await;
@@ -86,7 +86,7 @@ impl FlowNodeBehavior for CborNode {
                     message.set_nav_stripped(&property, output, false)?;
                 }
                 node.report_status(
-                    StatusObject { fill: None, shape: None, text: Some(status_text) },
+                    StatusObject { text: Some(status_text), ..Default::default() },
                     cancel.child_token(),
                 )
                 .await;

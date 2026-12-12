@@ -16,9 +16,6 @@ PNeX Flow never gives the process environment to flows (SEC-3), so a `global-con
 Not ported, because PNeX Flow does not have the feature yet:
 - the internal `Flow#getNode` and `Flow#send` API, which has no form in a flow;
 - the message hooks (`RED.hooks`), pending a decision.
-
-Known difference: `node.status()` keeps only `fill`, `shape` and `text`. Upstream also passes other
-properties to the `status` node (`random` in `passes a status event to the adjacent status node`).
 """
 
 import pytest
@@ -281,6 +278,7 @@ class TestFlow:
                 assert len(by_via[via]) == 1
                 status = by_via[via][0]["status"]
                 assert status["text"] == "my-status"
+                assert status["random"] == "otherProperty"
                 assert status["source"] == {"id": _id("1"), "type": "function", "name": "a"}
 
         @pytest.mark.asyncio

@@ -764,6 +764,10 @@ pub struct StatusObject {
 
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "to_string_opt")]
     pub text: Option<String>,
+
+    /// The other properties of the status: Node-RED passes them on to the `status` node.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn to_string_opt<S, T>(x: &Option<T>, s: S) -> Result<S::Ok, S::Error>
@@ -780,11 +784,11 @@ where
 #[allow(dead_code)]
 impl StatusObject {
     fn empty() -> Self {
-        Self { fill: None, shape: None, text: None }
+        Self { fill: None, shape: None, text: None, ..Default::default() }
     }
 
     fn is_empty(&self) -> bool {
-        matches!(self, &StatusObject { fill: None, shape: None, text: None })
+        matches!(self, &StatusObject { fill: None, shape: None, text: None, .. })
     }
 }
 
