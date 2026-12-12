@@ -7,8 +7,6 @@ use std::{
 
 use thiserror::Error;
 
-use crate::text::nom_parsers;
-
 use nom::{
     IResult, Parser,
     branch::alt,
@@ -148,8 +146,20 @@ fn first_string_literal_property(i: &str) -> IResult<&str, PropexSegment<'_>, no
     token(string_literal).map(|x| PropexSegment::Property(Cow::Borrowed(x))).parse(i)
 }
 
+/// A property name without quotes (upstream `normalisePropertyExpression`): any character but
+/// `.`, `[`, `]`, quotes and white space, so `foo#123` and `a-b` are names. A name that starts
+/// with a digit is an index (`a.0`).
+fn property_name(i: &str) -> IResult<&str, &str, nom::error::Error<&str>> {
+    let name_char = |c: char| !matches!(c, '.' | '[' | ']' | '\'' | '"') && !c.is_whitespace();
+    let len = i.char_indices().find(|&(_, c)| !name_char(c)).map_or(i.len(), |(n, _)| n);
+    match i.chars().next() {
+        Some(c) if len > 0 && !c.is_ascii_digit() => Ok((&i[len..], &i[..len])),
+        _ => Err(nom::Err::Error(nom::error::Error::new(i, nom::error::ErrorKind::Alpha))),
+    }
+}
+
 fn first_direct_property(i: &str) -> IResult<&str, PropexSegment<'_>, nom::error::Error<&str>> {
-    nom_parsers::js_identifier.map(|x| PropexSegment::Property(Cow::Borrowed(x))).parse(i)
+    property_name.map(|x| PropexSegment::Property(Cow::Borrowed(x))).parse(i)
 }
 
 fn first_property(i: &str) -> IResult<&str, PropexSegment<'_>, nom::error::Error<&str>> {
@@ -175,7 +185,7 @@ fn quoted_index_property(i: &str) -> IResult<&str, PropexSegment<'_>, nom::error
 
 /// `.property`
 fn direct_identifier_property(i: &str) -> IResult<&str, PropexSegment<'_>, nom::error::Error<&str>> {
-    context("direct_property", preceded(char('.'), nom_parsers::js_identifier))
+    context("direct_property", preceded(char('.'), property_name))
         .map(|x: &str| PropexSegment::Property(Cow::Borrowed(x)))
         .parse(i)
 }
@@ -536,6 +546,9 @@ mod tests {
         );
 
         // Failures:
+        // Upstream names hold any character but `.`, `[`, `]`, quotes and white space.
+        assert_eq!(parse("foo#123").unwrap().as_slice(), &[PropexSegment::Property(Cow::Borrowed("foo#123"))]);
+        assert_eq!(parse("a.b-c").unwrap().len(), 2);
         assert!(parse(r#"a'b'.c"#).is_err(), r#"fail a'b'.c"#);
         assert!(parse(r#"a['b'.c"#).is_err(), r#"fail a['b'.c"#);
         assert!(parse(r#"a[]"#).is_err(), r#"fail a[]"#);
