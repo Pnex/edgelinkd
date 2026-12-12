@@ -165,15 +165,18 @@ impl MqttOutNode {
         Ok(Box::new(node))
     }
 
+    fn broker_node(&self) -> crate::Result<Arc<dyn GlobalNodeBehavior>> {
+        self.engine()
+            .and_then(|engine| self.config.broker.parse().ok().and_then(|id| engine.find_global_node_by_id(&id)))
+            .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker config not found"))
+    }
+
     async fn ensure_connection(&self) -> crate::Result<()> {
         let mut connection = self.connection.lock().await;
         if connection.connected && connection.client.is_some() {
             return Ok(());
         }
-        let broker = self
-            .engine()
-            .and_then(|engine| self.config.broker.parse().ok().and_then(|id| engine.find_global_node_by_id(&id)))
-            .ok_or_else(|| crate::PnexFlowError::invalid_operation("MQTT broker config not found"))?;
+        let broker = self.broker_node()?;
         broker.mqtt_connect().await?;
         connection.client = Some(MqttClient(broker));
         connection.connected = true;
@@ -406,6 +409,8 @@ impl MqttOutNode {
             Variant::String(s) => Ok(s.as_bytes().to_vec()),
             Variant::Bytes(bytes) => Ok(bytes.clone()),
             Variant::Number(n) => Ok(n.to_string().into_bytes()),
+            Variant::NonFinite(n) => Ok(crate::runtime::model::js_non_finite_text(*n).as_bytes().to_vec()),
+            Variant::Error(_) => Ok(b"{}".to_vec()),
             Variant::Bool(b) => Ok(b.to_string().into_bytes()),
             Variant::Object(_) | Variant::Array(_) => {
                 // For objects and arrays, stringify to JSON
@@ -430,44 +435,16 @@ impl MqttOutNode {
         if let Some(action) = msg.get("action").and_then(|v| v.as_str()) {
             match action {
                 "connect" => {
-                    // Handle connect action - similar to Node-RED handleConnectAction
-                    if msg.get("broker").is_some() {
-                        return Err(crate::PnexFlowError::NotSupported(
-                            "MQTT dynamic broker configuration via msg.broker".to_owned(),
-                        )
-                        .into());
-                    }
-
-                    // Check if we can connect
-                    let connection = self.connection.lock().await;
-                    let already_connected = connection.connected;
-                    drop(connection);
-
-                    if !already_connected {
-                        // Not currently connected - trigger the connect
-                        self.ensure_connection().await?;
-                        log::info!("MQTT connection established");
-                    } else {
-                        // Already connected - check for force flag
-                        if let Some(force) = msg.get("force").and_then(|v| v.as_bool()) {
-                            if force {
-                                // Force reconnection
-                                let mut connection = self.connection.lock().await;
-                                if let Some(client) = connection.client.take() {
-                                    let _ = client.disconnect().await;
-                                }
-                                connection.connected = false;
-                                drop(connection);
-
-                                self.ensure_connection().await?;
-                                log::info!("MQTT forced reconnection completed");
-                            } else {
-                                log::info!("MQTT already connected, no force flag");
-                            }
-                        } else {
-                            log::info!("MQTT already connected");
-                        }
-                    }
+                    // Upstream `handleConnectAction`: `msg.broker` (an object) holds the new options.
+                    let options = match msg.get("broker") {
+                        Some(broker @ Variant::Object(_)) => serde_json::to_value(broker)?.as_object().cloned(),
+                        _ => None,
+                    };
+                    let broker = self.broker_node()?;
+                    broker.mqtt_connect_action(options.as_ref()).await?;
+                    let mut connection = self.connection.lock().await;
+                    connection.client = Some(MqttClient(broker));
+                    connection.connected = true;
                 }
                 "disconnect" => {
                     // Handle disconnect action - similar to Node-RED handleDisconnectAction

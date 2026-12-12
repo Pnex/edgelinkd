@@ -207,10 +207,21 @@ impl MqttInNode {
     }
 
     async fn ensure_connection(&self) -> crate::Result<MqttInClient> {
+        self.connect_with(None).await
+    }
+
+    /// Register with the broker, then connect. `action` is the `msg.broker` of a `connect` action.
+    async fn connect_with(
+        &self,
+        action: Option<Option<&serde_json::Map<String, serde_json::Value>>>,
+    ) -> crate::Result<MqttInClient> {
         let mut connection = self.connection.lock().await;
         if let Some(client) = &connection.client
-            && connection.connected
+            && (connection.connected || action.is_some())
         {
+            if let Some(options) = action {
+                client.broker.mqtt_connect_action(options).await?;
+            }
             return Ok(client.clone());
         }
         let broker = self
@@ -234,7 +245,10 @@ impl MqttInNode {
                 .await
                 .map_err(|error| crate::PnexFlowError::invalid_operation(&error))?;
         }
-        broker.mqtt_connect().await?;
+        match action {
+            Some(options) => broker.mqtt_connect_action(options).await?,
+            None => broker.mqtt_connect().await?,
+        }
         connection.client = Some(client.clone());
         connection.connected = true;
         Ok(client)
@@ -448,14 +462,12 @@ impl MqttInNode {
         if let Some(action) = msg.get("action").and_then(|v| v.as_str()) {
             match action {
                 "connect" => {
-                    // Force reconnection
-                    let mut connection = self.connection.lock().await;
-                    connection.connected = false;
-                    connection.client = None;
-                    drop(connection);
-
-                    self.ensure_connection().await?;
-                    log::info!("MQTT In reconnection completed");
+                    // Upstream `handleConnectAction`: `msg.broker` (an object) holds the new options.
+                    let options = match msg.get("broker") {
+                        Some(broker @ Variant::Object(_)) => serde_json::to_value(broker)?.as_object().cloned(),
+                        _ => None,
+                    };
+                    self.connect_with(Some(options.as_ref())).await?;
                 }
                 "disconnect" => {
                     let mut connection = self.connection.lock().await;

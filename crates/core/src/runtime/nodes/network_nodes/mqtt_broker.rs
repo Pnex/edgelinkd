@@ -51,6 +51,14 @@ struct MqttBrokerConfig {
     #[serde(default)]
     clientid: Option<String>,
 
+    /// The client ID in use: `clientid`, or a generated one.
+    #[serde(skip)]
+    client_id: String,
+
+    /// Upstream `node.brokerurl`: the URL the client connects to.
+    #[serde(skip)]
+    brokerurl: String,
+
     /// From `credentials.user` (upstream `node.username = node.credentials.user`), or a dynamic
     /// `connect` action. Never read from the flow itself.
     #[serde(skip)]
@@ -79,8 +87,8 @@ struct MqttBrokerConfig {
     #[serde(default = "default_keepalive")]
     keepalive: u16,
 
-    /// Clean session flag
-    #[serde(default = "default_clean")]
+    /// Clean session flag. Node-RED saves it as `cleansession`.
+    #[serde(alias = "cleansession", default = "default_clean")]
     clean: bool,
 
     #[serde(rename = "autoConnect", default = "default_auto_connect")]
@@ -132,6 +140,115 @@ struct MqttBrokerConfig {
     close_qos: Option<u8>,
     #[serde(rename = "closeRetain", default)]
     close_retain: Option<bool>,
+}
+
+/// JavaScript truthiness of a JSON value.
+fn js_truthy(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        serde_json::Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+impl MqttBrokerConfig {
+    /// Upstream `setOptions` without `init`. A key that PNeX Flow cannot apply is an error.
+    fn set_options(&mut self, opts: &serde_json::Map<String, serde_json::Value>) -> crate::Result<()> {
+        use serde_json::Value;
+        let text = |value: &Value| match value {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        };
+        let number = |value: &Value| match value {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse::<f64>().ok(),
+            _ => None,
+        };
+        for (key, value) in opts {
+            match key.as_str() {
+                // The flag of the action, not an option.
+                "force" => (),
+                "url" => self.url = text(value),
+                "broker" => self.broker = Some(text(value)),
+                "port" => self.port = number(value).map(|port| port as u16),
+                "clientid" => {
+                    self.clientid = Some(text(value));
+                    self.client_id = text(value);
+                }
+                "autoConnect" => self.auto_connect = js_truthy(value),
+                "usetls" => self.usetls = Some(js_truthy(value)),
+                "verifyservercert" => self.verifyservercert = Some(value.clone()),
+                "protocolVersion" => self.protocol_version = number(value).unwrap_or(4.0) as u8,
+                "keepalive" => self.keepalive = number(value).unwrap_or(60.0) as u16,
+                "cleansession" => self.clean = js_truthy(value),
+                "username" => self.username = Some(text(value)),
+                "password" => self.password = Some(text(value)),
+                // Upstream `createLWT`: no topic clears the message.
+                "birth" | "close" | "will" => {
+                    let empty = serde_json::Map::new();
+                    let message = value.as_object().unwrap_or(&empty);
+                    if message.get("properties").is_some_and(|p| p.as_object().is_none_or(|p| !p.is_empty())) {
+                        return Err(crate::PnexFlowError::NotSupported(format!(
+                            "MQTT v5 properties of the '{key}' message of a connect action"
+                        ))
+                        .into());
+                    }
+                    let topic = message.get("topic").map(text).filter(|topic| !topic.is_empty());
+                    let payload = topic.as_ref().map(|_| message.get("payload").map(text).unwrap_or_default());
+                    let qos = topic.as_ref().map(|_| message.get("qos").and_then(number).unwrap_or(0.0) as u8);
+                    let retain = topic.as_ref().map(|_| {
+                        matches!(message.get("retain"), Some(Value::Bool(true)))
+                            || matches!(message.get("retain"), Some(Value::String(s)) if s == "true")
+                    });
+                    match key.as_str() {
+                        "birth" => {
+                            (self.birth_topic, self.birth_payload, self.birth_qos, self.birth_retain) =
+                                (topic, payload, qos, retain)
+                        }
+                        "close" => {
+                            (self.close_topic, self.close_payload, self.close_qos, self.close_retain) =
+                                (topic, payload, qos, retain)
+                        }
+                        _ => {
+                            (self.will_topic, self.will_payload, self.will_qos, self.will_retain) =
+                                (topic, payload, qos, retain)
+                        }
+                    }
+                }
+                _ => {
+                    return Err(crate::PnexFlowError::NotSupported(format!(
+                        "the MQTT broker option '{key}' of a connect action"
+                    ))
+                    .into());
+                }
+            }
+        }
+        self.update_broker_url(opts.contains_key("url"));
+        Ok(())
+    }
+
+    /// Upstream: "use url or build a url from usetls://broker:port".
+    fn update_broker_url(&mut self, has_url: bool) {
+        if !self.url.is_empty() && (has_url || self.brokerurl != self.url) {
+            self.brokerurl = self.url.clone();
+            return;
+        }
+        let broker = self.broker.clone().unwrap_or_default();
+        if broker.contains("://") {
+            self.brokerurl = broker;
+            return;
+        }
+        let scheme = if self.usetls == Some(true) { "mqtts://" } else { "mqtt://" };
+        self.brokerurl = if broker.is_empty() {
+            format!("{scheme}localhost:1883")
+        } else {
+            let host = if broker.parse::<std::net::Ipv6Addr>().is_ok() { format!("[{broker}]") } else { broker };
+            format!("{scheme}{host}:{}", self.port.filter(|port| *port != 0).unwrap_or(1883))
+        };
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -256,11 +373,10 @@ fn build_v5_options(
 pub struct MqttBrokerNode {
     /// Base node state (Node-RED global node pattern)
     base: BaseGlobalNodeState,
-    /// Broker configuration
-    config: MqttBrokerConfig,
+    /// Broker configuration. A `connect` action with `msg.broker` replaces it (upstream `setOptions`).
+    config: std::sync::RwLock<Arc<MqttBrokerConfig>>,
     /// To find the `tls-config` node when the broker connects: it can come later in the flows.
     engine: crate::runtime::engine::WeakEngine,
-    client_id: String,
     connection_lock: Mutex<()>,
     event_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// MQTT client pool (keyed by clientId)
@@ -289,6 +405,12 @@ impl MqttBrokerNode {
         let mut broker_config = MqttBrokerConfig::deserialize(&config.rest)?;
         broker_config.username = broker_config.credentials.user.clone();
         broker_config.password = broker_config.credentials.password.clone();
+        broker_config.client_id = broker_config
+            .clientid
+            .clone()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| format!("nodered{}", &uuid::Uuid::new_v4().to_string()[..8]));
+        broker_config.update_broker_url(false);
         let state = BaseGlobalNodeState {
             id: config.id,
             name: config.name.clone(),
@@ -299,15 +421,8 @@ impl MqttBrokerNode {
         };
         let node = MqttBrokerNode {
             base: state,
-            config: broker_config,
+            config: std::sync::RwLock::new(Arc::new(broker_config)),
             engine: engine.downgrade(),
-            client_id: config
-                .rest
-                .get("clientid")
-                .and_then(|value| value.as_str())
-                .filter(|value| !value.is_empty())
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("nodered{}", &uuid::Uuid::new_v4().to_string()[..8])),
             connection_lock: Mutex::new(()),
             event_task: Mutex::new(None),
             clients: Arc::new(Mutex::new(HashMap::new())),
@@ -325,14 +440,14 @@ impl MqttBrokerNode {
 
     /// Build MQTT options from config, supporting Node-RED compatible fields
     fn build_mqtt_options(&self) -> crate::Result<MqttOptions> {
-        let client_id = self.client_id.clone();
+        let client_id = self.config().client_id.clone();
         let mut opts = MqttOptions::new(client_id.clone(), self.parse_host(), self.parse_port());
-        opts.set_keep_alive(Duration::from_secs(self.config.keepalive as u64));
-        opts.set_clean_session(self.config.clean);
+        opts.set_keep_alive(Duration::from_secs(self.config().keepalive as u64));
+        opts.set_clean_session(self.config().clean);
 
         // Username/password
-        if let Some(ref username) = self.config.username {
-            opts.set_credentials(username, self.config.password.as_deref().unwrap_or(""));
+        if let Some(ref username) = self.config().username {
+            opts.set_credentials(username, self.config().password.as_deref().unwrap_or(""));
         }
 
         if let Some(transport) = self.tls_transport()? {
@@ -340,15 +455,15 @@ impl MqttBrokerNode {
         }
 
         // Will message
-        if let Some(ref will_topic) = self.config.will_topic {
-            let will_payload = self.config.will_payload.clone().unwrap_or_default().into_bytes();
-            let will_qos = match self.config.will_qos {
+        if let Some(ref will_topic) = self.config().will_topic {
+            let will_payload = self.config().will_payload.clone().unwrap_or_default().into_bytes();
+            let will_qos = match self.config().will_qos {
                 Some(0) | None => QoS::AtMostOnce,
                 Some(1) => QoS::AtLeastOnce,
                 Some(2) => QoS::ExactlyOnce,
                 Some(_) => QoS::AtMostOnce,
             };
-            let will_retain = self.config.will_retain.unwrap_or(false);
+            let will_retain = self.config().will_retain.unwrap_or(false);
             let will = LastWill {
                 topic: will_topic.clone(),
                 message: will_payload.into(),
@@ -363,12 +478,9 @@ impl MqttBrokerNode {
 
     /// TLS is on when `usetls` is, or when the broker URL is a TLS one (`mqtts://`, ...).
     fn uses_tls(&self) -> bool {
-        let url = match &self.config.broker {
-            Some(broker) if broker.contains("://") => broker.as_str(),
-            _ => self.config.url.as_str(),
-        };
-        self.config.usetls == Some(true)
-            || ["mqtts://", "ssl://", "tls://", "wss://"].iter().any(|scheme| url.starts_with(scheme))
+        let config = self.config();
+        config.usetls == Some(true)
+            || ["mqtts://", "ssl://", "tls://", "wss://"].iter().any(|scheme| config.brokerurl.starts_with(scheme))
     }
 
     /// The TLS transport: the options of the `tls-config` node when `usetls` names one (upstream
@@ -378,8 +490,8 @@ impl MqttBrokerNode {
             return Ok(None);
         }
         let mut options = super::tls_config::TlsOptions::default();
-        if self.config.usetls == Some(true)
-            && let Some(id) = self.config.tls.as_deref().filter(|id| !id.is_empty())
+        if self.config().usetls == Some(true)
+            && let Some(id) = self.config().tls.as_deref().filter(|id| !id.is_empty())
             && let Ok(id) = id.parse::<ElementId>()
             && let Some(node) = self.engine.upgrade().and_then(|engine| engine.find_global_node_by_id(&id))
             && let Some(tls_node) = node.as_any().downcast_ref::<super::tls_config::TlsConfigNode>()
@@ -387,7 +499,7 @@ impl MqttBrokerNode {
             options = tls_node.tls_options();
         }
         if options.reject_unauthorized.is_none() {
-            let verify = &self.config.verifyservercert;
+            let verify = &self.config().verifyservercert;
             options.reject_unauthorized = Some(
                 matches!(verify, Some(serde_json::Value::Bool(true)))
                     || matches!(verify, Some(serde_json::Value::String(s)) if s == "true"),
@@ -404,40 +516,66 @@ impl MqttBrokerNode {
         Ok(Some(Transport::tls_with_config(rumqttc::TlsConfiguration::Rustls(config))))
     }
 
-    /// Parse host from broker url
+    /// The host of the broker URL.
     fn parse_host(&self) -> String {
-        if let Some(host) = &self.config.broker {
-            return host.clone();
-        }
-        // Example: mqtt://localhost:1883
-        let url = &self.config.url;
-        if let Some(stripped) = url.strip_prefix("mqtt://") {
-            stripped.split(':').next().unwrap_or("localhost").to_string()
-        } else if let Some(stripped) = url.strip_prefix("mqtts://") {
-            stripped.split(':').next().unwrap_or("localhost").to_string()
-        } else {
-            "localhost".to_string()
-        }
+        let url = url::Url::parse(&self.config().brokerurl).ok();
+        let host = url.as_ref().and_then(|url| url.host_str()).unwrap_or("localhost");
+        host.trim_start_matches('[').trim_end_matches(']').to_owned()
     }
 
-    /// Parse port from broker url
+    /// The port of the broker URL, else the default port of its scheme.
     fn parse_port(&self) -> u16 {
-        if let Some(port) = self.config.port {
-            return port;
+        let url = self.config().brokerurl.clone();
+        url::Url::parse(&url).ok().and_then(|url| url.port()).unwrap_or(if url.starts_with("mqtts://") {
+            8883
+        } else {
+            1883
+        })
+    }
+
+    /// The current configuration.
+    fn config(&self) -> Arc<MqttBrokerConfig> {
+        self.config.read().expect("mqtt broker config lock").clone()
+    }
+
+    /// Upstream `setOptions(opts)`, which a `connect` action with `msg.broker` calls.
+    pub fn set_options(&self, opts: &serde_json::Map<String, serde_json::Value>) -> crate::Result<()> {
+        let mut config = (*self.config()).clone();
+        config.set_options(opts)?;
+        *self.config.write().expect("mqtt broker config lock") = Arc::new(config);
+        Ok(())
+    }
+
+    /// Upstream `node.brokerurl`.
+    pub fn broker_url(&self) -> String {
+        self.config().brokerurl.clone()
+    }
+
+    /// Upstream `handleConnectAction`: connect, or with `force`, reconnect with the new options.
+    async fn connect_action(&self, options: Option<&serde_json::Map<String, serde_json::Value>>) -> crate::Result<()> {
+        let can_connect = !self.is_connected().await && !*self.connecting.lock().await;
+        match options {
+            Some(options) if can_connect => self.set_options(options)?,
+            None if can_connect => (),
+            None => return Ok(()),
+            Some(options) if options.get("force").is_some_and(js_truthy) => {
+                self.disconnect().await?;
+                self.set_options(options)?;
+            }
+            Some(_) => {
+                return Err(crate::PnexFlowError::InvalidOperation(
+                    "mqtt.errors.invalid-action-alreadyconnected".to_owned(),
+                )
+                .into());
+            }
         }
-        let url = &self.config.url;
-        if let Some(idx) = url.rfind(':')
-            && let Ok(port) = url[idx + 1..].parse()
-        {
-            return port;
-        }
-        if url.starts_with("mqtts://") { 8883 } else { 1883 }
+        self.connect().await
     }
 
     /// Connect to the MQTT broker and store the client in the pool
     pub async fn connect(&self) -> crate::Result<()> {
         let _connection_guard = self.connection_lock.lock().await;
-        if let Some(topic) = &self.config.birth_topic
+        if let Some(topic) = &self.config().birth_topic
             && !is_valid_publish_topic(topic)
         {
             return Err(crate::PnexFlowError::invalid_operation("Invalid MQTT birth topic"));
@@ -450,7 +588,7 @@ impl MqttBrokerNode {
         }
         *self.reconnect_enabled.lock().await = true;
         *self.connecting.lock().await = true;
-        if self.config.protocol_version == 5 {
+        if self.config().protocol_version == 5 {
             return self.connect_v5().await;
         }
         let opts = self.build_mqtt_options()?;
@@ -458,7 +596,9 @@ impl MqttBrokerNode {
         let client_id = opts.client_id().to_string();
         let (client, mut event_loop) = AsyncClient::new(opts, 100);
         // Set connection timeout directly on event_loop's network options
-        event_loop.network_options.set_connection_timeout(Duration::from_millis(self.config.connect_timeout).as_secs());
+        event_loop
+            .network_options
+            .set_connection_timeout(Duration::from_millis(self.config().connect_timeout).as_secs());
 
         // Spawn event loop in background (do not store event_loop after move)
         let connected = self.connected.clone();
@@ -466,15 +606,15 @@ impl MqttBrokerNode {
         let reconnect_enabled = self.reconnect_enabled.clone();
         let users = self.users.clone();
         let user_subscriptions = self.user_subscriptions.clone();
-        let birth = self.config.birth_topic.clone().map(|topic| {
+        let birth = self.config().birth_topic.clone().map(|topic| {
             (
                 topic,
-                self.config.birth_payload.clone().unwrap_or_default(),
-                self.config.birth_qos.unwrap_or(0),
-                self.config.birth_retain.unwrap_or(false),
+                self.config().birth_payload.clone().unwrap_or_default(),
+                self.config().birth_qos.unwrap_or(0),
+                self.config().birth_retain.unwrap_or(false),
             )
         });
-        let reconnect_period = self.config.reconnect_period;
+        let reconnect_period = self.config().reconnect_period;
         let event_client = client.clone();
         let task = tokio::spawn(async move {
             loop {
@@ -560,28 +700,28 @@ impl MqttBrokerNode {
     }
 
     async fn connect_v5(&self) -> crate::Result<()> {
-        let config = self.config.clone();
+        let config = (*self.config()).clone();
         let host = self.parse_host();
         let port = self.parse_port();
         let transport = self.tls_transport()?;
-        let options = build_v5_options(&config, self.client_id.clone(), host.clone(), port, &transport);
+        let options = build_v5_options(&config, self.config().client_id.clone(), host.clone(), port, &transport);
         let (mut client, mut event_loop) = rumqttc::v5::AsyncClient::new(options, 100);
-        let client_id = self.client_id.clone();
+        let client_id = self.config().client_id.clone();
         let clients = self.v5_clients.clone();
         let connected = self.connected.clone();
         let connecting = self.connecting.clone();
         let reconnect_enabled = self.reconnect_enabled.clone();
         let users = self.users.clone();
         let user_subscriptions = self.user_subscriptions.clone();
-        let birth = self.config.birth_topic.clone().map(|topic| {
+        let birth = self.config().birth_topic.clone().map(|topic| {
             (
                 topic,
-                self.config.birth_payload.clone().unwrap_or_default(),
-                self.config.birth_qos.unwrap_or_default(),
-                self.config.birth_retain.unwrap_or(false),
+                self.config().birth_payload.clone().unwrap_or_default(),
+                self.config().birth_qos.unwrap_or_default(),
+                self.config().birth_retain.unwrap_or(false),
             )
         });
-        let reconnect_period = self.config.reconnect_period;
+        let reconnect_period = self.config().reconnect_period;
         clients.lock().await.insert(client_id.clone(), client.clone());
         let task = tokio::spawn(async move {
             loop {
@@ -696,7 +836,7 @@ impl MqttBrokerNode {
     ) -> crate::Result<()> {
         self.users.lock().await.insert(user_id, sender);
         self.user_subscriptions.lock().await.entry(user_id).or_default();
-        if self.config.auto_connect && !self.is_connected().await {
+        if self.config().auto_connect && !self.is_connected().await {
             self.connect().await?;
         }
         Ok(())
@@ -709,8 +849,8 @@ impl MqttBrokerNode {
         *self.connecting.lock().await = false;
         let mut clients = self.clients.lock().await;
         for client in clients.values() {
-            if let Some(topic) = &self.config.close_topic {
-                let qos = match self.config.close_qos.unwrap_or(0) {
+            if let Some(topic) = &self.config().close_topic {
+                let qos = match self.config().close_qos.unwrap_or(0) {
                     1 => QoS::AtLeastOnce,
                     2 => QoS::ExactlyOnce,
                     _ => QoS::AtMostOnce,
@@ -719,8 +859,8 @@ impl MqttBrokerNode {
                     .publish(
                         topic,
                         qos,
-                        self.config.close_retain.unwrap_or(false),
-                        self.config.close_payload.clone().unwrap_or_default(),
+                        self.config().close_retain.unwrap_or(false),
+                        self.config().close_payload.clone().unwrap_or_default(),
                     )
                     .await;
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -730,18 +870,18 @@ impl MqttBrokerNode {
         clients.clear();
         let v5_clients = self.v5_clients.lock().await.values().cloned().collect::<Vec<_>>();
         for client in v5_clients {
-            if let Some(topic) = &self.config.close_topic {
+            if let Some(topic) = &self.config().close_topic {
                 let properties = rumqttc::v5::mqttbytes::v5::PublishProperties::default();
                 let _ = client
                     .publish_with_properties(
                         topic,
-                        match self.config.close_qos.unwrap_or_default() {
+                        match self.config().close_qos.unwrap_or_default() {
                             1 => rumqttc::v5::mqttbytes::QoS::AtLeastOnce,
                             2 => rumqttc::v5::mqttbytes::QoS::ExactlyOnce,
                             _ => rumqttc::v5::mqttbytes::QoS::AtMostOnce,
                         },
-                        self.config.close_retain.unwrap_or(false),
-                        self.config.close_payload.clone().unwrap_or_default(),
+                        self.config().close_retain.unwrap_or(false),
+                        self.config().close_payload.clone().unwrap_or_default(),
                         properties,
                     )
                     .await;
@@ -830,7 +970,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
     }
 
     async fn start(self: Arc<Self>, _cancel: CancellationToken) -> crate::Result<()> {
-        if self.config.auto_connect {
+        if self.config().auto_connect {
             self.connect().await?;
         }
         Ok(())
@@ -841,7 +981,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
     }
 
     fn mqtt_settings(&self) -> Option<MqttBrokerSettings> {
-        let will_message = self.config.will_message.clone().unwrap_or_default();
+        let will_message = self.config().will_message.clone().unwrap_or_default();
         let correlation_data = will_message.correlation_data.and_then(|value| match value {
             serde_json::Value::String(value) => Some(value.into_bytes()),
             serde_json::Value::Array(values) => {
@@ -862,32 +1002,32 @@ impl GlobalNodeBehavior for MqttBrokerNode {
         Some(MqttBrokerSettings {
             host: self.parse_host(),
             port: self.parse_port(),
-            username: self.config.username.clone(),
-            password: self.config.password.clone(),
+            username: self.config().username.clone(),
+            password: self.config().password.clone(),
             tls: self.uses_tls(),
-            keepalive: self.config.keepalive,
-            clean: self.config.clean,
-            client_id: self.config.clientid.clone().filter(|id| !id.is_empty()),
-            auto_connect: self.config.auto_connect,
-            protocol_version: self.config.protocol_version,
-            will_topic: self.config.will_topic.clone(),
-            will_payload: self.config.will_payload.clone(),
-            will_qos: self.config.will_qos.unwrap_or(0),
-            will_retain: self.config.will_retain.unwrap_or(false),
+            keepalive: self.config().keepalive,
+            clean: self.config().clean,
+            client_id: self.config().clientid.clone().filter(|id| !id.is_empty()),
+            auto_connect: self.config().auto_connect,
+            protocol_version: self.config().protocol_version,
+            will_topic: self.config().will_topic.clone(),
+            will_payload: self.config().will_payload.clone(),
+            will_qos: self.config().will_qos.unwrap_or(0),
+            will_retain: self.config().will_retain.unwrap_or(false),
             will_content_type: will_message.content_type,
             will_response_topic: will_message.response_topic,
             will_correlation_data: correlation_data,
             will_message_expiry_interval: will_message.message_expiry_interval,
             will_payload_format_indicator: will_message.payload_format_indicator.map(|value| value as u8),
             will_user_properties: user_properties,
-            birth_topic: self.config.birth_topic.clone(),
-            birth_payload: self.config.birth_payload.clone(),
-            birth_qos: self.config.birth_qos.unwrap_or(0),
-            birth_retain: self.config.birth_retain.unwrap_or(false),
-            close_topic: self.config.close_topic.clone(),
-            close_payload: self.config.close_payload.clone(),
-            close_qos: self.config.close_qos.unwrap_or(0),
-            close_retain: self.config.close_retain.unwrap_or(false),
+            birth_topic: self.config().birth_topic.clone(),
+            birth_payload: self.config().birth_payload.clone(),
+            birth_qos: self.config().birth_qos.unwrap_or(0),
+            birth_retain: self.config().birth_retain.unwrap_or(false),
+            close_topic: self.config().close_topic.clone(),
+            close_payload: self.config().close_payload.clone(),
+            close_qos: self.config().close_qos.unwrap_or(0),
+            close_retain: self.config().close_retain.unwrap_or(false),
         })
     }
 
@@ -987,6 +1127,13 @@ impl GlobalNodeBehavior for MqttBrokerNode {
         self.disconnect().await
     }
 
+    async fn mqtt_connect_action(
+        &self,
+        options: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> crate::Result<()> {
+        self.connect_action(options).await
+    }
+
     async fn mqtt_publish(
         &self,
         topic: &str,
@@ -996,7 +1143,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
         properties: Option<MqttBrokerPublishProperties>,
     ) -> crate::Result<()> {
         if !self.is_connected().await {
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(self.config.connect_timeout);
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(self.config().connect_timeout);
             while !self.is_connected().await && tokio::time::Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -1004,7 +1151,7 @@ impl GlobalNodeBehavior for MqttBrokerNode {
                 return Err(crate::PnexFlowError::invalid_operation("MQTT broker is not connected"));
             }
         }
-        if self.config.protocol_version == 5 {
+        if self.config().protocol_version == 5 {
             let client = self
                 .v5_clients
                 .lock()
@@ -1077,4 +1224,32 @@ impl GlobalNodeBehavior for MqttBrokerNode {
 // Credential fields, as `registerType` declares them in `10-mqtt.js`.
 inventory::submit! {
     crate::runtime::credentials::CredentialsDefinition { type_name: "mqtt-broker", fields: &[("user", "text"), ("password", "password")] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    /// Upstream spec: 'should use the url from a repeated "connect" action'.
+    #[test]
+    fn a_repeated_connect_action_keeps_its_url() {
+        let mut config: MqttBrokerConfig =
+            serde_json::from_value(serde_json::json!({"broker": "localhost", "port": 1883, "autoConnect": false}))
+                .unwrap();
+        config.update_broker_url(false);
+        assert_eq!(config.brokerurl, "mqtt://localhost:1883");
+        config.set_options(&options(serde_json::json!({"url": "mqtts://broker.example.com"}))).unwrap();
+        assert_eq!(config.brokerurl, "mqtts://broker.example.com");
+        config.set_options(&options(serde_json::json!({"url": "mqtts://broker.example.com"}))).unwrap();
+        assert_eq!(config.brokerurl, "mqtts://broker.example.com");
+        config.set_options(&options(serde_json::json!({"broker": "broker2.example.com", "port": 1884}))).unwrap();
+        assert_eq!(config.brokerurl, "mqtt://broker2.example.com:1884");
+        config.set_options(&options(serde_json::json!({"birth": {"topic": "t", "payload": "up"}}))).unwrap();
+        assert_eq!(config.birth_topic.as_deref(), Some("t"));
+        assert!(config.set_options(&options(serde_json::json!({"sessionExpiry": 10}))).is_err());
+    }
 }

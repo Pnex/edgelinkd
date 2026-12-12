@@ -141,11 +141,36 @@ class TestMqttNodes:
     def test_skipping_mqtt_tests(self):
         pass
 
-    @pytest.mark.skip(reason="The upstream test invokes broker-config setOptions directly; PNeX Flow broker config is immutable after deploy and dynamic broker reconfiguration is not implemented")
     @pytest.mark.asyncio
     @pytest.mark.it('should use the url from a repeated "connect" action')
     async def test_repeated_connect_preserves_url(self):
-        pass
+        # Upstream calls `setOptions` and reads `brokerurl`: here the actions carry `msg.broker`, and the
+        # message only arrives if the client still uses the url, not the broker/port of the config.
+        async with mqtt_broker(port=0) as (host, port):
+            tab, broker = red_id("repeat.tab"), red_id("repeat.broker")
+            incoming, outgoing, filter_node, collector = (red_id(name) for name in
+                ("repeat.in", "repeat.out", "repeat.filter", "repeat.collector"))
+            flows = [
+                {"id": broker, "type": "mqtt-broker", "broker": "localhost", "port": 1, "autoConnect": False},
+                {"id": tab, "type": "tab"},
+                {"id": incoming, "z": tab, "type": "mqtt in", "broker": broker, "inputs": 1,
+                 "datatype": "utf8", "wires": [[filter_node]]},
+                {"id": filter_node, "z": tab, "type": "function",
+                 "func": "if (msg.subscriptions) return null; return msg;", "wires": [[collector]]},
+                {"id": outgoing, "z": tab, "type": "mqtt out", "broker": broker,
+                 "topic": "pnex-flow/repeat", "wires": [[]]},
+                {"id": collector, "z": tab, "type": "test-once"},
+            ]
+            url = f"mqtt://{host}:{port}"
+            scheduled = [
+                {"nid": incoming, "msg": {"action": "connect", "broker": {"url": url}}, "delay_ms": 0},
+                {"nid": incoming, "msg": {"action": "connect", "broker": {"url": url, "force": True}},
+                 "delay_ms": 200},
+                {"nid": incoming, "msg": {"action": "subscribe", "topic": "pnex-flow/repeat"}, "delay_ms": 500},
+                {"nid": outgoing, "msg": {"payload": "repeat", "topic": "pnex-flow/repeat"}, "delay_ms": 900},
+            ]
+            messages = await run_flow_for_seconds_scheduled(flows, scheduled, 2)
+            assert len(messages) == 1 and messages[0]["payload"] == "repeat"
 
     @pytest.mark.asyncio
     async def test_explicit_client_id_is_shared_between_mqtt_nodes(self):
