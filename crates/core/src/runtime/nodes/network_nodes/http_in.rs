@@ -73,7 +73,9 @@ impl HttpInNode {
         let web = options.and_then(|o| o.get::<Value>("web").ok()).unwrap_or(Value::Null);
         let auth = match web.get("httpNodeRoot") {
             Some(Value::Bool(false)) => None,
-            _ => crate::web::basic_auth::BasicAuth::from_settings(&web, "httpNodeAuth", Some("httpAuth"))?.map(Arc::new),
+            _ => {
+                crate::web::basic_auth::BasicAuth::from_settings(&web, "httpNodeAuth", Some("httpAuth"))?.map(Arc::new)
+            }
         };
 
         let node = HttpInNode { base: state, config: http_config, auth };
