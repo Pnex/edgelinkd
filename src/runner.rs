@@ -53,6 +53,18 @@ pub async fn run_app_internal(cli_args: Arc<CliArgs>) -> pnex_flow_core::Result<
         log::info!("CTRL+C pressed, cancelling tasks...");
         ctrl_c_token.cancel();
     });
+    // Upstream `red.js` stops the runtime on SIGTERM too: the flows stop and the context stores
+    // are closed (and flushed).
+    #[cfg(unix)]
+    {
+        let term_token = cancel.clone();
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        tokio::task::spawn(async move {
+            term.recv().await;
+            log::info!("SIGTERM received, cancelling tasks...");
+            term_token.cancel();
+        });
+    }
 
     log::info!("Starting PNeX Flow run-time engine...");
     log::info!("Press CTRL+C to terminate.");

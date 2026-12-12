@@ -8,6 +8,8 @@ use crate::red_settings::RedSettings;
 use pnex_flow_core::runtime::engine::Engine;
 use pnex_flow_core::runtime::engine_events::EngineEvent;
 use pnex_flow_core::runtime::registry::RegistryHandle;
+use pnex_flow_core::runtime::settings::{LocalSettingsStorage, Settings};
+use pnex_flow_core::runtime::telemetry::Telemetry;
 use pnex_flow_core::web::WebHandlerRegistry;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -42,6 +44,11 @@ pub struct WebState {
     pub web_handlers: WebHandlerRegistry,                            // Dynamic/static web handler registry
     /// The `adminAuth` setting, if set.
     pub auth: Option<Arc<crate::auth::AdminAuth>>,
+    /// The runtime settings (upstream `runtime.settings`): the `[web]` table as local settings,
+    /// the `.config.*.json` files of the user directory as global settings.
+    pub runtime_settings: Arc<Settings>,
+    /// The update check (upstream `runtime.telemetry`).
+    pub telemetry: Arc<Telemetry>,
 }
 
 /// Implement WebStateCore trait for WebState
@@ -69,12 +76,14 @@ impl WebStateCore for WebState {
 impl WebState {
     /// Construct a new WebState wrapped in Arc for use everywhere.
     pub fn new() -> Arc<Self> {
+        let comms = CommsManager::new();
+        let (runtime_settings, telemetry) = runtime_settings(&RedSettings::default(), None, &comms);
         Arc::new(Self {
             settings: RedSettings::default(),
             theme: Theme::new(&RedSettings::default()),
             user_dir: None,
             registry: RwLock::new(None), // No registry by default, needs to be set later
-            comms: CommsManager::new(),  // Create WebSocket communication manager
+            comms,
             flows_file_path: RwLock::new(None), // No flows file path by default
             deploy_lock: Default::default(),
             restart_callback: RwLock::new(None),     // No restart callback by default
@@ -83,8 +92,43 @@ impl WebState {
             static_dir: Self::default_static_dir(),  // Set static_dir using helper
             web_handlers: WebHandlerRegistry::new(), // Initialize web handler registry
             auth: None,
+            runtime_settings,
+            telemetry,
         })
     }
+}
+
+/// The runtime settings and the update check of a server (upstream `runtime.start`): the
+/// settings load the global settings of the user directory, and get an `instanceId` once.
+pub fn runtime_settings(
+    settings: &RedSettings,
+    user_dir: Option<&std::path::Path>,
+    comms: &CommsManager,
+) -> (Arc<Settings>, Arc<Telemetry>) {
+    let runtime_settings = Arc::new(Settings::new(settings.0.as_object().cloned().unwrap_or_default()));
+    runtime_settings.register_builtin_node_settings();
+    if let Some(dir) = user_dir {
+        if let Err(e) = runtime_settings.load(Arc::new(LocalSettingsStorage::new(dir))) {
+            log::error!("{e}");
+        } else if matches!(runtime_settings.get("instanceId"), Ok(None)) {
+            let id: [u8; 8] = rand::random();
+            let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+            if let Err(e) = runtime_settings.set("instanceId", id.into()) {
+                log::error!("{e}");
+            }
+        }
+    }
+    let comms = comms.clone();
+    let handle = tokio::runtime::Handle::try_current().ok();
+    let telemetry = Telemetry::new(runtime_settings.clone(), env!("NODE_RED_VERSION"))
+        .with_update(move |payload| {
+            let comms = comms.clone();
+            if let Some(handle) = &handle {
+                handle.spawn(async move { comms.publish("notification/update-available", &payload, true).await });
+            }
+        })
+        .init();
+    (runtime_settings, Arc::new(telemetry))
 }
 
 impl WebState {

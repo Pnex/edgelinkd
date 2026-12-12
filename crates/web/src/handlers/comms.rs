@@ -462,16 +462,28 @@ impl CommsManager {
     /// Send node status update
     pub async fn send_node_status_json(&self, node_id: &str, status_json: serde_json::Value) {
         let topic = format!("status/{node_id}");
-        let empty = ["text", "fill", "shape"].iter().all(|k| status_json.get(k).is_none_or(Value::is_null));
-        {
-            let mut retained = self.retained.write().await;
-            if empty {
-                retained.remove(&topic);
-            } else {
-                retained.insert(topic.clone(), status_json.clone());
+        // Upstream `handleStatusEvent`: a blank status is sent (as `{}`) only to clear a retained
+        // one. Else only `text`, `fill` and `shape` are sent, and retained.
+        let blank = ["text", "fill", "shape"]
+            .iter()
+            .all(|k| status_json.get(k).is_none_or(|v| matches!(v, Value::Null | Value::Bool(false)) || v == ""));
+        let data = if blank {
+            if self.retained.write().await.remove(&topic).is_none() {
+                return;
             }
-        }
-        self.send_raw_json("status/#", &topic, status_json).await;
+            Value::Object(Default::default())
+        } else {
+            let mut data = serde_json::Map::new();
+            for key in ["text", "fill", "shape"] {
+                if let Some(value) = status_json.get(key).filter(|v| !v.is_null()) {
+                    data.insert(key.to_owned(), value.clone());
+                }
+            }
+            let data = Value::Object(data);
+            self.retained.write().await.insert(topic.clone(), data.clone());
+            data
+        };
+        self.send_raw_json("status/#", &topic, data).await;
     }
 
     /// Send notification message

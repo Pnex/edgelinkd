@@ -64,6 +64,41 @@ impl RegistryHandle {
         Ok(())
     }
 
+    /// The modules of a `.config.nodes.json` file with an enabled node set that this registry
+    /// does not have (upstream `getNodeList` with `n.module && n.enabled && !n.loaded`): the
+    /// module, its version and its types.
+    pub fn missing_modules(&self, path: &std::path::Path) -> crate::Result<Vec<(String, String, Vec<String>)>> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let states: serde_json::Value = serde_json::from_str(&text)?;
+        let mut missing = Vec::new();
+        for (module, info) in states.as_object().into_iter().flatten() {
+            let mut types = Vec::new();
+            for (set, node) in info.get("nodes").and_then(serde_json::Value::as_object).into_iter().flatten() {
+                let id = format!("{module}/{set}");
+                let enabled = node.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
+                if enabled && !self.all().values().any(|m| m.red_id == id) {
+                    types.extend(
+                        node.get("types")
+                            .and_then(serde_json::Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                    );
+                }
+            }
+            if !types.is_empty() {
+                let version = info.get("pending_version").or(info.get("version")).and_then(serde_json::Value::as_str);
+                missing.push((module.clone(), version.unwrap_or("undefined").to_owned(), types));
+            }
+        }
+        Ok(missing)
+    }
+
     /// Write the node set states to a `.config.nodes.json` file (upstream `saveNodeList`).
     pub fn save_node_states(&self, path: &std::path::Path) -> crate::Result<()> {
         let mut modules = serde_json::Map::new();

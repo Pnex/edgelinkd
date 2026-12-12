@@ -192,7 +192,18 @@ pub async fn post_flows(
         let Value::Array(mut flows) = flows else {
             return Err(ApiError::bad_request("unexpected_error", "The flows must be an array"));
         };
-        if let Some(Value::Object(by_id)) = credentials {
+        if let Some(encrypted) = credentials.as_ref().filter(|c| c.get("$").is_some()) {
+            // Upstream: a set of encrypted credentials is loaded (and decrypted) as a whole.
+            let engine = state.engine.read().await.clone();
+            let engine = engine.ok_or_else(|| ApiError::bad_request("unexpected_error", "Runtime not started"))?;
+            engine.load_credentials(encrypted.clone()).map_err(|e| {
+                let code = e
+                    .downcast_ref::<pnex_flow_core::runtime::flows_module::FlowsError>()
+                    .map(|f| f.code)
+                    .unwrap_or("unexpected_error");
+                ApiError::bad_request(code, e.to_string())
+            })?;
+        } else if let Some(Value::Object(by_id)) = credentials {
             // A set of credentials by node id replaces the credentials of the flows.
             for node in flows.iter_mut().filter_map(Value::as_object_mut) {
                 let id = node.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();

@@ -36,9 +36,23 @@ impl App {
         _flows_path: Option<String>,
     ) -> pnex_flow_core::Result<Self> {
         let reg = create_registry()?;
+        runtime::red_log::init_from_config(Some(&env.config))?;
         // The node sets disabled in the editor stay disabled (upstream `.config.nodes.json`).
         if let Ok(home) = env.config.get_string("home_dir") {
-            reg.load_node_states(&std::path::Path::new(&home).join(runtime::registry::NODE_STATES_FILE))?;
+            let states = std::path::Path::new(&home).join(runtime::registry::NODE_STATES_FILE);
+            reg.load_node_states(&states)?;
+            // Upstream `runtime.start`: the modules of the node list that the runtime does not
+            // have are reported, then removed from the list (`cleanModuleList`).
+            let missing = reg.missing_modules(&states)?;
+            if !missing.is_empty() {
+                use runtime::red_log;
+                red_log::warn("Missing node modules:");
+                for (module, version, types) in &missing {
+                    red_log::warn(format!(" - {module} ({version}): {}", types.join(", ")));
+                }
+                red_log::info("Removing modules from config");
+                reg.save_node_states(&states)?;
+            }
         }
 
         let msgs_to_inject = Vec::new();
@@ -64,6 +78,22 @@ impl App {
         {
             let engine = self.engine.read().await;
             engine.start().await?;
+        }
+
+        // Upstream `runtime.start`: the memory metrics, each `runtimeMetricInterval` ms (15 s).
+        if runtime::red_log::metric() {
+            let interval = self.env.config.get_int("runtimeMetricInterval").ok().filter(|i| *i > 0).unwrap_or(15000);
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                let mut ticks = tokio::time::interval(tokio::time::Duration::from_millis(interval as u64));
+                ticks.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = ticks.tick() => runtime::red_log::report_runtime_metrics(),
+                        _ = cancel.cancelled() => break,
+                    }
+                }
+            });
         }
 
         // Inject msgs

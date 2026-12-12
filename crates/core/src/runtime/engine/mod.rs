@@ -288,6 +288,11 @@ impl Engine {
         credentials.export().map(Some).map_err(|e| PnexFlowError::InvalidOperation(e.to_string()).into())
     }
 
+    /// Upstream `getCredentialKeyType`: `system`, `user`, `disabled` (empty before a load).
+    pub fn credential_key_type(&self) -> &'static str {
+        self.inner.credentials.lock().expect("credentials lock").key_type()
+    }
+
     /// `GET /credentials/:type/:id`: text values, and `has_<name>` for passwords.
     pub fn node_credentials_for_editor(&self, node_type: &str, id: &str) -> serde_json::Value {
         self.inner.credentials.lock().expect("credentials lock").for_editor(node_type, id)

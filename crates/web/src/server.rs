@@ -113,6 +113,43 @@ impl axum::serve::Listener for TlsListener {
     }
 }
 
+/// The local runtime settings: the `[web]` table, with the Node-RED names of the settings that
+/// the configuration keeps elsewhere (`userDir`, `flowFile`, `uiHost`, `uiPort`, `contextStorage`).
+fn local_settings(settings: &RedSettings, cfg: &config::Config) -> RedSettings {
+    use serde_json::{Value, json};
+    let mut local = settings.0.as_object().cloned().unwrap_or_default();
+    let mut add = |key: &str, value: Option<Value>| {
+        if let Some(value) = value
+            && !local.contains_key(key)
+        {
+            local.insert(key.to_owned(), value);
+        }
+    };
+    add("userDir", cfg.get_string("home_dir").ok().map(Value::from));
+    add(
+        "flowFile",
+        cfg.get_string("flows_path")
+            .ok()
+            .and_then(|p| std::path::Path::new(&p).file_name().map(|n| Value::from(n.to_string_lossy().into_owned()))),
+    );
+    let bind = cfg.get_string("bind").ok().and_then(|b| b.parse::<SocketAddr>().ok());
+    add(
+        "uiHost",
+        bind.map(|b| Value::from(b.ip().to_string())).or(cfg.get_string("ui-host.host").ok().map(Value::from)),
+    );
+    add("uiPort", bind.map(|b| Value::from(b.port())).or(cfg.get_int("ui-host.port").ok().map(Value::from)));
+    if let Ok(Value::Object(stores)) = cfg.get::<Value>("runtime.context.stores") {
+        let storage: serde_json::Map<String, Value> = stores
+            .iter()
+            .map(|(name, store)| {
+                (name.clone(), json!({"module": store.get("provider").cloned().unwrap_or(Value::Null)}))
+            })
+            .collect();
+        add("contextStorage", Some(Value::Object(storage)));
+    }
+    RedSettings(Value::Object(local))
+}
+
 impl WebServer {
     pub fn new(static_dir: impl Into<PathBuf>, cancel_token: CancellationToken, cfg: &config::Config) -> Self {
         Self::try_new(static_dir, cancel_token, cfg).expect("invalid `[web]` settings")
@@ -133,12 +170,15 @@ impl WebServer {
         }
         let statics = crate::api::static_routes(&settings)?;
         let tls = tls_config(&settings)?;
+        let comms = crate::handlers::CommsManager::new();
+        let (runtime_settings, telemetry) =
+            crate::handlers::web_state::runtime_settings(&local_settings(&settings, cfg), user_dir.as_deref(), &comms);
         let web_state = Arc::new(WebState {
             theme: Theme::new(&settings),
             settings,
             user_dir,
             registry: tokio::sync::RwLock::new(None),
-            comms: crate::handlers::CommsManager::new(),
+            comms,
             flows_file_path: tokio::sync::RwLock::new(None),
             deploy_lock: Default::default(),
             restart_callback: tokio::sync::RwLock::new(None),
@@ -147,6 +187,8 @@ impl WebServer {
             static_dir: static_dir.into(),
             web_handlers: pnex_flow_core::web::WebHandlerRegistry::new(),
             auth,
+            runtime_settings,
+            telemetry,
         });
 
         Ok(Self { static_dir: web_state.static_dir.clone(), state: web_state, statics, tls })

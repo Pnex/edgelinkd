@@ -168,7 +168,16 @@ fn example_dirs(state: &WebState) -> Vec<(String, PathBuf)> {
         modules.sort();
         for module in modules {
             let name = module.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if name != "core" && name != "examples" && module.join("examples").is_dir() {
+            if name.starts_with('@') {
+                // A scoped module: `@scope/name`.
+                let mut scoped: Vec<_> =
+                    std::fs::read_dir(&module).into_iter().flatten().flatten().map(|e| e.path()).collect();
+                scoped.sort();
+                for sub in scoped.into_iter().filter(|s| s.join("examples").is_dir()) {
+                    let sub_name = sub.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    dirs.push((format!("{name}/{sub_name}"), sub.join("examples")));
+                }
+            } else if name != "core" && name != "examples" && module.join("examples").is_dir() {
                 dirs.push((name, module.join("examples")));
             }
         }
@@ -210,7 +219,19 @@ async fn examples_entry(state: &WebState, path: &str) -> Result<Entry, ApiError>
         return Ok(Entry::Listing(result));
     }
     let file = target.with_file_name(format!("{}.json", target.file_name().unwrap_or_default().to_string_lossy()));
-    tokio::fs::read_to_string(&file).await.map(Entry::Text).map_err(|_| not_found())
+    // An example that the listing does not have is not found. One that it lists but that cannot
+    // be read gives the error of `fs.readFile` (upstream status 400).
+    if std::fs::symlink_metadata(&file).is_err() {
+        return Err(not_found());
+    }
+    tokio::fs::read_to_string(&file).await.map(Entry::Text).map_err(|e| {
+        let code = match e.kind() {
+            std::io::ErrorKind::NotFound => "ENOENT",
+            std::io::ErrorKind::PermissionDenied => "EACCES",
+            _ => "unexpected_error",
+        };
+        ApiError::bad_request(code, e.to_string())
+    })
 }
 
 async fn get_entry(state: &WebState, library: &str, lib_type: &str, path: &str) -> Result<Response, ApiError> {

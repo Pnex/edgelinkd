@@ -280,6 +280,26 @@ pub fn node_metric(node_id: &str, node_type: &str, event: &str, msgid: Option<&s
     log(msg);
 }
 
+/// Upstream `reportMetrics` of `runtime/lib/index.js`: the memory of the process as metric events
+/// (`runtime.memory.rss`, `heapTotal`, `heapUsed`). A value the platform does not give is left out.
+pub fn report_runtime_metrics() {
+    let heap = crate::runtime::os_info::heap();
+    let values = [
+        ("runtime.memory.rss", crate::runtime::os_info::rss()),
+        ("runtime.memory.heapTotal", heap.map(|h| h.0)),
+        ("runtime.memory.heapUsed", heap.map(|h| h.1)),
+    ];
+    for (event, value) in values {
+        if let Some(value) = value {
+            let mut msg = LogMsg::new();
+            msg.insert("level".to_owned(), METRIC.into());
+            msg.insert("event".to_owned(), event.into());
+            msg.insert("value".to_owned(), value.into());
+            log(msg);
+        }
+    }
+}
+
 /// The level number of a node log level name (`"ERROR"`, `"warn"`, ...).
 pub fn level_of(name: &str) -> u8 {
     level_number(Some(name.to_ascii_lowercase().as_str()))
