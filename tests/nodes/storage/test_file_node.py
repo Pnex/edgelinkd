@@ -332,12 +332,28 @@ class TestFileNodes:
                 assert len(content) == length
                 assert content[0] == index
 
-        @pytest.mark.skip(reason="Rust gap: the pytest bridge cannot close a node while the flow "
-                                 "runs, which is what this spec does to check the queue drains first")
         @pytest.mark.asyncio
         @pytest.mark.it('should write to multiple files if node is closed')
         async def test_should_write_to_multiple_files_if_node_is_closed(self, tmp_path):
-            pass
+            # Upstream writes 10 MiB per file: a smaller Buffer keeps the bridge fast, and the deploy
+            # that removes the node still closes it with its queue full.
+            length = 1024 * 256
+            file_count = 5
+            flows = [
+                {"id": "100", "type": "tab"},
+                {"id": "1", "z": "100", "type": "file", "name": "fileNode", "appendNewline": True,
+                 "overwriteFile": True, "createDir": True, "wires": [["2"]]},
+                {"id": "2", "z": "100", "type": "test-once"},
+            ]
+            injections = [["1", {"payload": {"$__el_type": "Buffer", "data": [index] * length},
+                                 "filename": str(tmp_path / "tmp" / str(index))}]
+                          for index in range(file_count)]
+            await pnex_flow.redeploy_flows(flows, [{"id": "100", "type": "tab"}], 0, TEST_PNEX_FLOW_CONFIG,
+                                           before_msgs=injections)
+            for index in range(file_count):
+                content = (tmp_path / "tmp" / str(index)).read_bytes()
+                assert len(content) == length
+                assert content[0] == index
 
     @pytest.mark.describe('file in Node')
     class TestFileInNode:

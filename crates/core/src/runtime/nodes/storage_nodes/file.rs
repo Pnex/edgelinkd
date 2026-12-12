@@ -377,9 +377,17 @@ impl FlowNodeBehavior for FileNode {
     }
 
     async fn run(self: Arc<Self>, stop_token: CancellationToken) {
-        while !stop_token.is_cancelled() {
+        loop {
+            // Upstream `close` waits for the queued writes: after the stop, the node empties its queue.
+            let cancel = if !stop_token.is_cancelled() {
+                stop_token.clone()
+            } else if self.base.msg_rx.rx.lock().await.is_empty() {
+                break;
+            } else {
+                CancellationToken::new()
+            };
             let node = self.clone();
-            with_uow(node.as_ref(), stop_token.clone(), |node, msg| async move {
+            with_uow(node.as_ref(), cancel, |node, msg| async move {
                 // Node-RED: queue/serialize file operations using Mutex
                 let _guard = node.state.lock().await;
 

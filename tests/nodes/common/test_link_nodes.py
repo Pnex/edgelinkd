@@ -1,3 +1,4 @@
+import copy
 import json
 import pytest
 import time
@@ -197,13 +198,23 @@ class TestInjectNode:
             assert "Multiple link-in nodes" in msgs[0]["error"]["message"]
             assert "source" in msgs[0]["error"]
 
-        @pytest.mark.skip(reason="the spec redeploys the flow (`helper.setFlows`) to rename a "
-                                 "duplicate link-in and then calls the new name: the pytest bridge "
-                                 "loads the engine once per test and has no redeploy API")
         @pytest.mark.asyncio
         @pytest.mark.it('should not raise error after deploying a name change to a duplicate link-in node')
         async def test_should_not_raise_error_after_deploying_a_name_change(self):
-            pass
+            flows = [
+                {"id": "100", "type": "tab", "label": "Flow 1"},
+                {"id": "1", "z": "100", "type": "link in", "name": "duplicate", "wires": [["3"]]},
+                {"id": "2", "z": "100", "type": "link in", "name": "duplicate", "wires": [["3"]]},
+                {"id": "3", "z": "100", "type": "link out", "mode": "return"},
+                {"id": "4", "z": "100", "type": "link call", "linkType": "dynamic", "links": [], "wires": [["5"]]},
+                {"id": "5", "z": "100", "type": "test-once"},
+            ]
+            new_flows = copy.deepcopy(flows)
+            new_flows[2]["name"] = "add"
+            msgs = await pnex_flow.redeploy_flows(flows, new_flows, 0.1, TEST_PNEX_FLOW_CONFIG, "nodes",
+                                                  [["4", {"payload": "hello", "target": "add"}]], 1)
+            assert msgs[0]["target"] == "add"
+            assert "error" not in msgs[0]
 
         @pytest.mark.asyncio
         @pytest.mark.it('should allow nested link-call flows')
