@@ -2520,6 +2520,7 @@ name = "pnex-flow-pymod"
 version = "5.0.9"
 dependencies = [
  "anyhow",
+ "async-trait",
  "config",
  "log 0.4.27",
  "log4rs",

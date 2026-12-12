@@ -79,8 +79,25 @@ impl Engine {
         if partial {
             self.redeploy_partial(json, reg, elcfg, deployment_type, &diff, &old_config, &new_config).await
         } else {
-            self.redeploy_full(json, reg, elcfg).await
+            self.redeploy_full(json, reg, elcfg, true).await
         }
+    }
+
+    /// Load a new configuration in a stopped engine, without starting it.
+    pub async fn replace_flows(&self, json: serde_json::Value, reg: &RegistryHandle) -> crate::Result<()> {
+        if self.is_running() {
+            return Err(PnexFlowError::invalid_operation("the flows run: deploy them"));
+        }
+        self.set_active_config(&json, reg);
+        self.redeploy_full(json, reg, None, false).await
+    }
+
+    /// Replace the credentials with the content of a credentials file (upstream `credentials.load`).
+    pub fn load_credentials(&self, stored: serde_json::Value) -> crate::Result<()> {
+        let mut credentials = self.inner.credentials.lock().expect("credentials lock");
+        credentials
+            .load(stored)
+            .map_err(|e| crate::runtime::flows_module::FlowsError { code: e.code(), message: e.to_string() }.into())
     }
 
     async fn redeploy_full(
@@ -88,6 +105,7 @@ impl Engine {
         json: serde_json::Value,
         reg: &RegistryHandle,
         elcfg: Option<&config::Config>,
+        start: bool,
     ) -> crate::Result<()> {
         log::info!("-- Redeploying flows...");
 
@@ -133,7 +151,9 @@ impl Engine {
         self.load_flows(json_values.flows, reg, elcfg)?;
 
         self.clean_context().await?;
-        self.start().await?;
+        if start {
+            self.start().await?;
+        }
         self.publish_event(EngineEvent::FlowDeploymentCompleted);
         log::info!("-- Flows redeployed successfully.");
         Ok(())

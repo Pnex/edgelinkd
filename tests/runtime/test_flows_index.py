@@ -2,11 +2,8 @@
 
 Upstream: `3rd-party/node-red/test/unit/@node-red/runtime/lib/flows/index_spec.js` (v5.0.9).
 The upstream spec drives the module with stubbed storage, credentials and `Flow` objects.
-
-Not ported, because PNeX Flow does not have the feature yet:
-- the flow storage and credentials API of the module (`#setFlows` full deploy, `#load`, `#eachNode`,
-  `#startFlows` "starts the loaded config", `#checkTypeInUse`, `#addFlow`): the web crate keeps the
-  flows, and these specs need a test harness for it.
+`pnex_flow.Flows` is the Rust flows module (`runtime::flows_module`) over a memory storage. The
+node type `test` of the spec is a `comment` node here, a node type that PNeX Flow has.
 """
 
 import pytest
@@ -21,6 +18,15 @@ def _id(name):
 def _test(key, z):
     return {"id": _id(key), "z": _id(z), "type": "function", "wires": [], "func": "return msg;",
             "initialize": "node.log('started');", "finalize": "node.log('stopped');"}
+
+
+def _config():
+    return [{"id": _id("t1-1"), "x": 10, "y": 10, "z": _id("t1"), "type": "comment", "wires": []},
+            {"id": _id("t1"), "type": "tab"}]
+
+
+def _flows(stored=None, credentials=None):
+    return pnex_flow.Flows(stored, credentials, None, TEST_PNEX_FLOW_CONFIG)
 
 
 def _count(logs, key, text):
@@ -45,6 +51,50 @@ class TestFlowsIndex:
     class TestSetFlows:
 
         @pytest.mark.asyncio
+        @pytest.mark.it('sets the full flow')
+        async def test_sets_the_full_flow(self):
+            flows = _flows()
+            await flows.set_flows(_config())
+            assert flows.saved() is not None
+            assert flows.get_flows() == _config()
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('loads the full flow for type load')
+        async def test_loads_the_full_flow_for_type_load(self):
+            flows = _flows(_config())
+            await flows.set_flows(_config(), None, "load")
+            # 'load' type does not trigger a save
+            assert flows.saved() is None
+            assert flows.get_flows() == _config()
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('extracts credentials from the full flow')
+        async def test_extracts_credentials_from_the_full_flow(self):
+            original = _config()
+            original[0]["credentials"] = {"a": 1}
+            flows = _flows()
+            await flows.set_flows(original)
+            cleaned = flows.get_flows()
+            assert flows.saved()["flows"] == cleaned
+            assert cleaned != original
+            cleaned[0]["credentials"] = {"a": 1}
+            assert cleaned == original
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('sets the full flow including credentials')
+        async def test_sets_the_full_flow_including_credentials(self):
+            flows = _flows()
+            await flows.set_flows(_config(), {_id("t1-1"): {"a": 1}})
+            assert flows.saved()["credentials"] is not None
+            assert flows.get_flows() == _config()
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('returns error if it cannot decrypt credentials')
+        async def test_returns_error_if_it_cannot_decrypt_credentials(self):
+            with pytest.raises(RuntimeError, match="credentials_load_failed"):
+                await _flows().set_flows(_config(), {"$": "fail"})
+
+        @pytest.mark.asyncio
         @pytest.mark.it('updates existing flows with partial deployment - nodes')
         async def test_updates_existing_flows_with_partial_deployment_nodes(self):
             await _partial_deployment("nodes")
@@ -54,8 +104,30 @@ class TestFlowsIndex:
         async def test_updates_existing_flows_with_partial_deployment_flows(self):
             await _partial_deployment("flows")
 
+    @pytest.mark.describe('#load')
+    class TestLoad:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('loads the flow config')
+        async def test_loads_the_flow_config(self):
+            flows = _flows(_config())
+            await flows.load()
+            # 'load' type does not trigger a save
+            assert flows.saved() is None
+            assert flows.get_flows() == _config()
+            assert not await flows.is_running()
+
     @pytest.mark.describe('#startFlows')
     class TestStartFlows:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('starts the loaded config')
+        async def test_starts_the_loaded_config(self):
+            flows = _flows(_config())
+            await flows.load()
+            await flows.start_flows()
+            assert await flows.is_running()
+            await flows.stop_flows()
 
         @pytest.mark.asyncio
         @pytest.mark.it('does not start if nodes missing')
@@ -77,3 +149,59 @@ class TestFlowsIndex:
         @pytest.mark.it('does not start if external modules missing')
         def test_does_not_start_if_external_modules_missing(self):
             pass
+
+    @pytest.mark.describe('#eachNode')
+    class TestEachNode:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('iterates the flow nodes')
+        async def test_iterates_the_flow_nodes(self):
+            flows = _flows(_config())
+            await flows.load()
+            assert len(flows.each_node()) == 2
+
+    @pytest.mark.describe('#checkTypeInUse')
+    class TestCheckTypeInUse:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('returns cleanly if type not is use')
+        async def test_returns_cleanly_if_type_not_is_use(self):
+            flows = _flows()
+            await flows.set_flows(_config())
+            flows.check_type_in_use("node-red/delay")
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('throws error if type is in use')
+        async def test_throws_error_if_type_is_in_use(self):
+            flows = _flows()
+            await flows.set_flows(_config())
+            with pytest.raises(RuntimeError, match="^type_in_use: "):
+                flows.check_type_in_use("node-red/comment")
+
+    @pytest.mark.describe('#addFlow')
+    class TestAddFlow:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("rejects duplicate node id")
+        async def test_rejects_duplicate_node_id(self):
+            flows = _flows(_config())
+            await flows.load()
+            with pytest.raises(RuntimeError, match="duplicate id"):
+                await flows.add_flow({"label": "new flow", "nodes": [_config()[0]]})
+
+        @pytest.mark.asyncio
+        @pytest.mark.it("addFlow")
+        async def test_add_flow(self):
+            flows = _flows(_config())
+            await flows.load()
+            await flows.start_flows()
+            node = {"x": 10, "y": 10, "z": _id("t1"), "type": "comment", "wires": []}
+            tab_id = await flows.add_flow({"label": "new flow", "nodes": [
+                {**node, "id": _id("t2-1")}, {**node, "id": _id("t2-2")},
+                {"id": _id("t2-3"), "z": _id("t1"), "type": "comment"}]})
+            config = flows.get_flows()
+            assert len(config) == 6
+            assert {"type": "tab", "label": "new flow", "id": tab_id} in config
+            assert all(n["z"] == tab_id for n in config[3:])
+            assert await flows.is_running()
+            await flows.stop_flows()
