@@ -14,6 +14,7 @@ import socket
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 import tomlkit
 
@@ -173,3 +174,35 @@ def wait_for(predicate, timeout: float = 3.0, interval: float = 0.05):
         if value or time.monotonic() > deadline:
             return value
         time.sleep(interval)
+
+
+# 'password' -> require('bcryptjs').hashSync('password', 8), as the upstream auth specs.
+PASSWORD_HASH = '$2a$08$LpYMefvGZ3MjAfZGzcoyR.1BcfHh4wy4NpbN.cEny5aHnWOqjKOXK'
+
+
+def credentials(*users, **extra) -> dict:
+    """An `adminAuth` setting of type `credentials`: each user is `(username, permissions)` or a
+    dict, with the password `password`."""
+    listed = [u if isinstance(u, dict) else {"username": u[0], "password": PASSWORD_HASH, "permissions": u[1]}
+              for u in users]
+    return {"type": "credentials", "users": listed, **extra}
+
+
+def sessions_file(sessions: dict) -> dict:
+    """The `files` of a user directory with these sessions in `.sessions.json` (upstream
+    `storage.getSessions`). A session without `expires` gets one in an hour."""
+    now = int(time.time() * 1000)
+    full = {token: {"expires": now + 3600000, **session} for token, session in sessions.items()}
+    return {'.sessions.json': json.dumps(full)}
+
+
+def login(server, username='fred', password='password', scope='*', **fields) -> Response:
+    """`POST /auth/token` with the OAuth2 password grant, as the editor sends it (form encoded)."""
+    body = {"client_id": "node-red-editor", "grant_type": "password", "scope": scope,
+            "username": username, "password": password, **fields}
+    body = {k: v for k, v in body.items() if v is not None}
+    return server.post('/auth/token', urlencode(body), {'Content-Type': 'application/x-www-form-urlencoded'})
+
+
+def bearer(token: str) -> dict:
+    return {'Authorization': f'Bearer {token}'}

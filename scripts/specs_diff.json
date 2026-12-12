@@ -383,6 +383,36 @@
                 "test/unit/@node-red/editor-api/lib/admin/settings_spec.js"
             ],
             [
+                "api/auth/clients",
+                "editor_api/test_auth_clients.py",
+                "test/unit/@node-red/editor-api/lib/auth/clients_spec.js"
+            ],
+            [
+                "api/auth/index",
+                "editor_api/test_auth_index.py",
+                "test/unit/@node-red/editor-api/lib/auth/index_spec.js"
+            ],
+            [
+                "api/auth/permissions",
+                "editor_api/test_auth_permissions.py",
+                "test/unit/@node-red/editor-api/lib/auth/permissions_spec.js"
+            ],
+            [
+                "api/auth/strategies",
+                "editor_api/test_auth_strategies.py",
+                "test/unit/@node-red/editor-api/lib/auth/strategies_spec.js"
+            ],
+            [
+                "api/auth/tokens",
+                "editor_api/test_auth_tokens.py",
+                "test/unit/@node-red/editor-api/lib/auth/tokens_spec.js"
+            ],
+            [
+                "api/auth/users",
+                "editor_api/test_auth_users.py",
+                "test/unit/@node-red/editor-api/lib/auth/users_spec.js"
+            ],
+            [
                 "api/editor/comms",
                 "editor_api/test_editor_comms.py",
                 "test/unit/@node-red/editor-api/lib/editor/comms_spec.js"

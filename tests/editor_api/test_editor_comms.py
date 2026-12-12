@@ -12,11 +12,16 @@ import threading
 import time
 
 import pytest
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from tests.editor_api import RedServer
+from tests.editor_api import RedServer, bearer, credentials, sessions_file
 
 pytestmark = pytest.mark.timeout(60)
+
+TOKENS_FUNCTION = ("A token in a header or an auth packet that `adminAuth.tokens` checks: that is a JavaScript "
+                   "function that `settings.js` gives to the runtime. The settings of PNeX Flow are TOML, so "
+                   "the server refuses it at start (NotSupported)")
 
 FLOWS = [
     {"id": "f1", "type": "tab", "label": "Flow 1"},
@@ -27,8 +32,8 @@ FLOWS = [
 ]
 
 
-def _inject(server):
-    assert server.post('/inject/i1').status == 200
+def _inject(server, headers=None):
+    assert server.post('/inject/i1', headers=headers).status == 200
 
 
 def _recv(ws, timeout=3):
@@ -182,3 +187,102 @@ class TestEditorComms:
                 finally:
                     stop.set()
                     thread.join()
+
+
+def _closed_after_fail(ws):
+    """The server sends `{"auth":"fail"}` and closes the connection."""
+    assert _recv(ws) == '{"auth":"fail"}'
+    with pytest.raises(ConnectionClosed):
+        _recv(ws)
+
+
+@pytest.mark.describe('api/editor/comms')
+class TestEditorCommsAuth:
+
+    @pytest.mark.describe('authentication required, no anonymous')
+    class TestNoAnonymous:
+
+        @pytest.fixture(scope='class')
+        def secured(self, tmp_path_factory):
+            # `fred` exists, `barney` does not: the session 5678 has no user.
+            sessions = {"1234": {"user": "fred", "scope": ["*"]}, "5678": {"user": "barney", "scope": ["*"]}}
+            with RedServer(tmp_path_factory.mktemp('comms-auth'), settings={"adminAuth": credentials(("fred", "read"))},
+                           flows=FLOWS, files=sessions_file(sessions)) as srv:
+                yield srv
+
+        @pytest.mark.it('prevents connections that do not authenticate')
+        def test_prevents_connections_that_do_not_authenticate(self, secured):
+            with connect(secured.ws_url(), open_timeout=3) as ws:
+                ws.send('{"subscribe":"foo"}')
+                _closed_after_fail(ws)
+
+        @pytest.mark.it('allows connections that do authenticate')
+        def test_allows_connections_that_do_authenticate(self, secured):
+            with connect(secured.ws_url(), open_timeout=3) as ws:
+                ws.send('{"auth":"1234"}')
+                assert _recv(ws) == '{"auth":"ok"}'
+                ws.send('{"subscribe":"debug"}')
+                time.sleep(0.1)
+                _inject(secured, bearer('1234'))
+                _check_debug(*_recv_topic(ws, 'debug'))
+
+        @pytest.mark.skip(reason=TOKENS_FUNCTION)
+        @pytest.mark.it('allows connections that do authenticate - header-provided-token')
+        def test_allows_connections_header_provided_token(self):
+            pass
+
+        @pytest.mark.skip(reason=TOKENS_FUNCTION)
+        @pytest.mark.it('allows connections that do authenticate - user-provided-token')
+        def test_allows_connections_user_provided_token(self):
+            pass
+
+        @pytest.mark.it('rejects connections for non-existant token')
+        def test_rejects_connections_for_non_existant_token(self, secured):
+            with connect(secured.ws_url(), open_timeout=3) as ws:
+                ws.send('{"auth":"2345"}')
+                _closed_after_fail(ws)
+
+        @pytest.mark.it('rejects connections for invalid token')
+        def test_rejects_connections_for_invalid_token(self, secured):
+            with connect(secured.ws_url(), open_timeout=3) as ws:
+                ws.send('{"auth":"5678"}')
+                _closed_after_fail(ws)
+
+        @pytest.mark.skip(reason=TOKENS_FUNCTION)
+        @pytest.mark.it('rejects connections for invalid token - header-provided-token')
+        def test_rejects_connections_invalid_header_provided_token(self):
+            pass
+
+        @pytest.mark.it("expires websocket sessions")
+        def test_expires_websocket_sessions(self, tmp_path):
+            # A session of 1 second: the server expires it 5 seconds later, as upstream.
+            expires = int(time.time() * 1000) + 1000
+            files = sessions_file({"1234": {"user": "fred", "scope": ["*"], "expires": expires}})
+            with RedServer(tmp_path, settings={"adminAuth": credentials(("fred", "*"))}, flows=FLOWS,
+                           files=files) as server:
+                with connect(server.ws_url(), open_timeout=3) as ws:
+                    ws.send('{"auth":"1234"}')
+                    assert _recv(ws) == '{"auth":"ok"}'
+                    ws.send('{"subscribe":"debug"}')
+                    time.sleep(0.1)
+                    _inject(server, bearer('1234'))
+                    _check_debug(*_recv_topic(ws, 'debug'))
+                    assert ws.recv(timeout=10) == '{"auth":"fail"}'
+                    with pytest.raises(ConnectionClosed):
+                        _recv(ws)
+
+    @pytest.mark.describe('authentication required, anonymous enabled')
+    class TestAnonymous:
+
+        @pytest.mark.it('allows anonymous connections that do not authenticate')
+        def test_allows_anonymous_connections(self, tmp_path):
+            admin_auth = credentials(("fred", "*"), default={"permissions": "read"})
+            with RedServer(tmp_path, settings={"adminAuth": admin_auth}, flows=FLOWS,
+                           files=sessions_file({"1234": {"user": "fred", "scope": "*"}})) as server:
+                with connect(server.ws_url(), open_timeout=3) as ws:
+                    ws.send('{"subscribe":"debug"}')
+                    time.sleep(0.2)
+                    # The anonymous user can read, not inject: the inject uses a token.
+                    assert server.post('/inject/i1').status == 401
+                    _inject(server, bearer('1234'))
+                    _check_debug(*_recv_topic(ws, 'debug'))

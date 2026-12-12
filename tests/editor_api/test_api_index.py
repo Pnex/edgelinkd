@@ -10,7 +10,7 @@ one.
 import pytest
 from websockets.sync.client import connect
 
-from tests.editor_api import RedServer
+from tests.editor_api import RedServer, bearer, credentials, login
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -92,6 +92,14 @@ class TestApiIndex:
         @pytest.mark.it('enables an oauth/openID based authentication mechanism')
         def test_enables_an_oauth_openid_based_authentication_mechanism(self):
             pass
+
+        @pytest.mark.it('enables password protection')
+        def test_enables_password_protection(self, tmp_path):
+            with RedServer(tmp_path, settings={"adminAuth": credentials(("fred", "*"))}) as server:
+                assert server.get('/flows').status == 401
+                assert server.get('/auth/login').json()['type'] == 'credentials'
+                token = login(server).json()['access_token']
+                assert server.get('/flows', bearer(token)).status == 200
 
     @pytest.mark.describe('initialises api with custom cors config')
     class TestCors:
