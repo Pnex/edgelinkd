@@ -166,12 +166,58 @@ flowchart LR
 
 **Caution:** The registry is global to the process. A Hook sees the Msgs of all the Engines of the process.
 
+### 3.7 Security of the web server
+
+The web server applies the Upstream security settings of the `[web]` table (D19). Without these settings, the server is open, as Upstream.
+
+| Setting | Effect |
+|---|---|
+| `adminAuth` | Login with the OAuth2 password grant (`POST /auth/token`), bearer tokens on the Admin API, a permission for each route (`crates/web/src/auth.rs`) |
+| `httpNodeAuth`, `httpAuth` | Basic authentication on the `http in` routes |
+| `httpStaticAuth` | Basic authentication on the `httpStatic` files |
+| `httpAdminAuth` | Basic authentication on the Admin API (deprecated Upstream) |
+| `https` | TLS with `key` and `cert` (PEM text), on `rustls` |
+| `requireHttps` | A request that is not secure goes to `https://` (HTTP 302). `X-Forwarded-Proto` tells the protocol behind a proxy |
+
+```mermaid
+sequenceDiagram
+    participant E as Editor
+    participant A as Admin API
+    participant S as .sessions.json
+    E->>A: GET /auth/login
+    A-->>E: type credentials, prompts
+    E->>A: POST /auth/token (username, password)
+    A->>A: bcrypt check, scope check
+    A->>S: save the session
+    A-->>E: access_token, expires_in
+    E->>A: request with Authorization Bearer
+    A->>A: token, user, permission of the route
+    E->>A: websocket /comms, auth packet
+    A-->>E: auth ok
+```
+
+1. `adminAuth.type` can be `credentials`. Each user has a `username`, a bcrypt `password` and `permissions` (`*`, `read`, `write`, `<area>.read`, `<area>.write` or a list). `default.permissions` gives the permissions of the anonymous user. `adminAuth.tokens` is a list of API tokens (`token`, `user`, `scope`).
+2. A session lives `sessionExpiryTime` seconds (default 604800). The server keeps the sessions in `<home_dir>/.sessions.json`, with the Upstream format, and removes a session 5 seconds after its expiry. A websocket connection with an expired session gets `{"auth":"fail"}` and closes.
+3. More than 5 logins for one user in 10 minutes give HTTP 500, `Too many login attempts`.
+4. A route without the permission gives HTTP 401 with an empty body. A request without a valid user gives HTTP 401 `Unauthorized` and a `WWW-Authenticate: Bearer` challenge.
+5. The server makes each access token from 128 bytes of a CSPRNG. It compares tokens and basic passwords in constant time. It never logs a password or a token.
+6. A basic `pass` is a bcrypt hash, or the MD5 hex digest of the password (32 characters, the legacy Upstream form).
+
+**Danger:** `.sessions.json` holds the access tokens. On Unix the server makes it readable by its owner only. Do not copy it to another system.
+
+**Caution:** Do not use a setting that needs JavaScript. It stops the start with `NotSupported`. These settings are:
+
+- `adminAuth.type = "strategy"` (a Passport.js strategy).
+- A `users`, `authenticate`, `default` or `tokens` function, `tokenHeader`, and `adminAuth.module` as a module name.
+- An array of middleware in `httpNodeAuth`, and the `middleware` and `options` of `httpStatic`.
+- An `https` option other than `key` and `cert` (`pfx`, `passphrase`, `ca`).
+
 ## 4. Requirements
 
 1. Each Node, option and property type that PNeX Flow offers must behave like Upstream.
 2. A configuration that PNeX Flow does not support must fail with an error, at deploy or at runtime.
 3. Each supported Node must have its Spec tests.
-4. A new dependency must be behind a cargo feature, so that a minimal build can remove it. Exception: `aws-lc-rs`, for the Credentials (D15).
+4. A new dependency must be behind a cargo feature, so that a minimal build can remove it. Exceptions: `aws-lc-rs`, for the Credentials (D15), and `bcrypt` and `md-5`, for the authentication (D19).
 
 ## 5. Decisions
 
@@ -199,7 +245,9 @@ flowchart LR
 
 - **D18 Hooks in Rust, one registry for the process**: `RED.hooks` as Upstream, with Rust handlers and a registry global to the process. PNeX Flow has no JavaScript settings file to add a Hook.
 
-Next free number: **D19**.
+- **D19 Authentication as Upstream, in all builds**: `adminAuth`, `httpNodeAuth`, `httpStaticAuth` and `https` work as in Node-RED, with bcrypt passwords and the Upstream session file. The web server always has them, so `bcrypt` and `md-5` are in all builds.
+
+Next free number: **D20**.
 
 ## 6. Remaining work
 

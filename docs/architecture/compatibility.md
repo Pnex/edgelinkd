@@ -90,10 +90,10 @@ Known Out-of-scope features:
 
 | Feature | Behaviour |
 |---|---|
-| Third-party login (`POST /auth/token`) | HTTP 501, `error: "not_supported"` |
+| Login with a Passport.js strategy (`adminAuth.type = "strategy"`) and the JavaScript functions of `adminAuth` | `NotSupported` at start. `POST /auth/token` with a `code` gives HTTP 400, `Invalid exchange code` |
 | Palette install, remove (`POST /nodes`, `DELETE /nodes/{module}`) | HTTP 400 (`palette.md`) |
 | Node-RED plugins and theme plugins (Node.js modules) | `GET /plugins` gives an empty list |
-| `web.adminAuth`, `web.httpNodeAuth`, `web.https` | `NotSupported` at start: the web server has no authentication and no TLS |
+| `web.https` options other than `key` and `cert` (`pfx`, `passphrase`, `ca`), an `https` function | `NotSupported` at start |
 | Serial CTS/DSR output control | configuration error at deploy |
 | External modules of the `function` node (`libs`) | deploy error, as upstream with `functionExternalModules: false` |
 | Node modules written in JavaScript (`RED.nodes.registerType`) | no loader. Node types are Rust and register at build time (D5) |
@@ -116,9 +116,9 @@ Environment variables of type `cred` read the credentials of their owner: `crede
 
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
-Admin API settings: the `[web]` table holds the Node-RED settings of the Admin API, with their Node-RED names. The server reads `httpAdminRoot` (`false` removes the Admin API), `httpNodeRoot`, `disableEditor`, `httpAdminCors`, `apiMaxLength`, `webSocketKeepAliveTime`, `diagnostics`, `runtimeState`, `editorTheme`, `paletteCategories`, `flowFilePretty`, `externalModules` and `nodeDefaults`. `editorTheme` is the Upstream theme (`editor/theme.js`). `editorTheme.codeEditor.lib` can be `monaco`, `ace` or `basic` (other values give `basic`). `editorTheme.schemes` can hold `light` and `dark`: both by default.
+Admin API settings: the `[web]` table holds the Node-RED settings of the Admin API, with their Node-RED names. The server reads `httpAdminRoot` (`false` removes the Admin API), `httpNodeRoot`, `disableEditor`, `httpAdminCors`, `apiMaxLength`, `webSocketKeepAliveTime`, `diagnostics`, `runtimeState`, `editorTheme`, `paletteCategories`, `flowFilePretty`, `externalModules`, `nodeDefaults`, `httpStatic` and `httpStaticRoot`. The security settings (`adminAuth`, `httpNodeAuth`, `httpStaticAuth`, `https`, `requireHttps`) are in `overview.md` §3.7. `editorTheme` is the Upstream theme (`editor/theme.js`). `editorTheme.codeEditor.lib` can be `monaco`, `ace` or `basic` (other values give `basic`). `editorTheme.schemes` can hold `light` and `dark`: both by default.
 
-Admin API files in the user directory, as Upstream: `.config.nodes.json` (Node set states, `palette.md`), `.config.users.json` (the settings of the Editor user) and `lib/<type>/` (the `local` library). A library path that leaves `lib/<type>/` gives HTTP 403.
+Admin API files in the user directory, as Upstream: `.config.nodes.json` (Node set states, `palette.md`), `.config.users.json` (the settings of each Editor user) and `lib/<type>/` (the `local` library). `.sessions.json` holds the sessions of `adminAuth`. A library path that leaves `lib/<type>/` gives HTTP 403.
 
 Admin API deploy: `POST /flows` with `Node-RED-API-Version: v2` and a `rev` that is not the current revision gives HTTP 409, `version_mismatch`. One deploy runs at a time. An error gives HTTP 400 with `{code, message}`.
 
@@ -131,5 +131,4 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Upgrade to the latest Node-RED release (D12): see `roadmap.md`.
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
-- Admin authentication (`adminAuth`) and its Spec tests (`editor-api/lib/auth`, the authentication tests of `editor/comms_spec.js`).
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.
