@@ -43,6 +43,15 @@ pub struct FlowSettings {
     /// dropped, as upstream's `enqueue` does.
     #[serde(default = "default_tcp_msg_queue_size")]
     pub tcp_msg_queue_size: usize,
+
+    /// How long a node may take to close, in milliseconds: Node-RED's `nodeCloseTimeout`. A stop
+    /// does not wait longer, and the node reports `Error stopping node: Close timed out`.
+    #[serde(default = "default_node_close_timeout")]
+    pub node_close_timeout: u64,
+}
+
+fn default_node_close_timeout() -> u64 {
+    15000
 }
 
 fn default_node_msg_queue_capacity() -> usize {
@@ -82,6 +91,7 @@ impl Default for FlowSettings {
             node_msg_queue_capacity: default_node_msg_queue_capacity(),
             node_message_buffer_max_length: 0,
             tcp_msg_queue_size: default_tcp_msg_queue_size(),
+            node_close_timeout: default_node_close_timeout(),
         }
     }
 }
@@ -245,25 +255,34 @@ impl Flow {
     }
 
     async fn stop_nodes(&self) -> crate::Result<()> {
-        let tasks: Vec<_> = self.inner.node_tasks.lock().await.drain().map(|(_, task)| task).collect();
-        for (_, handle) in tasks {
-            let _ = handle.await;
-        }
+        let tasks: Vec<_> = self.inner.node_tasks.lock().await.drain().collect();
+        self.join_stopping(tasks).await;
         Ok(())
+    }
+
+    /// Wait for stopping nodes, each one `nodeCloseTimeout` at most (upstream `stopNode`).
+    async fn join_stopping(&self, tasks: Vec<(ElementId, (CancellationToken, tokio::task::JoinHandle<()>))>) {
+        let timeout = std::time::Duration::from_millis(self.inner.args.node_close_timeout);
+        let waits = tasks.into_iter().map(|(id, (_, handle))| async move {
+            if tokio::time::timeout(timeout, handle).await.is_err()
+                && let Some(node) = self.inner.nodes.get(&id).map(|n| n.value().clone())
+            {
+                node.publish_node_log("ERROR", "Error stopping node: Close timed out".to_owned());
+            }
+        });
+        futures_util::future::join_all(waits).await;
     }
 
     /// Stop the listed nodes only (upstream `Flow#stop(stopList)`), at the same time.
     pub(crate) async fn stop_node_list(&self, ids: &[ElementId]) {
         let tasks: Vec<_> = {
             let mut node_tasks = self.inner.node_tasks.lock().await;
-            ids.iter().filter_map(|id| node_tasks.remove(id)).collect()
+            ids.iter().filter_map(|id| node_tasks.remove(id).map(|task| (*id, task))).collect()
         };
-        for (token, _) in tasks.iter() {
+        for (_, (token, _)) in tasks.iter() {
             token.cancel();
         }
-        for (_, handle) in tasks {
-            let _ = handle.await;
-        }
+        self.join_stopping(tasks).await;
     }
 
     pub(crate) fn new(
@@ -1052,6 +1071,22 @@ impl Flow {
         reporting_node: Option<&dyn FlowNodeBehavior>,
         cancel: CancellationToken,
     ) -> crate::Result<bool> {
+        // Upstream `Flow#handleError`: an error that the same node raises again on the message of
+        // its own error counts up, and stops at the tenth catch.
+        let mut count = 1;
+        if let Some(msg) = &msg {
+            let msg = msg.read().await;
+            let source = msg.get("error").and_then(Variant::as_object).and_then(|e| e.get("source"));
+            if let Some(source) = source.and_then(Variant::as_object)
+                && source.get("id").and_then(Variant::as_str) == Some(node.id().to_string().as_str())
+            {
+                count = source.get("count").and_then(Variant::as_i64).unwrap_or(0) + 1;
+                if count == 10 {
+                    node.publish_node_log("WARN", "Message exceeded maximum number of catches".to_owned());
+                    return Ok(false);
+                }
+            }
+        }
         let catch_nodes = self.inner.catch_nodes.read().expect("`catch_nodes` read lock").clone();
         let mut candidates = self.find_candidate_nodes::<CatchNode>(node, reporting_node, &catch_nodes)?;
         // Upstream `Flow#handleError`: by distance, then the `uncaught` catch nodes last.
@@ -1130,7 +1165,7 @@ impl Flow {
             let mut source = serde_json::json!({
                 "id": node.id(),
                 "type": node.red_type(),
-                "count": 1, // TODO
+                "count": count,
             });
             // Node-RED leaves `name` out when the node has none.
             if !node.name().is_empty() {

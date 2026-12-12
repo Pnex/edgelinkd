@@ -104,6 +104,8 @@ Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flow
 
 Config nodes of a flow (a config node with a `z`): the flow builds them before its other nodes, in the order of the flows JSON. A config node that refers to another config node of the flow is built after it. A loop of references gives the deploy error `Circular config node dependency detected`. The flow stops its config nodes after its other nodes. `${NAME}` in a config node of a flow reads the environment of the flow.
 
+Flow settings: `runtime.flow.node_close_timeout` is the Node-RED `nodeCloseTimeout`, in milliseconds (default 15000). A stop waits this long for each node. A node that closes later reports `Error stopping node: Close timed out`. An error that a node raises again on the message of its own error stops at the tenth catch, with the warning `Message exceeded maximum number of catches`.
+
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
@@ -119,4 +121,3 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.
 - An environment variable of type `cred` is dropped with a log warning. It must work or fail at deploy.
 - `node.status()` keeps only `fill`, `shape` and `text`. Upstream also gives the other properties to the `status` node.
-- The `nodeCloseTimeout` setting and the error loop guard (`msg.error.source.count`) do not exist.

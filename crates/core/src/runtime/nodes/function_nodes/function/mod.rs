@@ -25,9 +25,6 @@ mod pnex_flow_class;
 
 const OUTPUT_MSGS_CAP: usize = 4;
 
-/// Node-RED `nodeCloseTimeout` default: the `close` listeners of a node get this long.
-const NODE_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
 // The runtime is shared by every org (SEC-67): a user script must never block
 // it or eat its memory. Same limits as the backend's test/check sandbox.
 const JS_MEMORY_LIMIT: usize = 128 * 1024 * 1024;
@@ -385,13 +382,17 @@ impl FunctionNode {
 
             // Node-RED `Node.close(removed)`: the `close` listeners of the script, then finalize.
             let removed = cloned_this.engine().is_some_and(|engine| engine.is_node_removed(&cloned_this.id()));
+            // The flow reports a close past `nodeCloseTimeout` and stops waiting, as upstream; the
+            // close goes on. shortcut: it ends at twice the timeout so that a hung close cannot keep
+            // the task forever, Node-RED waits without end. Drop the bound if a user needs that.
+            let close_timeout = std::time::Duration::from_millis(
+                2 * cloned_this.flow().map(|f| f.settings().node_close_timeout).unwrap_or(15000),
+            );
             deadline.arm();
             if let Ok(close) = ctx.globals().get::<_, js::Function>("__pnex_flow_close")
                 && let Ok(closing) = close.call::<_, js::Promise>((removed,))
-                && tokio::time::timeout(NODE_CLOSE_TIMEOUT, closing.into_future::<()>()).await.is_err()
             {
-                // Upstream `stopNode`: "Error stopping node: Close timed out".
-                cloned_this.publish_node_log("ERROR", "nodes.flows.stopping-error".to_owned());
+                let _ = tokio::time::timeout(close_timeout, closing.into_future::<()>()).await;
             }
             deadline.disarm();
             if cloned_this.status_set.load(Ordering::Relaxed) {
@@ -439,6 +440,7 @@ impl FunctionNode {
                 let global = __pnex_flowGlobalContext; 
                 let flow = __pnex_flowFlowContext; 
                 let context = __pnex_flowNodeContext; 
+                var node = __pnex_flow_messageNode(undefined); 
                 \n{}\n
             }}
 

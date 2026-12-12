@@ -14,8 +14,6 @@ The process environment of upstream (`getSetting: v => process.env[v]`) is the g
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
 Not ported, because PNeX Flow does not have the feature yet:
-- the `nodeCloseTimeout` setting (`Times out a node that fails to close`);
-- the error loop guard, `msg.error.source.count` (`prevents an error looping more than 10 times`);
 - environment variables of type `cred` (`global flow can access global-config defined environment
   variables`);
 - the internal `Flow#getNode` and `Flow#send` API, which has no form in a flow;
@@ -255,6 +253,22 @@ class TestFlow:
             # The nodes stop at the same time, so their order is free. The config nodes stop after them.
             assert sorted(stopped[:3]) == ["1", "2", "3"] and stopped[3:] == ["c1", "c2", "c3"]
 
+        @pytest.mark.asyncio
+        @pytest.mark.it('Times out a node that fails to close')
+        async def test_times_out_a_node_that_fails_to_close(self):
+            config = {**TEST_PNEX_FLOW_CONFIG,
+                      "runtime": {**TEST_PNEX_FLOW_CONFIG["runtime"], "flow": {"node_close_timeout": 50}}}
+            slow = _func("1", "return msg;", wires=[["2"]], initialize=(
+                "node.on('close', function(done) { setTimeout(function() { node.log('stopped'); done(); }, 80); });"))
+            flows = [{"id": T1, "type": "tab"}, slow, _test("2", [["3"]], foo="a"), _test("3", foo="a"),
+                     _collector()]
+            take_node_logs()
+            await pnex_flow.run_flows_for_once(0.1, flows, [(_id("out"), {}, 0.0)], config)
+            logs = take_node_logs()
+            # The stop does not wait for 1 past the timeout: 1 reports the timeout, and closes later.
+            assert [_count(logs, k, "stopped") for k in "123"] == [0, 1, 1]
+            assert _count(logs, "1", "Error stopping node: Close timed out") == 1
+
     @pytest.mark.describe('#handleStatus')
     class TestHandleStatus:
 
@@ -381,6 +395,20 @@ class TestFlow:
             assert msg["error"]["message"] == "my-error"
             assert {k: msg["error"]["source"][k] for k in ["id", "type", "name"]} == \
                 {"id": _id("1"), "type": "function", "name": "a"}
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('prevents an error looping more than 10 times')
+        async def test_prevents_an_error_looping_more_than_10_times(self):
+            # The catch node sends the error back to the node that raises it again.
+            flows = [{"id": T1, "type": "tab"},
+                     _func("1", "node.log('handled'); node.error('loop', msg); return null;"),
+                     _node("c", [["1", "out"]], type="catch", scope=[_id("1")]), _collector()]
+            take_node_logs()
+            caught = await _run(flows, [("1", {"payload": "test"})], 0.3)
+            logs = take_node_logs()
+            assert _count(logs, "1", "handled") == 10
+            assert [m["error"]["source"]["count"] for m in caught] == list(range(1, 10))
+            assert _count(logs, "1", "Message exceeded maximum number of catches") == 1
 
     @pytest.mark.describe('#handleComplete')
     class TestHandleComplete:
