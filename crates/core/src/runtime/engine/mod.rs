@@ -23,6 +23,7 @@ use crate::runtime::status_channel::StatusMessage;
 use crate::*;
 
 mod deployment;
+pub use deployment::DeploymentType;
 mod lifecycle;
 mod observability;
 
@@ -85,6 +86,8 @@ struct InnerEngine {
     credentials: std::sync::Mutex<Credentials>,
     /// The nodes that the running redeploy removes: Node-RED closes them with `removed = true`.
     removed_nodes: std::sync::Mutex<std::collections::HashSet<ElementId>>,
+    /// The parsed configuration of the running flows (upstream `activeFlowConfig`).
+    active_config: std::sync::Mutex<Option<serde_json::Value>>,
 
     #[cfg(any(test, feature = "pymod"))]
     final_msgs_rx: MsgUnboundedReceiverHolder,
@@ -146,6 +149,7 @@ impl Engine {
     ) -> crate::Result<Engine> {
         let mut credentials = Self::new_credentials(reg, credentials, elcfg.as_ref());
         let mut json = json;
+        let active_json = json.clone();
         let stripped = credentials.apply_to_flows(&mut json);
         let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
             log::error!("Failed to load NodeRED JSON value: {e}");
@@ -182,6 +186,7 @@ impl Engine {
             inner: Arc::new(InnerEngine {
                 shutdown: tokio::sync::RwLock::new(true),
                 removed_nodes: Default::default(),
+                active_config: Default::default(),
                 stop_token: tokio::sync::RwLock::new(CancellationToken::new()),
                 all_flow_nodes: DashMap::new(),
                 global_nodes: DashMap::new(),
@@ -208,6 +213,7 @@ impl Engine {
             }),
         };
 
+        engine.set_active_config(&active_json, reg);
         engine.clone().load_global_nodes(json_values.global_nodes, reg.clone(), elcfg.as_ref())?;
         engine.clone().load_flows(json_values.flows, reg, elcfg.as_ref())?;
 

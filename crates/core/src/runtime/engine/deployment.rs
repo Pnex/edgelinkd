@@ -1,7 +1,88 @@
+use std::collections::HashSet;
+
 use super::*;
+use crate::runtime::flows_util::{self, ConfigDiff};
+
+/// The `Node-RED-Deployment-Type` of a deploy (upstream `flows.setFlows(config, type)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeploymentType {
+    /// Stop all the flows, then start the new configuration.
+    #[default]
+    Full,
+    /// Restart the flows that changed, with all their nodes.
+    Flows,
+    /// Restart the nodes that changed only.
+    Nodes,
+}
+
+impl std::str::FromStr for DeploymentType {
+    type Err = PnexFlowError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "full" => Ok(Self::Full),
+            "flows" => Ok(Self::Flows),
+            "nodes" => Ok(Self::Nodes),
+            other => Err(PnexFlowError::InvalidOperation(format!("unknown deployment type `{other}`"))),
+        }
+    }
+}
+
+fn ids(list: &[String]) -> impl Iterator<Item = ElementId> + '_ {
+    list.iter().filter_map(|id| id.parse().ok())
+}
 
 impl Engine {
+    /// The parsed configuration of the running flows (upstream `activeFlowConfig`), without credentials.
+    pub(super) fn set_active_config(&self, json: &serde_json::Value, reg: &RegistryHandle) -> serde_json::Value {
+        let mut parsed =
+            flows_util::parse_config(json.as_array().map(Vec::as_slice).unwrap_or_default(), &|t| reg.get(t).is_some());
+        let old = self.inner.active_config.lock().expect("active config lock").take();
+        // Credentials take part in the diff, never in the next one (upstream `setFlows`).
+        if let Some(all) = parsed.get_mut("allNodes").and_then(serde_json::Value::as_object_mut) {
+            for node in all.values_mut().filter_map(serde_json::Value::as_object_mut) {
+                node.remove("credentials");
+            }
+        }
+        *self.inner.active_config.lock().expect("active config lock") = Some(parsed);
+        old.unwrap_or(serde_json::Value::Null)
+    }
+
     pub async fn redeploy_flows(
+        &self,
+        json: serde_json::Value,
+        reg: &RegistryHandle,
+        elcfg: Option<&config::Config>,
+    ) -> crate::Result<()> {
+        self.deploy_flows(json, reg, elcfg, DeploymentType::Full).await
+    }
+
+    /// Deploy a new configuration (upstream `flows.setFlows`). A `nodes` or `flows` deploy keeps
+    /// running what did not change; it is a full deploy when the engine is stopped or the
+    /// `global-config` node changed.
+    pub async fn deploy_flows(
+        &self,
+        json: serde_json::Value,
+        reg: &RegistryHandle,
+        elcfg: Option<&config::Config>,
+        deployment_type: DeploymentType,
+    ) -> crate::Result<()> {
+        let new_config =
+            flows_util::parse_config(json.as_array().map(Vec::as_slice).unwrap_or_default(), &|t| reg.get(t).is_some());
+        let old_config = self.set_active_config(&json, reg);
+        let diff = flows_util::diff_configs(Some(&old_config).filter(|c| !c.is_null()), &new_config);
+        let partial = deployment_type != DeploymentType::Full
+            && !old_config.is_null()
+            && !diff.global_config_changed
+            && self.is_running();
+        if partial {
+            self.redeploy_partial(json, reg, elcfg, deployment_type, &diff, &old_config, &new_config).await
+        } else {
+            self.redeploy_full(json, reg, elcfg).await
+        }
+    }
+
+    async fn redeploy_full(
         &self,
         json: serde_json::Value,
         reg: &RegistryHandle,
@@ -16,7 +97,7 @@ impl Engine {
             // Node-RED closes a node that the new flows do not have with `removed = true`.
             // shortcut: the nodes inside a subflow instance have runtime ids, so they count as
             // removed on each redeploy. Compare by instance when a node needs the exact flag.
-            let kept: std::collections::HashSet<ElementId> = json
+            let kept: HashSet<ElementId> = json
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -43,30 +124,192 @@ impl Engine {
         self.inner.global_nodes.clear();
         self.publish_event(EngineEvent::DebugChannelReinitialized);
 
-        let mut json = json;
+        let json_values = self.load_deployed_json(json).await?;
+        self.inner.request_sessions.reopen();
+        self.load_global_nodes(json_values.global_nodes, reg.clone(), elcfg)?;
+        self.load_flows(json_values.flows, reg, elcfg)?;
+
+        self.clean_context().await?;
+        self.start().await?;
+        self.publish_event(EngineEvent::FlowDeploymentCompleted);
+        log::info!("-- Flows redeployed successfully.");
+        Ok(())
+    }
+
+    /// Apply the credentials, keep the revision and parse the flows.
+    async fn load_deployed_json(&self, mut json: serde_json::Value) -> crate::Result<json::ResolvedFlows> {
         let stripped = self.inner.credentials.lock().expect("credentials lock").apply_to_flows(&mut json);
         let json_values = json::deser::load_flows_json_value(json).map_err(|e| {
             log::error!("Failed to load NodeRED JSON value: {e}");
             e
         })?;
+        *self.inner.flows_hash.write().await = Self::calculate_flows_hash(&stripped);
+        Ok(json_values)
+    }
 
-        {
-            let mut hash = self.inner.flows_hash.write().await;
-            *hash = Self::calculate_flows_hash(&stripped);
-        }
-
-        self.inner.request_sessions.reopen();
-        self.load_global_nodes(json_values.global_nodes, reg.clone(), elcfg)?;
-        self.load_flows(json_values.flows, reg, elcfg)?;
-
+    async fn clean_context(&self) -> crate::Result<()> {
         let mut active_nodes: Vec<ElementId> = self.inner.flows.iter().map(|f| *f.key()).collect();
         active_nodes.extend(self.inner.all_flow_nodes.iter().map(|n| *n.key()));
         active_nodes.extend(self.inner.global_nodes.iter().map(|n| *n.key()));
-        self.inner.context_manager.clean_all(&active_nodes).await?;
+        self.inner.context_manager.clean_all(&active_nodes).await
+    }
 
-        self.start().await?;
+    /// Stop a flow, the subflows that its nodes hold, and forget them all. The subflows go first:
+    /// a node in a subflow finds its path through the instance node.
+    async fn drop_flow_tree(&self, flow: Flow) -> crate::Result<()> {
+        let nodes = flow.get_all_flow_nodes();
+        self.drop_subflows_of(nodes.iter().map(|n| n.id()).collect()).await?;
+        flow.stop().await?;
+        self.inner.flows.remove(&flow.id());
+        for node in nodes.iter() {
+            self.inner.all_flow_nodes.remove(&node.id());
+        }
+        Ok(())
+    }
+
+    /// Stop and forget the subflows of the listed subflow instance nodes.
+    async fn drop_subflows_of(&self, instances: HashSet<ElementId>) -> crate::Result<()> {
+        let subflows: Vec<Flow> = self
+            .inner
+            .flows
+            .iter()
+            .filter(|f| f.value().parent_element().is_some_and(|p| instances.contains(&p)))
+            .map(|f| f.value().clone())
+            .collect();
+        for subflow in subflows {
+            Box::pin(self.drop_flow_tree(subflow)).await?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn redeploy_partial(
+        &self,
+        json: serde_json::Value,
+        reg: &RegistryHandle,
+        elcfg: Option<&config::Config>,
+        deployment_type: DeploymentType,
+        diff: &ConfigDiff,
+        old_config: &serde_json::Value,
+        new_config: &serde_json::Value,
+    ) -> crate::Result<()> {
+        let kind = if deployment_type == DeploymentType::Nodes { "nodes" } else { "flows" };
+        crate::runtime::red_log::info(format!("Stopping modified {kind}").as_str());
+        let elcfg = elcfg.or(self.inner.elcfg.as_ref());
+        self.publish_event(EngineEvent::FlowDeploymentStarted);
+
+        let mut stop_list: HashSet<ElementId> = ids(&diff.changed).chain(ids(&diff.removed)).collect();
+        if deployment_type == DeploymentType::Flows {
+            stop_list.extend(ids(&diff.linked).chain(ids(&diff.rewired)));
+        }
+        let mut flow_state_changed: HashSet<ElementId> =
+            ids(&diff.flow_changed).chain(ids(&diff.added)).chain(ids(&diff.removed)).collect();
+        // shortcut: a kept node holds its group, so a changed group restarts its whole flow;
+        // update the group objects in place if a user needs the exact upstream restart set.
+        for id in diff.changed.iter().chain(&diff.added).chain(&diff.removed) {
+            for config in [old_config, new_config] {
+                let node = &config["allNodes"][id];
+                if node["type"] == "group"
+                    && let Some(z) = node["z"].as_str().and_then(|z| z.parse().ok())
+                {
+                    flow_state_changed.insert(z);
+                }
+            }
+        }
+
+        *self.inner.removed_nodes.lock().expect("removed nodes lock") = ids(&diff.removed).collect();
+        let tabs: Vec<Flow> =
+            self.inner.flows.iter().filter(|f| !f.value().is_subflow()).map(|f| f.value().clone()).collect();
+        let mut stopped = Ok(());
+        for tab in tabs {
+            if flow_state_changed.contains(&tab.id()) {
+                stopped = stopped.and(self.drop_flow_tree(tab).await);
+            } else {
+                let to_stop: Vec<ElementId> =
+                    tab.get_all_flow_nodes().iter().map(|n| n.id()).filter(|id| stop_list.contains(id)).collect();
+                let removed = tab.remove_nodes(&to_stop).await;
+                stopped = stopped.and(self.forget_nodes(&removed).await);
+            }
+        }
+        let global_ids: Vec<ElementId> =
+            self.inner.global_nodes.iter().map(|n| *n.key()).filter(|id| stop_list.contains(id)).collect();
+        for id in global_ids {
+            if let Some((_, node)) = self.inner.global_nodes.remove(&id)
+                && !node.get_base().disabled
+            {
+                stopped = stopped.and(node.stop().await);
+            }
+        }
+        self.inner.removed_nodes.lock().expect("removed nodes lock").clear();
+        stopped?;
+        crate::runtime::red_log::info(format!("Stopped modified {kind}").as_str());
+
+        let json_values = self.load_deployed_json(json).await?;
+        crate::runtime::red_log::info("Updated flows");
+        crate::runtime::red_log::info(format!("Starting modified {kind}").as_str());
+
+        let new_globals: Vec<RedGlobalNodeConfig> =
+            json_values.global_nodes.into_iter().filter(|cfg| !self.inner.global_nodes.contains_key(&cfg.id)).collect();
+        let new_global_ids: Vec<ElementId> = new_globals.iter().map(|cfg| cfg.id).collect();
+        self.load_global_nodes(new_globals, reg.clone(), elcfg)?;
+
+        let mut updated = Vec::new();
+        let mut created = Vec::new();
+        for flow_config in json_values.flows.into_iter() {
+            if let Some(instance) = flow_config.subflow_node_id {
+                // The subflow of a kept instance keeps running. The instance of a nested subflow
+                // has a new id on each load: it lives in a kept subflow when it does not exist.
+                let kept = self.inner.flows.iter().any(|f| f.value().parent_element() == Some(instance));
+                if kept || self.find_flow_node_by_id(&instance).is_none() {
+                    continue;
+                }
+            }
+            match self.get_flow(&flow_config.id) {
+                Some(flow) => {
+                    let (new_nodes, removed) = flow.update(&flow_config, reg.as_ref(), self, elcfg).await?;
+                    self.forget_nodes(&removed).await?;
+                    for node in new_nodes.iter() {
+                        self.inner.all_flow_nodes.insert(node.id(), node.clone());
+                    }
+                    updated.push((flow, new_nodes));
+                }
+                None => {
+                    let flow = Flow::new(self, flow_config, reg, elcfg)?;
+                    for node in flow.get_all_flow_nodes() {
+                        self.inner.all_flow_nodes.insert(node.id(), node);
+                    }
+                    self.inner.flows.insert(flow.id(), flow.clone());
+                    created.push(flow);
+                }
+            }
+        }
+
+        let stop_token = self.inner.stop_token.read().await.clone();
+        for id in new_global_ids {
+            if let Some(node) = self.inner.global_nodes.get(&id).map(|n| n.value().clone())
+                && !node.get_base().disabled
+            {
+                node.start(stop_token.child_token()).await?;
+            }
+        }
+        for (flow, new_nodes) in updated {
+            flow.start_new_nodes(new_nodes).await?;
+        }
+        for flow in created {
+            flow.start().await?;
+        }
+        self.clean_context().await?;
+        crate::runtime::red_log::info(format!("Started modified {kind}").as_str());
         self.publish_event(EngineEvent::FlowDeploymentCompleted);
-        log::info!("-- Flows redeployed successfully.");
+        Ok(())
+    }
+
+    /// Forget nodes that a flow stopped, and the subflows that they held.
+    async fn forget_nodes(&self, nodes: &[Arc<dyn FlowNodeBehavior>]) -> crate::Result<()> {
+        self.drop_subflows_of(nodes.iter().map(|n| n.id()).collect()).await?;
+        for node in nodes {
+            self.inner.all_flow_nodes.remove(&node.id());
+        }
         Ok(())
     }
 }

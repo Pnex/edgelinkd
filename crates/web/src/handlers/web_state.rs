@@ -223,15 +223,16 @@ impl WebState {
         }
     }
 
-    /// Deploy flows using Engine's redeploy_flows method
-    pub async fn redeploy_flows(
+    /// Deploy flows with the engine (upstream `flows.setFlows`).
+    pub async fn deploy_flows(
         &self,
         flows: serde_json::Value,
+        deployment_type: pnex_flow_core::runtime::engine::DeploymentType,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let engine_guard = self.engine.read().await;
         let registry_guard = self.registry.read().await;
         if let (Some(engine), Some(registry)) = (engine_guard.as_ref(), registry_guard.as_ref()) {
-            engine.redeploy_flows(flows, registry, None).await?;
+            engine.deploy_flows(flows, registry, None, deployment_type).await?;
             Ok(())
         } else {
             Err("Engine or registry not available".into())

@@ -13,7 +13,6 @@ The process environment of upstream (`getSetting: v => process.env[v]`) is the g
 PNeX Flow never gives the process environment to flows (SEC-3), so a `global-config` node holds it.
 
 Not ported, because PNeX Flow does not have the feature yet:
-- the partial deploy (`rewires nodes specified by diff`, `stops specified nodes`);
 - the order of the flow-level config nodes (`instantiates config nodes in the right order`,
   `detects dependency loops in config nodes`, `stops config nodes last`);
 - the `nodeCloseTimeout` setting (`Times out a node that fails to close`);
@@ -46,6 +45,17 @@ def _node(key, /, wires=None, **extra):
 def _test(key, /, wires=None, **extra):
     return _node(key, wires, type="function", func="node.log('handled'); return msg;",
                  finalize="node.log('stopped');", **extra)
+
+
+def _live(key, /, wires=None, **extra):
+    """A `test` node that also logs `started` when it starts."""
+    return _test(key, wires, initialize="node.log('started');", **extra)
+
+
+async def _partial_deploy(flows, new_flows, deployment_type="nodes"):
+    take_node_logs()
+    await pnex_flow.redeploy_flows(flows, new_flows, 0.1, TEST_PNEX_FLOW_CONFIG, deployment_type)
+    return take_node_logs()
 
 
 def _func(key, func, /, wires=None, **extra):
@@ -151,6 +161,20 @@ class TestFlow:
             }
 
         @pytest.mark.asyncio
+        @pytest.mark.it('rewires nodes specified by diff')
+        async def test_rewires_nodes_specified_by_diff(self):
+            flows = [{"id": T1, "type": "tab"}, _live("1", [["2"]], foo="a"), _live("2", [["3"]], foo="a"),
+                     _live("3", foo="a")]
+            # The new configuration only rewires 2. An added `inject` node sends a message through it.
+            new_flows = [flows[0], flows[1], _live("2", [["4"]], foo="a"), flows[3], _live("4", foo="a"),
+                         _node("i", [["1"]], type="inject", once=True, onceDelay=0.01, props=[{"p": "payload"}],
+                               payload="", payloadType="date", repeat="", topic="")]
+            logs = await _partial_deploy(flows, new_flows)
+            # No node is created again: 2 keeps running with its new wires.
+            assert [_count(logs, k, "started") for k in "1234"] == [1, 1, 1, 1]
+            assert [_count(logs, k, "handled") for k in "1234"] == [1, 1, 0, 1]
+
+        @pytest.mark.asyncio
         @pytest.mark.it('ignores disabled nodes')
         async def test_ignores_disabled_nodes(self):
             flows = [{"id": T1, "type": "tab"}, _test("1", [["2", "out"]], foo="a"),
@@ -177,6 +201,17 @@ class TestFlow:
             await _run(flows, [("1", {"payload": "test"})])
             logs = take_node_logs()
             assert [_count(logs, k, "stopped") for k in "123"] == [1, 1, 1]
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('stops specified nodes')
+        async def test_stops_specified_nodes(self):
+            flows = [{"id": T1, "type": "tab"}, _live("1", [["2"]], foo="a"), _live("2", [["3"]], foo="a"),
+                     _live("3", foo="a")]
+            new_flows = [flows[0], flows[1], _live("2", [["3"]], foo="b"), flows[3]]
+            logs = await _partial_deploy(flows, new_flows)
+            # The deploy stops and starts 2 only. The last stop of the engine stops all the nodes.
+            assert [_count(logs, k, "stopped") for k in "123"] == [1, 2, 1]
+            assert [_count(logs, k, "started") for k in "123"] == [1, 2, 1]
 
     @pytest.mark.describe('#handleStatus')
     class TestHandleStatus:

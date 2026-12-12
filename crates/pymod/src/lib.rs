@@ -286,18 +286,22 @@ fn run_flows_once<'a>(
 /// Start `flows`, wait `wait_seconds`, deploy `new_flows`, wait again, then stop the engine. The
 /// node logs of the whole run go to `take_node_logs()`. This is how a spec sees a node closed by a
 /// deploy that removes it, which `run_flows_once` (one start, one stop) cannot show.
+/// `deployment_type` is the `Node-RED-Deployment-Type` of the second deploy: `full`, `flows` or `nodes`.
 #[pyfunction]
-#[pyo3(signature = (flows, new_flows, wait_seconds, app_cfg))]
+#[pyo3(signature = (flows, new_flows, wait_seconds, app_cfg, deployment_type="full"))]
 fn redeploy_flows<'a>(
     py: Python<'a>,
     flows: &'a Bound<'a, PyAny>,
     new_flows: &'a Bound<'a, PyAny>,
     wait_seconds: f64,
     app_cfg: &'a Bound<'a, PyAny>,
+    deployment_type: &str,
 ) -> PyResult<Bound<'a, PyAny>> {
     let engine = build_engine_only(flows, app_cfg)?;
     let new_flows = json::py_object_to_json_value(new_flows)?;
     let to_py = |e: anyhow::Error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string());
+    let deployment_type: pnex_flow_core::runtime::engine::DeploymentType =
+        deployment_type.parse().map_err(|e: pnex_flow_core::PnexFlowError| to_py(e.into()))?;
     let registry = pnex_flow_core::runtime::registry::RegistryBuilder::default().build().map_err(to_py)?;
     pyo3_async_runtimes::tokio::future_into_py(py, async move {
         let mut node_logs = start_collecting_node_logs(&engine);
@@ -305,7 +309,7 @@ fn redeploy_flows<'a>(
         let run = async {
             engine.start().await?;
             tokio::time::sleep(wait).await;
-            engine.redeploy_flows(new_flows, &registry, None).await?;
+            engine.deploy_flows(new_flows, &registry, None, deployment_type).await?;
             tokio::time::sleep(wait).await;
             engine.stop().await
         }

@@ -447,15 +447,16 @@ pub trait FlowNodeBehavior: Send + Sync + FlowsElement {
         let port = &self.get_base().ports[envelope.port];
         self.red_metric("send", &envelope.msg).await;
 
-        let msgs = envelope.msg.fan_copies(port.wires.len()).await;
-        for (wire, msg_to_send) in port.wires.iter().zip(msgs) {
+        let wires = port.wires();
+        let msgs = envelope.msg.fan_copies(wires.len()).await;
+        for (wire, msg_to_send) in wires.iter().zip(msgs) {
             if let Err(err) = wire.tx(msg_to_send, cancel.clone()).await {
                 self.get_base().metrics.dropped();
                 return Err(err);
             }
             self.get_base().metrics.delivered();
         }
-        if !port.wires.is_empty() {
+        if !wires.is_empty() {
             self.get_base().metrics.emitted();
         }
         Ok(())
@@ -939,7 +940,7 @@ mod tests {
     }
 
     fn make_port(msg_sender: MsgSender) -> Port {
-        Port { wires: vec![PortWire { msg_sender }] }
+        Port::new(vec![PortWire { msg_sender }])
     }
 
     fn make_envelope(port: usize, payload: &str) -> Envelope {

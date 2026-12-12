@@ -43,7 +43,7 @@ pub trait ContextHolder: FlowsElement + Sync + Send {
     fn context(&self) -> &Context;
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PortWire {
     // pub target_node_id: ElementId,
     // pub target_node: Weak<dyn FlowNodeBehavior>,
@@ -63,14 +63,33 @@ impl PortWire {
     }
 }
 
+/// An output port. A partial deploy rewires a running node (upstream `Node#updateWires`), so the
+/// wires sit behind a lock.
 #[derive(Debug)]
 pub struct Port {
-    pub wires: Vec<PortWire>,
+    wires: std::sync::RwLock<Vec<PortWire>>,
 }
 
 impl Port {
     pub fn empty() -> Self {
-        Port { wires: Vec::new() }
+        Self::new(Vec::new())
+    }
+
+    pub fn new(wires: Vec<PortWire>) -> Self {
+        Port { wires: std::sync::RwLock::new(wires) }
+    }
+
+    /// A copy of the wires: a send must not hold the lock across an `await`.
+    pub fn wires(&self) -> Vec<PortWire> {
+        self.wires.read().expect("port wires lock").clone()
+    }
+
+    pub fn push_wire(&mut self, wire: PortWire) {
+        self.wires.get_mut().expect("port wires lock").push(wire);
+    }
+
+    pub fn set_wires(&self, wires: Vec<PortWire>) {
+        *self.wires.write().expect("port wires lock") = wires;
     }
 }
 

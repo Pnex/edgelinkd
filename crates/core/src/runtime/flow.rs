@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{Arc, Weak};
 
@@ -9,7 +10,6 @@ use itertools::Itertools;
 use serde::Deserialize;
 use smallvec::SmallVec;
 use tokio::sync::{Mutex, RwLock};
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::context::Context;
@@ -140,9 +140,12 @@ struct InnerFlow {
     pub(crate) status_nodes: std::sync::RwLock<Vec<Arc<dyn FlowNodeBehavior>>>,
     pub(crate) catch_nodes: std::sync::RwLock<Vec<Arc<dyn FlowNodeBehavior>>>,
     pub(crate) _context: RwLock<Variant>,
-    pub(crate) node_tasks: Mutex<JoinSet<()>>,
+    /// The running task of each started node, with the token that stops it alone.
+    pub(crate) node_tasks: Mutex<HashMap<ElementId, (CancellationToken, tokio::task::JoinHandle<()>)>>,
 
     subflow_state: Option<SubflowState>,
+    /// The output ports of a subflow (`out` of the subflow definition).
+    out_ports: Vec<RedSubflowPort>,
 
     envs: RedEnvs,
     context: Context,
@@ -178,10 +181,15 @@ impl FlowsElement for Flow {
     }
 
     fn get_path(&self) -> String {
-        if let Some(parent_id) = self.parent_element() {
-            self.inner.engine.upgrade().unwrap().find_flow_node_by_id(&parent_id).unwrap().get_path()
-        } else {
-            self.inner.id.to_string()
+        match self.parent_element() {
+            Some(parent_id) => self
+                .inner
+                .engine
+                .upgrade()
+                .and_then(|engine| engine.find_flow_node_by_id(&parent_id))
+                .map(|instance| instance.get_path())
+                .unwrap_or_else(|| self.inner.id.to_string()),
+            None => self.inner.id.to_string(),
         }
     }
 }
@@ -198,10 +206,16 @@ impl Flow {
     }
 
     async fn start_nodes(&self, stop_token: CancellationToken) -> crate::Result<()> {
-        let nodes_ordering =
-            self.inner.nodes.iter().sorted_by(|a, b| a.ordering().cmp(&b.ordering())).map(|x| x.value().clone());
+        let nodes = self.inner.nodes.iter().map(|x| x.value().clone()).collect();
+        self.start_node_list(nodes, &stop_token).await
+    }
 
-        for node in nodes_ordering.into_iter() {
+    async fn start_node_list(
+        &self,
+        nodes: Vec<Arc<dyn FlowNodeBehavior>>,
+        stop_token: &CancellationToken,
+    ) -> crate::Result<()> {
+        for node in nodes.into_iter().sorted_by_key(|n| n.ordering()) {
             if node.is_disabled() {
                 log::warn!("------ Skipping disabled node {node}.");
                 continue;
@@ -210,24 +224,42 @@ impl Flow {
             // Start the async-task of each flow node
             log::info!("------ Starting node {node}...",);
 
-            let child_stop_token = stop_token.clone();
+            let node_token = stop_token.child_token();
+            let run_token = node_token.clone();
             node.on_starting().await;
+            let id = node.id();
             // shortcut: a node of a subflow counts under the subflow instance id, which the host drops; resolve to the tab if subflows are used.
-            self.inner.node_tasks.lock().await.spawn(crate::runtime::usage::measured(self.id(), async move {
+            let handle = tokio::spawn(crate::runtime::usage::measured(self.id(), async move {
                 let node_ref = node.as_ref();
-                let _ = node.clone().run(child_stop_token.child_token()).await;
+                let _ = node.clone().run(run_token).await;
                 log::info!("------ {node_ref} has been stopped.",);
             }));
+            self.inner.node_tasks.lock().await.insert(id, (node_token, handle));
         }
 
         Ok(())
     }
 
     async fn stop_nodes(&self) -> crate::Result<()> {
-        while self.inner.node_tasks.lock().await.join_next().await.is_some() {
-            //
+        let tasks: Vec<_> = self.inner.node_tasks.lock().await.drain().map(|(_, task)| task).collect();
+        for (_, handle) in tasks {
+            let _ = handle.await;
         }
         Ok(())
+    }
+
+    /// Stop the listed nodes only (upstream `Flow#stop(stopList)`), at the same time.
+    pub(crate) async fn stop_node_list(&self, ids: &[ElementId]) {
+        let tasks: Vec<_> = {
+            let mut node_tasks = self.inner.node_tasks.lock().await;
+            ids.iter().filter_map(|id| node_tasks.remove(id)).collect()
+        };
+        for (token, _) in tasks.iter() {
+            token.cancel();
+        }
+        for (_, handle) in tasks {
+            let _ = handle.await;
+        }
     }
 
     pub(crate) fn new(
@@ -307,12 +339,13 @@ impl Flow {
             status_nodes: std::sync::RwLock::new(Vec::new()),
             catch_nodes: std::sync::RwLock::new(Vec::new()),
             _context: RwLock::new(Variant::empty_object()),
-            node_tasks: Mutex::new(JoinSet::new()),
+            node_tasks: Mutex::new(HashMap::new()),
 
             subflow_state: match flow_kind {
                 FlowKind::Subflow => Some(SubflowState::new(engine, &flow_config, &args)?),
                 FlowKind::GlobalFlow => None,
             },
+            out_ports: flow_config.out_ports.clone(),
             envs,
             context,
             stop_token: CancellationToken::new(),
@@ -328,6 +361,60 @@ impl Flow {
         }
 
         Ok(flow)
+    }
+
+    /// Stop the listed nodes of the flow and forget them (the `stopList` of a partial deploy).
+    pub(crate) async fn remove_nodes(&self, ids: &[ElementId]) -> Vec<Arc<dyn FlowNodeBehavior>> {
+        let ids: Vec<ElementId> = ids.iter().filter(|id| self.inner.nodes.contains_key(id)).copied().collect();
+        self.stop_node_list(&ids).await;
+        ids.iter().filter_map(|id| self.inner.nodes.remove(id).map(|(_, node)| node)).collect()
+    }
+
+    /// Upstream `Flow#update` then `Flow#start(diff)` of a partial deploy: keep the running nodes,
+    /// build and start the nodes that the flow does not have, and rewire the kept nodes
+    /// (`Node#updateWires`). The caller first removes the nodes of the `stopList`.
+    /// Returns the nodes it built, which the caller registers in the engine.
+    pub(crate) async fn update(
+        &self,
+        flow_config: &RedFlowConfig,
+        reg: &dyn Registry,
+        engine: &Engine,
+        settings: Option<&config::Config>,
+    ) -> crate::Result<(Vec<Arc<dyn FlowNodeBehavior>>, Vec<Arc<dyn FlowNodeBehavior>>)> {
+        // A kept node with another number of outputs cannot take the new wires: build it again.
+        let rebuild: Vec<ElementId> = flow_config
+            .nodes
+            .iter()
+            .filter(|cfg| self.inner.nodes.get(&cfg.id).is_some_and(|n| n.get_base().ports.len() != cfg.wires.len()))
+            .map(|cfg| cfg.id)
+            .collect();
+        let mut removed = self.remove_nodes(&rebuild).await;
+        // A node that the new flow does not have goes too.
+        let gone: Vec<ElementId> = self
+            .inner
+            .nodes
+            .iter()
+            .map(|n| *n.key())
+            .filter(|id| !flow_config.nodes.iter().any(|cfg| cfg.id == *id))
+            .collect();
+        removed.extend(self.remove_nodes(&gone).await);
+
+        let kept: Vec<ElementId> = self.inner.nodes.iter().map(|n| *n.key()).collect();
+        let new_nodes = self.populate_nodes(flow_config, reg, engine, settings)?;
+        for cfg in flow_config.nodes.iter().filter(|cfg| kept.contains(&cfg.id)) {
+            if let Some(node) = self.inner.nodes.get(&cfg.id).map(|x| x.value().clone()) {
+                for (port, wires) in node.get_base().ports.iter().zip(self.compute_wires(cfg, engine)?) {
+                    port.set_wires(wires);
+                }
+            }
+        }
+        Ok((new_nodes, removed))
+    }
+
+    /// Start nodes that a partial deploy added to a running flow.
+    pub(crate) async fn start_new_nodes(&self, nodes: Vec<Arc<dyn FlowNodeBehavior>>) -> crate::Result<()> {
+        let token = self.inner.stop_token.clone();
+        self.start_node_list(nodes, &token).await
     }
 
     fn populate_groups(&self, flow_config: &RedFlowConfig) -> crate::Result<()> {
@@ -360,9 +447,10 @@ impl Flow {
         reg: &dyn Registry,
         engine: &Engine,
         settings: Option<&config::Config>,
-    ) -> crate::Result<()> {
-        // Adding nodes
-        for node_config in flow_config.nodes.iter() {
+    ) -> crate::Result<Vec<Arc<dyn FlowNodeBehavior>>> {
+        let mut new_nodes = Vec::new();
+        // Adding nodes: a partial deploy keeps the nodes that the flow has.
+        for node_config in flow_config.nodes.iter().filter(|n| !self.inner.nodes.contains_key(&n.id)) {
             let meta_node = if let Some(meta_node) = reg.get(&node_config.type_name) {
                 meta_node
             } else if node_config.type_name.starts_with("subflow:") {
@@ -379,52 +467,10 @@ impl Flow {
 
             let node = match meta_node.factory {
                 NodeFactory::Flow(factory) => {
-                    let mut node_state = self.new_flow_node_state(meta_node, node_config, engine).map_err(|e| {
+                    let node_state = self.new_flow_node_state(meta_node, node_config, engine).map_err(|e| {
                         log::error!("Failed to create flow node(id='{}'): {:?}", node_config.id, e);
                         e
                     })?;
-
-                    // Redirect all the output node wires in the subflow to the output port of the subflow.
-                    if let Some(subflow_state) = &self.inner.subflow_state {
-                        for (subflow_port_index, red_port) in flow_config.out_ports.iter().enumerate() {
-                            let red_wires = red_port.wires.iter().filter(|x| x.id == node_state.id);
-                            for red_wire in red_wires {
-                                // Makre sure the target node has one port at least!
-                                if node_state.ports.is_empty() {
-                                    node_state.ports.push(Port::empty());
-                                }
-                                if let Some(node_port) = node_state.ports.get_mut(red_wire.port) {
-                                    let subflow_tx_port = {
-                                        let tx_ports_lock =
-                                            subflow_state.tx_ports.read().expect("read subflow tx_ports lock");
-                                        tx_ports_lock[subflow_port_index].clone()
-                                    };
-                                    let node_wire = PortWire { msg_sender: subflow_tx_port.msg_tx.clone() };
-                                    node_port.wires.push(node_wire)
-                                } else {
-                                    return Err(PnexFlowError::BadFlowsJson(format!(
-                                        "Invalid port '{}' for subflow: {:?}",
-                                        red_wire.port, subflow_state
-                                    ))
-                                    .into());
-                                }
-                            }
-                        }
-                    }
-
-                    // Wire the nodes that feed the status output of the subflow.
-                    if let Some((status_config, status_port)) =
-                        self.inner.subflow_state.as_ref().and_then(|ss| ss.status_port.as_ref())
-                    {
-                        for red_wire in status_config.wires.iter().filter(|x| x.id == node_state.id) {
-                            while node_state.ports.len() <= red_wire.port {
-                                node_state.ports.push(Port::empty());
-                            }
-                            node_state.ports[red_wire.port]
-                                .wires
-                                .push(PortWire { msg_sender: status_port.msg_tx.clone() });
-                        }
-                    }
 
                     let node_config = &self.map_env_var_properties(node_config);
                     match factory(self, node_state, node_config, settings) {
@@ -456,8 +502,22 @@ impl Flow {
             self.inner.nodes.insert(node_config.id, arc_node.clone());
 
             log::debug!("------ {arc_node} has been loaded!");
+            new_nodes.push(arc_node);
+        }
 
-            self.register_internal_node(arc_node, node_config)?;
+        self.register_internal_nodes(flow_config)?;
+        Ok(new_nodes)
+    }
+
+    /// Register the `catch`, `status` and `complete` nodes of the flow (upstream `Flow#start`).
+    fn register_internal_nodes(&self, flow_config: &RedFlowConfig) -> crate::Result<()> {
+        self.inner.catch_nodes.write().expect("`catch_nodes` write lock").clear();
+        self.inner.status_nodes.write().expect("`status_nodes` write lock").clear();
+        self.inner.complete_nodes_map.clear();
+        for node_config in flow_config.nodes.iter() {
+            if let Some(node) = self.inner.nodes.get(&node_config.id).map(|x| x.value().clone()) {
+                self.register_internal_node(node, node_config)?;
+            }
         }
 
         // Sort the `catch` nodes
@@ -705,37 +765,67 @@ impl Flow {
         }
     }
 
+    /// The wires of each output port of a node, from its `wires`, the output ports of the subflow
+    /// and the status port of the subflow.
+    fn compute_wires(&self, node_config: &RedFlowNodeConfig, engine: &Engine) -> crate::Result<Vec<Vec<PortWire>>> {
+        let mut ports = Vec::new();
+        for red_port in node_config.wires.iter() {
+            let mut wires = Vec::new();
+            for nid in red_port.node_ids.iter() {
+                // First we find the node in this flow, next in the entire engine.
+                let node_in_flow = self.inner.nodes.get(nid).map(|x| x.value().clone());
+                let node_entry = node_in_flow.or_else(|| engine.find_flow_node_by_id(nid)).ok_or(
+                    PnexFlowError::InvalidOperation(format!(
+                        "[flow:{}] Referenced node not found [this_node.id='{}' this_node.name='{}', referenced_node.id='{}']",
+                        self.name(), node_config.id, node_config.name, nid
+                    )),
+                )?;
+                wires.push(PortWire { msg_sender: node_entry.get_base().msg_tx.to_owned() });
+            }
+            ports.push(wires);
+        }
+
+        if let Some(subflow_state) = &self.inner.subflow_state {
+            // Redirect the output wires of the nodes in the subflow to the output ports of the subflow.
+            for (subflow_port_index, red_port) in self.inner.out_ports.iter().enumerate() {
+                for red_wire in red_port.wires.iter().filter(|x| x.id == node_config.id) {
+                    // Make sure the node has one port at least.
+                    if ports.is_empty() {
+                        ports.push(Vec::new());
+                    }
+                    let Some(node_port) = ports.get_mut(red_wire.port) else {
+                        return Err(PnexFlowError::BadFlowsJson(format!(
+                            "Invalid port '{}' for subflow: {:?}",
+                            red_wire.port, subflow_state
+                        ))
+                        .into());
+                    };
+                    let tx_port =
+                        subflow_state.tx_ports.read().expect("read subflow tx_ports lock")[subflow_port_index].clone();
+                    node_port.push(PortWire { msg_sender: tx_port.msg_tx.clone() });
+                }
+            }
+            // Wire the nodes that feed the status output of the subflow.
+            if let Some((status_config, status_port)) = subflow_state.status_port.as_ref() {
+                for red_wire in status_config.wires.iter().filter(|x| x.id == node_config.id) {
+                    while ports.len() <= red_wire.port {
+                        ports.push(Vec::new());
+                    }
+                    ports[red_wire.port].push(PortWire { msg_sender: status_port.msg_tx.clone() });
+                }
+            }
+        }
+        Ok(ports)
+    }
+
     fn new_flow_node_state(
         &self,
         meta_node: &MetaNode,
         node_config: &RedFlowNodeConfig,
         engine: &Engine,
     ) -> crate::Result<BaseFlowNodeState> {
-        let mut ports = Vec::new();
+        let ports = self.compute_wires(node_config, engine)?.into_iter().map(Port::new).collect();
         let (tx_root, rx) = tokio::sync::mpsc::channel(self.inner.args.node_msg_queue_capacity);
-        // Convert the Node-RED wires elements to ours
-        for red_port in node_config.wires.iter() {
-            let mut wires = Vec::new();
-            for nid in red_port.node_ids.iter() {
-                // First we find the node in this flow
-                let node_in_flow = self.inner.nodes.get(nid).map(|x| x.value().clone());
-                // Next we find the node in the entire engine, otherwise there is an error
-                let node_in_engine = engine.find_flow_node_by_id(nid);
-                let node_entry = node_in_flow.or(node_in_engine).ok_or(PnexFlowError::InvalidOperation(format!(
-                    "[flow:{}] Referenced node not found [this_node.id='{}' this_node.name='{}', referenced_node.id='{}']",
-                    self.name(), node_config.id, node_config.name, nid
-                )))?;
-                let tx = node_entry.get_base().msg_tx.to_owned();
-                let pw = PortWire {
-                    // target_node_id: *nid,
-                    // target_node: Arc::downgrade(node_entry),
-                    msg_sender: tx,
-                };
-                wires.push(pw);
-            }
-            let port = Port { wires };
-            ports.push(port);
-        }
 
         let group = match &node_config.g {
             Some(gid) => match self.inner.groups.get(gid) {

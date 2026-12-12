@@ -7,8 +7,6 @@ Not ported, because PNeX Flow does not have the feature yet:
 - the flow storage and credentials API of the module (`#setFlows` full deploy, `#load`, `#eachNode`,
   `#startFlows` "starts the loaded config", `#checkTypeInUse`, `#addFlow`): the web crate keeps the
   flows, and these specs need a test harness for it;
-- the partial deploy (`updates existing flows with partial deployment - nodes` and `- flows`): a deploy
-  always stops and starts all the flows;
 - the wait for missing node types (`does not start if nodes missing`): an unknown type starts as the
   `unknown` node.
 """
@@ -18,8 +16,45 @@ import pytest
 from tests import *
 
 
+def _id(name):
+    return red_id(f"flows_index_spec:{name}")
+
+
+def _test(key, z):
+    return {"id": _id(key), "z": _id(z), "type": "function", "wires": [], "func": "return msg;",
+            "initialize": "node.log('started');", "finalize": "node.log('stopped');"}
+
+
+def _count(logs, key, text):
+    return sum(1 for log in logs if log["id"] == _id(key) and log["msg"] == text)
+
+
+async def _partial_deployment(deployment_type):
+    original = [_test("t1-1", "t1"), {"id": _id("t1"), "type": "tab"}]
+    new = [*original, _test("t1-2", "t1"), {"id": _id("t2"), "type": "tab"}, _test("t2-1", "t2")]
+    take_node_logs()
+    await pnex_flow.redeploy_flows(original, new, 0.1, TEST_PNEX_FLOW_CONFIG, deployment_type)
+    logs = take_node_logs()
+    # t1 is updated: its node keeps running, and the new node starts. t2 starts.
+    assert [_count(logs, k, "started") for k in ("t1-1", "t1-2", "t2-1")] == [1, 1, 1]
+    assert [_count(logs, k, "stopped") for k in ("t1-1", "t1-2", "t2-1")] == [1, 1, 1]
+
+
 @pytest.mark.describe('flows/index')
 class TestFlowsIndex:
+
+    @pytest.mark.describe('#setFlows')
+    class TestSetFlows:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('updates existing flows with partial deployment - nodes')
+        async def test_updates_existing_flows_with_partial_deployment_nodes(self):
+            await _partial_deployment("nodes")
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('updates existing flows with partial deployment - flows')
+        async def test_updates_existing_flows_with_partial_deployment_flows(self):
+            await _partial_deployment("flows")
 
     @pytest.mark.describe('#startFlows')
     class TestStartFlows:

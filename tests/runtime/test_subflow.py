@@ -9,9 +9,6 @@ The upstream spec registers stub node types and reads their counters. Here the s
 
 The node logs (`take_node_logs()`) give the counters, and a `test-once` node collects what the
 `status` or `catch` node receives.
-
-Not ported, because PNeX Flow does not have the feature yet: the partial deploy, which stops only
-the changed nodes (`#stop` "stops subflow instance nodes").
 """
 
 import pytest
@@ -181,6 +178,28 @@ class TestSubflow:
             assert _count(logs, "sf1-2", "handled") == 2
             assert _count(logs, "3", "handled") == 1
             assert _count(logs, "4", "handled") == 1
+
+    @pytest.mark.describe('#stop')
+    class TestStop:
+
+        @pytest.mark.asyncio
+        @pytest.mark.it('stops subflow instance nodes')
+        async def test_stops_subflow_instance_nodes(self):
+            flows = [
+                {"id": T1, "type": "tab"},
+                _test("1", wires=[["2"]], foo="a"),
+                _instance("2", "sf1", [["3"]]),
+                _test("3", foo="a"),
+                _subflow("sf1", [["sf1-1"]], [["sf1-1"]]),
+                _test("sf1-1", z=_id("sf1")),
+            ]
+            # A `nodes` deploy that changes the instance 2 stops it, with the nodes of its subflow.
+            new_flows = [*flows[:2], _instance("2", "sf1", [["3"]], name="changed"), *flows[3:]]
+            take_node_logs()
+            await pnex_flow.redeploy_flows(flows, new_flows, 0.1, TEST_PNEX_FLOW_CONFIG, "nodes")
+            logs = take_node_logs()
+            # The last stop of the engine stops all the nodes one more time.
+            assert [_count(logs, k, "stopped") for k in ("1", "sf1-1", "3")] == [1, 2, 1]
 
     @pytest.mark.describe('#handleStatus')
     class TestHandleStatus:

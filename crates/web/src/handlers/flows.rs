@@ -1,6 +1,7 @@
 use crate::handlers::WebState;
 use crate::models::*;
 use axum::{Extension, extract::Path, http::StatusCode, response::Json};
+use pnex_flow_core::runtime::engine::DeploymentType;
 use serde_json::Value;
 use std::path::Path as StdPath;
 use std::sync::Arc;
@@ -118,95 +119,80 @@ pub async fn get_flows(Extension(state): Extension<Arc<WebState>>) -> Result<Jso
     Ok(Json(response))
 }
 
-/// Deploy/update all flows (Node-RED compatible)
+/// `POST /flows` (upstream editor-api `admin/flows.js` `post`): deploy the flows with the
+/// `Node-RED-Deployment-Type` (`full`, `flows`, `nodes`), or restart them from the flows file (`reload`).
 pub async fn post_flows(
     Extension(state): Extension<Arc<WebState>>,
-    // `Json` refuses any body that is not `application/json` (415), as Node-RED's bodyParser.json does.
-    // A cross-site page can then not deploy without a CORS preflight.
-    Json(parsed_payload): Json<FlowsPayload>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
 ) -> Result<Json<Value>, StatusCode> {
-    // TODO: Check/validate rev field - appears to be SHA256 hash but algorithm unknown
-    log::debug!("Received deployment request with rev: {:?}", parsed_payload.rev);
-    log::debug!("Received deployment request with {} flows", parsed_payload.flows.len());
-    log::debug!("Full payload: {parsed_payload:?}");
+    let header = headers.get("Node-RED-Deployment-Type").and_then(|v| v.to_str().ok()).unwrap_or("full");
+    // Only `application/json` (415), as Node-RED's bodyParser.json: a cross-site page then cannot
+    // deploy without a CORS preflight. A `reload` has no body, and its header needs a preflight.
+    let is_json = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(';').next().is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json")));
+    if header != "reload" && !is_json {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let flows_path = state.flows_file_path.read().await.clone().ok_or_else(|| {
+        log::error!("No flows file path configured, cannot save flows");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
-    // Save flows to file if path is available
-    let flows_path_guard = state.flows_file_path.read().await;
-    if let Some(flows_path) = flows_path_guard.as_ref() {
+    let (flows, deployment_type) = if header == "reload" {
+        let flows = load_flows_from_file(&flows_path).await.map_err(|e| {
+            log::error!("Failed to load flows from file: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+        (flows, DeploymentType::Full)
+    } else {
+        let deployment_type: DeploymentType = header.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+        let payload: FlowsPayload = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+        log::debug!("Received deployment request with rev: {:?}", payload.rev);
+
         // The flows file never holds credentials: they go to `flows_cred.json` after the deploy.
-        let mut stored_flows = serde_json::Value::Array(parsed_payload.flows.clone());
+        let mut stored_flows = Value::Array(payload.flows.clone());
         pnex_flow_core::runtime::credentials::strip_credentials(&mut stored_flows);
         let stored_flows = stored_flows.as_array().cloned().unwrap_or_default();
-        match save_flows_to_file(&stored_flows, flows_path).await {
-            Ok(_) => {
-                log::info!("Flows saved to file: {}", flows_path.display());
-
-                // Redeploy flows using event-driven approach
-                let engine_guard = state.engine.read().await;
-                if let Some(_engine) = engine_guard.as_ref() {
-                    let flows_json = serde_json::Value::Array(parsed_payload.flows);
-                    match state.redeploy_flows(flows_json).await {
-                        Ok(_) => {
-                            log::info!("Flows redeployed successfully!");
-                            if let Err(e) = save_credentials(&state, flows_path).await {
-                                log::error!("Failed to save credentials: {e}");
-                                state
-                                    .comms
-                                    .send_notification("error", &format!("Failed to save credentials: {e}"))
-                                    .await;
-                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                            }
-                            // Send deploy success notification with actual revision
-                            let engine_guard2 = state.engine.read().await;
-                            let revision = if let Some(engine) = engine_guard2.as_ref() {
-                                Some(engine.flows_rev().await)
-                            } else {
-                                None
-                            };
-                            state.comms.send_deploy_notification(true, revision.as_deref()).await;
-                            // Note: other notifications will be sent automatically by event listeners
-                        }
-                        Err(e) => {
-                            log::error!("Failed to redeploy flows: {e}");
-                            state.comms.send_deploy_notification(false, Some("0")).await;
-                            state.comms.send_notification("error", &format!("Failed to redeploy flows: {e}")).await;
-                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                        }
-                    }
-                } else {
-                    // Fall back to traditional restart method
-                    log::warn!("Engine not available in AppState, falling back to traditional restart");
-                    // Send deploy success notification with fallback revision
-                    state.comms.send_deploy_notification(true, Some("1")).await;
-                    state
-                        .comms
-                        .send_notification(
-                            "success",
-                            &format!("Successfully deployed {} flows", parsed_payload.flows.len()),
-                        )
-                        .await;
-                    restart_engine_if_available(&state).await;
-                }
-            }
-            Err(e) => {
-                log::error!("Failed to save flows to file: {e}");
-                state.comms.send_deploy_notification(false, Some("0")).await;
-                state.comms.send_notification("error", &format!("Failed to save flows: {e}")).await;
-                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-            }
+        if let Err(e) = save_flows_to_file(&stored_flows, &flows_path).await {
+            log::error!("Failed to save flows to file: {e}");
+            state.comms.send_deploy_notification(false, Some("0")).await;
+            state.comms.send_notification("error", &format!("Failed to save flows: {e}")).await;
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
-    } else {
-        log::error!("No flows file path configured, cannot save flows");
-        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        log::info!("Flows saved to file: {}", flows_path.display());
+        (payload.flows, deployment_type)
+    };
+
+    if state.engine.read().await.is_none() {
+        // Fall back to traditional restart method
+        log::warn!("Engine not available in AppState, falling back to traditional restart");
+        state.comms.send_deploy_notification(true, Some("1")).await;
+        state.comms.send_notification("success", &format!("Successfully deployed {} flows", flows.len())).await;
+        restart_engine_if_available(&state).await;
+        return Ok(Json(serde_json::json!({ "rev": "1" })));
     }
 
-    let revision = {
-        let engine_guard = state.engine.read().await;
-        if let Some(engine) = engine_guard.as_ref() { engine.flows_rev().await } else { "1".to_string() }
+    if let Err(e) = state.deploy_flows(Value::Array(flows), deployment_type).await {
+        log::error!("Failed to redeploy flows: {e}");
+        state.comms.send_deploy_notification(false, Some("0")).await;
+        state.comms.send_notification("error", &format!("Failed to redeploy flows: {e}")).await;
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    log::info!("Flows redeployed successfully!");
+    if let Err(e) = save_credentials(&state, &flows_path).await {
+        log::error!("Failed to save credentials: {e}");
+        state.comms.send_notification("error", &format!("Failed to save credentials: {e}")).await;
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let revision = match state.engine.read().await.as_ref() {
+        Some(engine) => engine.flows_rev().await,
+        None => "1".to_string(),
     };
-    let response = serde_json::json!({ "rev": revision });
-
-    Ok(Json(response))
+    state.comms.send_deploy_notification(true, Some(&revision)).await;
+    Ok(Json(serde_json::json!({ "rev": revision })))
 }
 
 /// Get flows state

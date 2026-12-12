@@ -100,6 +100,8 @@ Known Out-of-scope features:
 | TLS keys and PKCS#12 files encrypted with 3DES, RC2 or RC4 (AES only) | `NotSupported` at the connection. Node.js 18 and later also refuse RC2 and RC4 |
 | Several context stores and no `default` (Node-RED takes the first store) | configuration error at start. The settings table has no order |
 
+Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flows`, `nodes`, `reload`). `Engine::deploy_flows` compares the new configuration with the running one (`flows_util::diff_configs`). A `nodes` deploy restarts the changed and removed nodes. A `flows` deploy also restarts the linked and rewired nodes. The other nodes keep running and get their new wires. Another value gives HTTP 400.
+
 Context settings: `runtime.context` is the Node-RED `contextStorage` (`default`, `stores.<name>.provider`). The top-level keys `functionGlobalContext` and `exportGlobalContextKeys` have the Node-RED meaning.
 
 Editor settings that the runtime reads: `web.editorTheme.codeEditor.lib` (`monaco`, `ace`, `basic`, other values give `basic`) and `web.editorTheme.schemes` (`light`, `dark`).
@@ -112,7 +114,7 @@ The Python test bridge encodes a binary value as `{"$__el_type":"Buffer","data":
 - Fix the faked behaviours of `docs/journal/2026-12-10-audit.md`. They break requirement 3.
 - Serial nodes: test on a real device.
 - Admin API context routes (`/context/...`): they return empty data. Connect them to the context manager.
-- The engine always stops and starts all the flows at a deploy. A partial deploy does not exist. `POST /flows` ignores the `Node-RED-Deployment-Type` header (`nodes`, `flows`). Use `flows_util::diff_configs` to restart only the changed nodes, or refuse the header.
+- A partial deploy restarts the whole flow when a group of the flow changes. Node-RED restarts only the changed nodes.
 - An environment variable of type `cred` is dropped with a log warning. It must work or fail at deploy.
 - `node.status()` keeps only `fill`, `shape` and `text`. Upstream also gives the other properties to the `status` node.
 - The `nodeCloseTimeout` setting and the error loop guard (`msg.error.source.count`) do not exist.
