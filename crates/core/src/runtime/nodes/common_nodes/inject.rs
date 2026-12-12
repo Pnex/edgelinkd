@@ -10,7 +10,8 @@ use crate::runtime::eval;
 use crate::runtime::nodes::*;
 use pnex_flow_macro::*;
 
-// const USER_INJECT_PROPS: &str = "__user_inject_props__";
+/// A message with this array replaces the configured properties (editor button with a value, admin API).
+const USER_INJECT_PROPS: &str = "__user_inject_props__";
 
 #[derive(Debug, Clone, Deserialize)]
 struct RedPropertyTriple {
@@ -76,7 +77,7 @@ impl InjectNode {
             crate::utils::async_util::delay(Duration::from_secs_f64(once_delay_value), stop_token.clone()).await?;
         }
 
-        self.inject_msg(stop_token).await?;
+        self.trigger(stop_token).await?;
         Ok(())
     }
 
@@ -100,7 +101,7 @@ impl InjectNode {
             let self2 = Arc::clone(&self1);
             let job_stop_token = cron_job_stop_token.clone();
             Box::pin(async move {
-                if let Err(e) = self2.inject_msg(job_stop_token).await {
+                if let Err(e) = self2.trigger(job_stop_token).await {
                     log::error!("Failed to inject: {e}");
                 }
             })
@@ -138,43 +139,55 @@ impl InjectNode {
     async fn repeat_task(&self, repeat_interval: f64, stop_token: CancellationToken) -> crate::Result<()> {
         while !stop_token.is_cancelled() {
             crate::utils::async_util::delay(Duration::from_secs_f64(repeat_interval), stop_token.clone()).await?;
-            self.inject_msg(stop_token.clone()).await?;
+            self.trigger(stop_token.clone()).await?;
         }
         log::info!("The `repeat` task has been stopped.");
         Ok(())
     }
 
-    async fn inject_msg(&self, stop_token: CancellationToken) -> crate::Result<()> {
-        let mut msg_body: VariantObjectMap = VariantObjectMap::new();
-        for prop in self.config.props.iter() {
-            let k = prop.p.to_string();
-            // Node-RED evaluates every property against the message being built, so a JSONata
-            // property can read one that was injected before it (`x+2` sees `x`).
-            let partial = MsgHandle::with_properties(msg_body.clone());
-            let v = {
-                let partial_msg = partial.read().await;
-                eval::evaluate_raw_node_property(&prop.v, prop.vt, Some(self), self.flow().as_ref(), Some(&partial_msg))
-                    .await?
+    /// Upstream `node.emit("input", {})`: a timer sends an empty message to the input handler.
+    async fn trigger(&self, stop_token: CancellationToken) -> crate::Result<()> {
+        FlowNodeBehavior::inject_msg(self, MsgHandle::new(Msg::default()), stop_token).await
+    }
+
+    /// Upstream input handler: set the properties on the message, then send it.
+    async fn process(&self, msg: MsgHandle, cancel: CancellationToken) -> crate::Result<()> {
+        let mut errors = Vec::new();
+        {
+            let mut guard = msg.write().await;
+            let user_props = guard.remove(USER_INJECT_PROPS);
+            let props = match user_props {
+                Some(props @ Variant::Array(_)) => {
+                    Vec::<RedPropertyTriple>::deserialize(serde_json::to_value(&props)?)?
+                }
+                _ => self.config.props.clone(),
             };
-            msg_body.insert(k, v);
+            for prop in props.iter() {
+                if prop.p.is_empty() || (prop.vt == RedPropertyType::Jsonata && prop.v.is_empty()) {
+                    continue;
+                }
+                // Each property sees the ones set before it (`x+2` sees `x`).
+                match eval::evaluate_raw_node_property(&prop.v, prop.vt, Some(self), self.flow().as_ref(), Some(&guard))
+                    .await
+                {
+                    Ok(value) => guard.set_nav_stripped(&prop.p, value, true)?,
+                    Err(e) if prop.vt == RedPropertyType::Jsonata => {
+                        errors.push(format!("inject.errors.invalid-expr: {e}"))
+                    }
+                    Err(e) => errors.push(e.to_string()),
+                }
+            }
+            if !guard.contains(wellknown::MSG_ID_PROPERTY) {
+                guard.set(wellknown::MSG_ID_PROPERTY.to_string(), Variant::String(Msg::generate_id().to_string()));
+            }
         }
-        msg_body.insert(wellknown::MSG_ID_PROPERTY.to_string(), Variant::String(Msg::generate_id().to_string()));
-
-        let envelope = Envelope { port: 0, msg: MsgHandle::with_properties(msg_body) };
-
-        self.notify_uow_completed(envelope.msg.clone(), stop_token.clone()).await;
-
-        self.fan_out_one(envelope, stop_token.clone()).await
-    }
-}
-
-#[async_trait]
-impl FlowNodeBehavior for InjectNode {
-    fn get_base(&self) -> &BaseFlowNodeState {
-        &self.base
+        if !errors.is_empty() {
+            return Err(PnexFlowError::InvalidOperation(errors.join("; ")).into());
+        }
+        self.fan_out_one(Envelope { port: 0, msg }, cancel).await
     }
 
-    async fn run(self: Arc<Self>, stop_token: CancellationToken) {
+    async fn run_triggers(self: Arc<Self>, stop_token: CancellationToken) {
         let mut is_executed = false;
         if self.config.once {
             is_executed = true;
@@ -204,9 +217,25 @@ impl FlowNodeBehavior for InjectNode {
         }
 
         if !is_executed {
-            log::warn!("The InjectNode(id='{}', name='{}') has no trigger.", self.id(), self.name());
-            stop_token.cancelled().await;
+            log::debug!("The InjectNode(id='{}', name='{}') has no trigger.", self.id(), self.name());
         }
+    }
+}
+
+#[async_trait]
+impl FlowNodeBehavior for InjectNode {
+    fn get_base(&self) -> &BaseFlowNodeState {
+        &self.base
+    }
+
+    async fn run(self: Arc<Self>, stop_token: CancellationToken) {
+        let triggers = tokio::spawn(self.clone().run_triggers(stop_token.clone()));
+        while !stop_token.is_cancelled() {
+            let cancel = stop_token.clone();
+            with_uow(self.as_ref(), stop_token.clone(), |node, msg| async move { node.process(msg, cancel).await })
+                .await;
+        }
+        let _ = triggers.await;
     }
 }
 
@@ -265,6 +294,7 @@ mod inject_web {
     async fn inject_post_handler(
         Path(id_str): Path<String>,
         Extension(state): Extension<Arc<dyn WebStateCore + Send + Sync>>,
+        body: axum::body::Bytes,
     ) -> axum::response::Response {
         // Extract node id from path
         if id_str.is_empty() {
@@ -291,17 +321,17 @@ mod inject_web {
             }
             // Optionally check permissions here (not implemented)
 
-            // Try to trigger the inject node
-            let node = node.clone();
-            let stop_token = CancellationToken::new();
-            // Spawn the inject_msg as a background task
-            let id = id_str.to_string();
-            if let Some(inject_node) = node.as_any().downcast_ref::<InjectNode>() {
-                if let Err(e) = inject_node.inject_msg(stop_token).await {
-                    log::error!("InjectNode `/inject/:node_id_str` failed: {e}");
-                }
-            } else {
-                log::warn!("Node with id '{id}' is not an InjectNode");
+            // Upstream `node.receive(req.body)` when the body has `__user_inject_props__`, else `node.receive()`.
+            let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let msg = match body.get(USER_INJECT_PROPS) {
+                Some(_) => match Msg::deserialize(body) {
+                    Ok(msg) => msg,
+                    Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+                },
+                None => Msg::default(),
+            };
+            if node.inject_msg(MsgHandle::new(msg), CancellationToken::new()).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
             (StatusCode::OK, "OK").into_response()
         } else {

@@ -5,6 +5,7 @@ import pytest
 from datetime import datetime, timedelta
 
 from tests import *
+from tests.editor_api import DebugSocket, RedServer
 
 
 def _timestamp():
@@ -386,13 +387,28 @@ class TestInjectNode:
         by_topic = {m["topic"]: m["payload"] for m in msgs}
         assert by_topic == {"t0": "foo", "t1": "bar"}
 
-    @pytest.mark.skip(reason="the `__user_inject_props__` message override is not implemented: "
-                             "PNeX Flow's inject node has no input handler, so a message can neither "
-                             "trigger it nor replace its configured properties")
     @pytest.mark.asyncio
     @pytest.mark.it('should inject custom properties in message')
     async def test_it_should_inject_custom_properties_in_message(self):
-        pass
+        flows = [
+            {"id": "100", "type": "tab"},
+            {"id": "1", "type": "inject", "z": "100", "wires": [["2"]],
+             "props": [{"p": "payload", "v": "static", "vt": "str"}, {"p": "topic", "v": "static", "vt": "str"},
+                       {"p": "bool1", "v": "true", "vt": "bool"}, {"p": "str1", "v": "1", "vt": "str"}]},
+            {"id": "2", "z": "100", "type": "test-once"},
+        ]
+        msgs = await run_flow_with_msgs_ntimes(flows, [{"__user_inject_props__": [
+            {"p": "topic", "v": "t_override", "vt": "str"},
+            {"p": "str1", "v": "1", "vt": "num"},
+            {"p": "num1", "v": "1", "vt": "num"},
+            {"p": "bool1", "v": "false", "vt": "bool"},
+        ]}], 1)
+        msg = msgs[0]
+        assert "payload" not in msg
+        assert msg["topic"] == "t_override"
+        assert msg["str1"] == 1
+        assert msg["num1"] == 1
+        assert msg["bool1"] is False
 
     @pytest.mark.asyncio
     @pytest.mark.it('should inject once with default delay property')
@@ -608,17 +624,16 @@ class TestInjectNode:
         assert msg["topic"] == "foo"
         assert msg["payload"] == 123
 
-    @pytest.mark.skip(reason="an inject property that fails is dropped, and the pytest harness cannot observe node error events")
     @pytest.mark.asyncio
     @pytest.mark.it('should report invalid JSONata expression')
     async def test_0211(self):
+        take_node_logs()
         flows = [
             {"id": "100", "type": "tab"},  # flow 1
             {
                 "id": "1",
                 "type": "inject",
                 "z": "100",
-                "once": True,
                 "props": [
                     {"p": "topic", "v": "t1", "vt": "str"},
                     {"p": "payload", "v": "@", "vt": "jsonata"}
@@ -627,41 +642,49 @@ class TestInjectNode:
             },
             {"id": "2", "z": "100", "type": "test-once"},
         ]
-        injections = []
-        msgs = await run_flow_with_msgs_ntimes(flows, injections, 1)
-        assert msgs[0]["topic"] == "t1"
-        assert "payload" not in msgs[0]
+        with pytest.raises(RuntimeError, match="Timed out"):
+            await run_flow_with_msgs_ntimes(flows, [{}], 1, timeout=0.3)
+        errors = [e for e in take_node_logs() if e["type"] == "inject" and e["level"] == "ERROR"]
+        assert len(errors) == 1
 
 
     @pytest.mark.describe('post')
     class TestInjectPost:
-        """Upstream drives these through the admin API (`helper.request().post('/inject/:id')`).
+        """Upstream drives these through the admin API (`helper.request().post('/inject/:id')`): here
+        the `pnex-flow` binary serves it, and a `debug` node shows the message on the comms socket."""
 
-        PNeX Flow does expose that route (`inject.rs`, `POST /inject/{node_id_str}`), but the pytest
-        bridge runs the engine in-process and has no admin server, so the route cannot be reached
-        from here; a harness that starts the real binary over HTTP is the missing piece.
-        """
+        @staticmethod
+        def _posted(tmp_path, body=None):
+            flows = [{"id": "n1", "type": "inject", "payloadType": "str", "topic": "t4", "payload": "hello",
+                      "wires": [["n4"]]},
+                     {"id": "n4", "type": "debug", "active": True, "complete": "true"}]
+            with RedServer(tmp_path, flows=flows) as server, DebugSocket(server) as debug:
+                assert server.post('/inject/n1', body).status == 200
+                return json.loads(debug.messages(1)[0]["msg"])
 
-        _NO_ADMIN_API = ("the pytest bridge runs the engine in-process and has no admin API, so "
-                         "POST /inject/:id cannot be driven")
-
-        @pytest.mark.skip(reason=_NO_ADMIN_API)
-        @pytest.mark.asyncio
         @pytest.mark.it('should inject message')
-        async def test_post_should_inject_message(self):
-            pass
+        def test_post_should_inject_message(self, tmp_path):
+            msg = self._posted(tmp_path)
+            assert msg["topic"] == "t4"
+            assert msg["payload"] == "hello"
 
-        @pytest.mark.skip(reason="the admin-API `POST /inject/:id` request body is ignored: the "
-                                 "`__user_inject_props__` override is not implemented, so a posted "
-                                 "message cannot replace the node's configured properties")
-        @pytest.mark.asyncio
         @pytest.mark.it('should inject custom properties in posted message')
-        async def test_post_custom_properties(self):
-            pass
+        def test_post_custom_properties(self, tmp_path):
+            msg = self._posted(tmp_path, {"__user_inject_props__": [
+                {"p": "topic", "v": "t_override", "vt": "str"},
+                {"p": "str1", "v": "1", "vt": "str"},
+                {"p": "num1", "v": "1", "vt": "num"},
+                {"p": "bool1", "v": "true", "vt": "bool"},
+                {"p": "jsonata1", "v": '"A" & "B"', "vt": "jsonata"},
+            ]})
+            assert "payload" not in msg
+            assert msg["topic"] == "t_override"
+            assert msg["str1"] == "1"
+            assert msg["num1"] == 1
+            assert msg["bool1"] is True
+            assert msg["jsonata1"] == "AB"
 
-        @pytest.mark.skip(reason=_NO_ADMIN_API)
-        @pytest.mark.asyncio
         @pytest.mark.it('should fail for invalid node')
-        async def test_post_invalid_node(self):
-            pass
-
+        def test_post_invalid_node(self, tmp_path):
+            with RedServer(tmp_path, flows=[]) as server:
+                assert server.post('/inject/invalid').status == 404
