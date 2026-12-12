@@ -36,6 +36,10 @@ impl App {
         _flows_path: Option<String>,
     ) -> pnex_flow_core::Result<Self> {
         let reg = create_registry()?;
+        // The node sets disabled in the editor stay disabled (upstream `.config.nodes.json`).
+        if let Ok(home) = env.config.get_string("home_dir") {
+            reg.load_node_states(&std::path::Path::new(&home).join(runtime::registry::NODE_STATES_FILE))?;
+        }
 
         let msgs_to_inject = Vec::new();
 
