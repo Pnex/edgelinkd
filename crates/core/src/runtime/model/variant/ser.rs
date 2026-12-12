@@ -10,6 +10,9 @@ impl Serialize for Variant {
         match self {
             Variant::Null => serializer.serialize_none(),
             Variant::Number(v) => v.serialize(serializer),
+            // `JSON.stringify` gives `null` for a non-finite number and `{}` for an `Error`.
+            Variant::NonFinite(_) => serializer.serialize_none(),
+            Variant::Error(_) => serializer.serialize_map(Some(0))?.end(),
             Variant::String(v) => serializer.serialize_str(v),
             Variant::Bool(v) => serializer.serialize_bool(*v),
             Variant::Bytes(v) => {

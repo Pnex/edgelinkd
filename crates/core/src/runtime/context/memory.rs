@@ -68,7 +68,8 @@ fn approx_bytes(value: &Variant) -> usize {
             Variant::Regexp(r) => r.as_str().len(),
             Variant::Array(items) => items.iter().map(approx_bytes).sum(),
             Variant::Object(map) => map.iter().map(|(k, v)| k.len() + approx_bytes(v)).sum(),
-            Variant::Null | Variant::Number(_) | Variant::Bool(_) | Variant::Date(_) => 0,
+            Variant::Error(e) => e.name.len() + e.message.len() + e.stack.as_ref().map_or(0, String::len),
+            Variant::Null | Variant::Number(_) | Variant::NonFinite(_) | Variant::Bool(_) | Variant::Date(_) => 0,
         }
 }
 

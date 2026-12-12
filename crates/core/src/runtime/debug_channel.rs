@@ -75,8 +75,14 @@ pub fn encode_debug_value(value: Option<&Variant>) -> (String, String) {
             Variant::Object(_) => (reviver_json(value), "Object".to_string()),
             Variant::Regexp(_) => (format!("/{}/", regexp_pattern(value)), "regexp".to_string()),
             Variant::Date(t) => (date_text(t), "Date".to_string()),
+            Variant::NonFinite(f) => (js_number_text(*f), "number".to_string()),
+            Variant::Error(_) => (reviver_json(value), "error".to_string()),
         },
     }
+}
+
+fn js_number_text(f: f64) -> String {
+    crate::runtime::model::js_non_finite_text(f).to_string()
 }
 
 /// The text `node.log()` prints for a debugged value.
@@ -185,6 +191,16 @@ fn reviver_json(value: &Variant) -> String {
             format!("{{\"__enc__\":true,\"type\":\"regexp\",\"data\":{data}}}")
         }
         Variant::Date(t) => json_text(&date_text(t)),
+        Variant::NonFinite(f) => {
+            format!("{{\"__enc__\":true,\"type\":\"number\",\"data\":\"{}\"}}", js_number_text(*f))
+        }
+        Variant::Error(e) => {
+            let mut data = serde_json::json!({"name": e.name, "message": e.message});
+            if let Some(stack) = &e.stack {
+                data["stack"] = stack.clone().into();
+            }
+            serde_json::json!({"__enc__": true, "type": "error", "data": data}).to_string()
+        }
         // Numbers, booleans, `null` and short strings are their own JSON text.
         other => serde_json::to_string(other).unwrap_or_else(|_| "null".to_string()),
     }
@@ -227,6 +243,9 @@ fn inspect_value(value: &Variant) -> String {
         }
         Variant::Regexp(_) => format!("/{}/", regexp_pattern(value)),
         Variant::Date(t) => date_text(t),
+        Variant::NonFinite(f) => js_number_text(*f),
+        // `util.inspect` of an `Error` prints its stack.
+        Variant::Error(e) => e.stack.clone().unwrap_or_else(|| format!("{}: {}", e.name, e.message)),
     }
 }
 

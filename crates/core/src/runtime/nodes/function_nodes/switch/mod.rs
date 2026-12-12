@@ -204,7 +204,8 @@ impl SwitchRuleOperator {
                 Some("buffer") => Ok(a.is_bytes()),
                 Some("json") => Ok(serde_json::Value::from_str(a.as_str().unwrap_or_default()).is_ok()), // TODO FIXME
                 Some("null") => Ok(a.is_null()),
-                Some("number") => Ok(a.is_number()),
+                // `typeof a === "number" && !isNaN(a)`
+                Some("number") => Ok(a.as_f64().is_some_and(|f| !f.is_nan())),
                 Some("boolean") => Ok(a.is_bool()),
                 Some("string") => Ok(a.is_string()),
                 Some("object") => Ok(a.is_object()),
@@ -424,7 +425,10 @@ impl SwitchNode {
     async fn matched_outputs(&self, orig_msg: &MsgHandle) -> crate::Result<SmallVec<[Envelope; 4]>> {
         let mut envelopes: SmallVec<[Envelope; 4]> = SmallVec::new();
         let msg = orig_msg.read().await;
-        let from_value = self.eval_property_value(&msg).await?;
+        // JavaScript `undefined`: the message has no such property.
+        let undefined =
+            self.config.property_type == SwitchPropertyType::Msg && !msg.contains_nav(&self.config.property);
+        let from_value = if undefined { Variant::Null } else { self.eval_property_value(&msg).await? };
         let last_property_value = from_value.clone();
         let mut matched = false;
         for (port, rule) in self.config.rules.iter().enumerate() {
@@ -474,6 +478,7 @@ impl SwitchNode {
                             _ => false,
                         }
                     }
+                    SwitchRuleOperator::IsType if undefined => v1.as_str() == Some("undefined"),
                     _ => rule.operator.apply(&from_value, &v1, &v2, rule.case, &[])?,
                 };
                 if accepted {
@@ -526,7 +531,6 @@ impl SwitchNode {
             state.groups.clear();
             state.outputs.clear();
             state.pending_count = 0;
-            self.publish_node_log("ERROR", "switch.errors.too-many".to_owned());
             return Err(PnexFlowError::InvalidOperation("switch.errors.too-many".to_owned()).into());
         }
         let group = state.groups.get(&id).expect("registered sequence");
@@ -548,7 +552,6 @@ impl SwitchNode {
                     }
                 }
                 Err(error) => {
-                    self.publish_node_log("ERROR", error.to_string());
                     self.report_error(error.to_string(), input, cancel.clone()).await;
                 }
             }
@@ -563,7 +566,6 @@ impl SwitchNode {
             state.groups.clear();
             state.outputs.clear();
             state.pending_count = 0;
-            self.publish_node_log("ERROR", "switch.errors.too-many".to_owned());
             return Err(PnexFlowError::InvalidOperation("switch.errors.too-many".to_owned()).into());
         }
         if state.outputs[&id].len() != count {

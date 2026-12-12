@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)] // TODO FIXME
 
-use pnex_flow_core::runtime::model::{ElementId, Msg};
+use pnex_flow_core::runtime::model::{ElementId, Msg, MsgHandle};
 use pyo3::types::PyModule;
 use pyo3::{prelude::*, wrap_pyfunction};
 use serde::Deserialize;
@@ -33,6 +33,7 @@ fn pnex_flow_pymod(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_flows_for_once, m)?)?;
     m.add_function(wrap_pyfunction!(redeploy_flows, m)?)?;
     m.add_function(wrap_pyfunction!(flow_get_node, m)?)?;
+    m.add_function(wrap_pyfunction!(flow_node_properties, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_diff_nodes, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_parse_config, m)?)?;
     m.add_function(wrap_pyfunction!(flows_util::flows_diff_configs, m)?)?;
@@ -127,8 +128,12 @@ fn parse_injections(msgs_json: &Bound<'_, PyAny>) -> PyResult<Vec<(ElementId, Ms
             *msg = serde_json::json!({ "_msgid": Msg::generate_id().to_string() });
         }
     }
-    Vec::<(ElementId, Msg)>::deserialize(json_msgs)
-        .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))
+    let mut injections = Vec::<(ElementId, Msg)>::deserialize(json_msgs)
+        .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+    for (_, msg) in injections.iter_mut() {
+        json::restore_bridge_tags(msg.as_variant_mut());
+    }
+    Ok(injections)
 }
 
 /// Parse `[[node_id, msg, delay_ms?], ...]` for the windowed sampler: the optional third
@@ -149,8 +154,9 @@ fn parse_scheduled_injections(msgs_json: &Bound<'_, PyAny>) -> PyResult<Vec<(Ele
         }
         let node_id = serde_json::from_value::<ElementId>(fields[0].clone())
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
-        let msg = serde_json::from_value::<Msg>(fields[1].clone())
+        let mut msg = serde_json::from_value::<Msg>(fields[1].clone())
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+        json::restore_bridge_tags(msg.as_variant_mut());
         let delay_ms = match fields.get(2) {
             Some(value) => value
                 .as_f64()
@@ -321,12 +327,34 @@ fn flow_get_node(
     Ok(flow.get_node(&node_id, cancel_bubble).map(|node| node.id().to_string()))
 }
 
+/// Load `flows` and return the properties of the deployed node `node_id` (`helper.getNode(id)`).
+#[pyfunction]
+#[pyo3(signature = (flows, node_id, app_cfg))]
+fn flow_node_properties(
+    py: Python<'_>,
+    flows: &Bound<'_, PyAny>,
+    node_id: &str,
+    app_cfg: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let engine = build_engine_only(flows, app_cfg)?;
+    let id = pnex_flow_core::runtime::model::json::deser::parse_red_id_str(node_id)
+        .ok_or_else(|| PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("bad node id: {node_id}")))?;
+    let node = engine
+        .find_flow_node_by_id(&id)
+        .ok_or_else(|| PyErr::new::<pyo3::exceptions::PyKeyError, _>(format!("no node {node_id}")))?;
+    json::json_value_to_py_object(py, &serde_json::Value::Object(node.red_properties()))
+}
+
 /// Start `flows`, wait `wait_seconds`, deploy `new_flows`, wait again, then stop the engine. The
 /// node logs of the whole run go to `take_node_logs()`. This is how a spec sees a node closed by a
 /// deploy that removes it, which `run_flows_once` (one start, one stop) cannot show.
 /// `deployment_type` is the `Node-RED-Deployment-Type` of the second deploy: `full`, `flows` or `nodes`.
+/// With `msgs`, the injections go to the new flows after the deploy, and the call returns the
+/// `expected` outputs (the messages of the test nodes) instead of `None`. `before_msgs` go to the
+/// first flows at once after the start: a deploy then closes nodes with a full queue.
 #[pyfunction]
-#[pyo3(signature = (flows, new_flows, wait_seconds, app_cfg, deployment_type="full"))]
+#[pyo3(signature = (flows, new_flows, wait_seconds, app_cfg, deployment_type="full", msgs=None, expected=1, before_msgs=None))]
+#[allow(clippy::too_many_arguments)]
 fn redeploy_flows<'a>(
     py: Python<'a>,
     flows: &'a Bound<'a, PyAny>,
@@ -334,8 +362,13 @@ fn redeploy_flows<'a>(
     wait_seconds: f64,
     app_cfg: &'a Bound<'a, PyAny>,
     deployment_type: &str,
+    msgs: Option<&'a Bound<'a, PyAny>>,
+    expected: usize,
+    before_msgs: Option<&'a Bound<'a, PyAny>>,
 ) -> PyResult<Bound<'a, PyAny>> {
     let engine = build_engine_only(flows, app_cfg)?;
+    let msgs = msgs.map(parse_injections).transpose()?;
+    let before_msgs = before_msgs.map(parse_injections).transpose()?.unwrap_or_default();
     let new_flows = json::py_object_to_json_value(new_flows)?;
     let to_py = |e: anyhow::Error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string());
     let deployment_type: pnex_flow_core::runtime::engine::DeploymentType =
@@ -346,15 +379,31 @@ fn redeploy_flows<'a>(
         let wait = std::time::Duration::from_secs_f64(wait_seconds);
         let run = async {
             engine.start().await?;
+            let cancel = tokio_util::sync::CancellationToken::new();
+            for (id, msg) in before_msgs {
+                engine.inject_msg(&id, MsgHandle::new(msg), cancel.clone()).await?;
+            }
             tokio::time::sleep(wait).await;
             engine.deploy_flows(new_flows, &registry, None, deployment_type).await?;
-            tokio::time::sleep(wait).await;
-            engine.stop().await
+            let outputs = match msgs {
+                Some(msgs) => {
+                    Some(engine.inject_and_collect(expected, wait.max(std::time::Duration::from_secs(1)), msgs).await)
+                }
+                None => {
+                    tokio::time::sleep(wait).await;
+                    None
+                }
+            };
+            engine.stop().await?;
+            outputs.transpose()
         }
         .await;
         drain_node_logs(&mut node_logs);
-        run.map_err(to_py)?;
-        Ok(())
+        let Some(outputs) = run.map_err(to_py)? else {
+            return Python::attach(|py| Ok(py.None()));
+        };
+        let value = serde_json::Value::Array(outputs.iter().map(json::message_to_bridge_json).collect());
+        Python::attach(|py| json::json_value_to_py_object(py, &value))
     })
 }
 

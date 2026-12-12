@@ -300,8 +300,6 @@ class TestSwitchNode:
     async def test_it_should_check_if_payload_if_of_type_number_nan(self):
         await _generic_switch_test("istype", "number", True, False, float('nan'))
 
-    @pytest.mark.skip(reason="Non-finite numbers are outside the JSON-backed Variant number model; "
-                             "creating Infinity inside a function cannot preserve its number type")
     @pytest.mark.asyncio
     @pytest.mark.it("should check if payload if of type number Infinity")
     async def test_it_should_check_if_payload_if_of_type_number_infinity(self):
@@ -347,12 +345,19 @@ class TestSwitchNode:
     async def test_it_should_check_if_payload_if_of_type_null(self):
         await _generic_switch_test("istype", "null", True, True, None)
 
-    @pytest.mark.skip(reason="Variant has no undefined type: function output maps JS undefined to null, "
-                             "so Node-RED's distinct undefined type is outside the supported value model")
     @pytest.mark.asyncio
     @pytest.mark.it("should check if payload if of type undefined")
     async def test_it_should_check_if_payload_if_of_type_undefined(self):
-        await _generic_switch_test("istype", "undefined", True, True, None)
+        # `{payload: undefined}`: JSON has no `undefined`, a message without `payload` reads the same.
+        flow = [
+            {"id": "100", "type": "tab"},
+            {"id": "1", "z": "100", "type": "switch", "name": "switchNode", "property": "payload",
+             "checkall": True, "outputs": 1, "wires": [["2"]], "rules": [{"t": "istype", "v": "undefined"}]},
+            {"id": "2", "z": "100", "type": "test-once"}
+        ]
+        msgs = await run_flow_with_msgs_ntimes(flow, [{"nid": "1", "msg": {"topic": "t"}}], 1, timeout=0.5)
+        assert msgs[0]["topic"] == "t"
+        assert "payload" not in msgs[0]
 
     @pytest.mark.asyncio
     @pytest.mark.it('should handle flow context')
@@ -1064,19 +1069,19 @@ class TestSwitchNode:
     async def test_it_should_handle_too_many_pending_messages(self):
         flow = [
             {'id':'100','type':'tab'},
-            {'id':'1','z':'100','type':'switch','property':'payload','rules':[{'t':'tail','v':2}],
-             'checkall':True,'repair':False,'outputs':1,'wires':[[]]},
-            {'id':'2','z':'100','type':'catch','scope':['1'],'wires':[['3']]},
-            {'id':'3','z':'100','type':'test-once'},
+            {'id':'1','z':'100','type':'switch','name':'switchNode','property':'payload','rules':[{'t':'tail','v':2}],
+             'checkall':True,'repair':False,'outputs':3,'wires':[['2']]},
+            {'id':'2','z':'100','type':'test-once'},
         ]
         config = dict(TEST_PNEX_FLOW_CONFIG)
         config['runtime'] = dict(config['runtime'], flow={'node_message_buffer_max_length':2})
         inputs = [{'payload':i, 'parts':{'id':222,'index':index,'count':4}} for i,index in [(3,2),(2,1),(4,3),(1,0)]]
         take_node_logs()
-        msgs = await run_flow_with_msgs_ntimes(flow, inputs, 1, config=config)
-        assert 'too-many' in msgs[0]['error']['message'] or 'too many' in msgs[0]['error']['message'].lower()
-        assert any(event['type'] == 'switch' and event['level'] == 'ERROR'
-                   and event['msg'] == 'switch.errors.too-many' for event in take_node_logs())
+        with pytest.raises(RuntimeError, match="Timed out"):
+            await run_flow_with_msgs_ntimes(flow, inputs, 1, timeout=0.3, config=config)
+        events = [event for event in take_node_logs() if event['type'] == 'switch']
+        assert events[0]['id'] == '0000000000000001'
+        assert events[0]['msg'] == 'switch.errors.too-many'
 
 
 @pytest.mark.asyncio

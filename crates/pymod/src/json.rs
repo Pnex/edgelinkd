@@ -1,7 +1,30 @@
-use pnex_flow_core::runtime::model::{Msg, Variant};
+use pnex_flow_core::runtime::model::{Msg, Variant, js_non_finite_text};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
+
+/// Turn the `{"$__el_type": "Number", "data": "NaN"}` tags of a value from Python into numbers.
+pub fn restore_bridge_tags(value: &mut Variant) {
+    match value {
+        Variant::Object(map) => {
+            let number = (map.len() == 2 && map.get("$__el_type").and_then(Variant::as_str) == Some("Number"))
+                .then(|| map.get("data").and_then(Variant::as_str))
+                .flatten()
+                .and_then(|text| match text {
+                    "NaN" => Some(f64::NAN),
+                    "Infinity" => Some(f64::INFINITY),
+                    "-Infinity" => Some(f64::NEG_INFINITY),
+                    _ => None,
+                });
+            match number {
+                Some(number) => *value = Variant::NonFinite(number),
+                None => map.values_mut().for_each(restore_bridge_tags),
+            }
+        }
+        Variant::Array(items) => items.iter_mut().for_each(restore_bridge_tags),
+        _ => (),
+    }
+}
 
 pub fn py_object_to_json_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(list) = obj.cast::<PyList>() {
@@ -51,6 +74,10 @@ pub fn py_object_to_json_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         Ok(Value::Bool(boolean.extract::<bool>()?))
     } else if let Ok(float) = obj.cast::<PyFloat>() {
         let num = float.extract::<f64>()?;
+        if !num.is_finite() {
+            // JSON has no NaN/Infinity: `restore_bridge_tags` makes it `Variant::NonFinite` again.
+            return Ok(serde_json::json!({"$__el_type": "Number", "data": js_non_finite_text(num)}));
+        }
         Ok(serde_json::json!(num))
     } else if let Ok(int) = obj.cast::<PyInt>() {
         let num = int.extract::<i64>()?;
@@ -66,6 +93,7 @@ pub fn py_object_to_json_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
 pub fn variant_to_bridge_json(value: &Variant) -> Value {
     match value {
         Variant::Bytes(bytes) => serde_json::json!({"$__el_type":"Buffer", "data":bytes}),
+        Variant::NonFinite(number) => serde_json::json!({"$__el_type":"Number", "data":js_non_finite_text(*number)}),
         Variant::Array(values) => Value::Array(values.iter().map(variant_to_bridge_json).collect()),
         Variant::Object(values) => {
             Value::Object(values.iter().map(|(key, value)| (key.clone(), variant_to_bridge_json(value))).collect())
@@ -103,6 +131,14 @@ pub fn json_value_to_py_object(py: Python, value: &Value) -> PyResult<Py<PyAny>>
                 list.append(py_item)?;
             }
             Ok(list.into_any().unbind())
+        }
+        Value::Object(obj) if obj.len() == 2 && obj.get("$__el_type").and_then(Value::as_str) == Some("Number") => {
+            let number = match obj.get("data").and_then(Value::as_str) {
+                Some("Infinity") => f64::INFINITY,
+                Some("-Infinity") => f64::NEG_INFINITY,
+                _ => f64::NAN,
+            };
+            Ok(PyFloat::new(py, number).into_any().unbind())
         }
         Value::Object(obj) => {
             let dict = PyDict::new(py);

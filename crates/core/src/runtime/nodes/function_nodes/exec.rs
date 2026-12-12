@@ -246,6 +246,8 @@ impl ExecNode {
                 .map(|duration| duration.as_millis().to_string())
                 .unwrap_or_default(),
             Variant::Regexp(value) => value.to_string(),
+            Variant::NonFinite(value) => crate::runtime::model::js_non_finite_text(*value).to_string(),
+            Variant::Error(value) => value.to_string(),
         }
     }
 

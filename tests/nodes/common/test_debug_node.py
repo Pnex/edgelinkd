@@ -19,6 +19,7 @@ import json
 
 import pytest
 from tests import *
+from tests.editor_api import RedServer
 
 
 _TAB = red_id("tab")
@@ -160,12 +161,21 @@ class TestDebugNode:
         await _published_once(_debug_node(complete="foo.bar"), {"payload": "test", "foo": {"bar": "bar"}},
                               msg="bar", property="foo.bar", format="string[3]")
 
-    @pytest.mark.skip(reason="Rust gap: an Error is not a value type in this message model, so a JS "
-                             "Error arrives as a plain object and cannot be labelled 'error'")
     @pytest.mark.asyncio
     @pytest.mark.it('should publish an Error')
     async def test_should_publish_an_error(self):
-        pass
+        entries = await _run_function_into_debug('msg.payload = new Error("oops"); return msg;')
+        assert len(entries) == 1, entries
+        entry = entries[0]
+        assert entry["id"] == red_id("n1")
+        assert entry["property"] == "payload"
+        assert entry["format"] == "error"
+        assert entry["path"] == _TAB
+        data = json.loads(entry["msg"])
+        assert data["__enc__"] is True
+        assert data["type"] == "error"
+        assert data["data"]["name"] == "Error"
+        assert data["data"]["message"] == "oops"
 
     @pytest.mark.asyncio
     @pytest.mark.it('should publish a boolean')
@@ -178,11 +188,11 @@ class TestDebugNode:
         await _published_once(_debug_node(console="true"), {"payload": 7},
                               msg="7", format="number", property="payload")
 
-    @pytest.mark.skip(reason="Rust gap: the message model is JSON, which cannot carry a NaN")
     @pytest.mark.asyncio
     @pytest.mark.it('should publish a NaN')
     async def test_should_publish_a_nan(self):
-        pass
+        await _published_once(_debug_node(console="true"), {"payload": float("nan")},
+                              msg="NaN", format="number", property="payload")
 
     @pytest.mark.asyncio
     @pytest.mark.it('should publish with no payload')
@@ -221,8 +231,8 @@ class TestDebugNode:
         await _published_once(_debug_node(), {"payload": [0, 1, 2, 3]},
                               msg="[0,1,2,3]", format="array[4]", property="payload")
 
-    @pytest.mark.skip(reason="Rust gap: the message model is JSON, which cannot carry a circular "
-                             "reference, so its '[Circular ~]' marker is not reproduced")
+    @pytest.mark.skip(reason="a message is a tree of values, not a graph of JavaScript objects (D24): "
+                             "an object that contains itself cannot leave the function sandbox")
     @pytest.mark.asyncio
     @pytest.mark.it('should publish an object with circular references')
     async def test_should_publish_an_object_with_circular_references(self):
@@ -331,41 +341,32 @@ class TestDebugNode:
 
     @pytest.mark.describe('post')
     class TestPost:
+        """Upstream calls the admin API of the helper: here the `pnex-flow` binary serves it."""
 
-        @pytest.mark.skip(reason="Rust gap: the pytest bridge starts no admin HTTP server, so the "
-                                 "POST /debug/:id/:state call the spec makes cannot be reached")
-        @pytest.mark.asyncio
         @pytest.mark.it('should return 404 on invalid state')
-        async def test_should_return_404_on_invalid_state(self):
-            pass
+        def test_should_return_404_on_invalid_state(self, tmp_path):
+            with RedServer(tmp_path, flows=[{"id": "n1", "type": "debug", "active": True}]) as server:
+                assert server.post('/debug/n1/foobar').status == 404
 
-        @pytest.mark.skip(reason="Rust gap: the pytest bridge starts no admin HTTP server, so the "
-                                 "POST /debug/:id/:state call the spec makes cannot be reached")
-        @pytest.mark.asyncio
         @pytest.mark.it('should return 404 on invalid node')
-        async def test_should_return_404_on_invalid_node(self):
-            pass
+        def test_should_return_404_on_invalid_node(self, tmp_path):
+            with RedServer(tmp_path, flows=[]) as server:
+                assert server.post('/debug/n99/enable').status == 404
 
-        @pytest.mark.skip(reason="Rust gap: the bulk POST /debug/:state endpoint of Node-RED's admin "
-                                 "API is not implemented")
-        @pytest.mark.asyncio
         @pytest.mark.it('should return 400 for invalid bulk disable')
-        async def test_should_return_400_for_invalid_bulk_disable(self):
-            pass
+        def test_should_return_400_for_invalid_bulk_disable(self, tmp_path):
+            with RedServer(tmp_path, flows=[{"id": "n1", "type": "debug", "active": True}]) as server:
+                assert server.post('/debug/disable', {}).status == 400
 
-        @pytest.mark.skip(reason="Rust gap: the bulk POST /debug/:state endpoint of Node-RED's admin "
-                                 "API is not implemented")
-        @pytest.mark.asyncio
         @pytest.mark.it('should return success for bulk disable')
-        async def test_should_return_success_for_bulk_disable(self):
-            pass
+        def test_should_return_success_for_bulk_disable(self, tmp_path):
+            with RedServer(tmp_path, flows=[{"id": "n1", "type": "debug", "active": True}]) as server:
+                assert server.post('/debug/disable', {"nodes": ["n1"]}).status == 201
 
     @pytest.mark.describe('get')
     class TestGet:
 
-        @pytest.mark.skip(reason="Rust gap: the editor's debug view asset (debug/view/view.html) is "
-                                 "served by the Node-RED editor, which this runtime does not ship")
-        @pytest.mark.asyncio
         @pytest.mark.it('should return the view.html')
-        async def test_should_return_the_view_html(self):
-            pass
+        def test_should_return_the_view_html(self, tmp_path):
+            with RedServer(tmp_path, flows=[{"id": "n1", "type": "debug"}]) as server:
+                assert server.get('/debug/view/view.html').status == 200

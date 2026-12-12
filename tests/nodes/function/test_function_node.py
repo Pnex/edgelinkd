@@ -1090,9 +1090,8 @@ class TestFunctionNode:
         assert len(logs) == 1
         _assert_function_log(logs[0], "INFO", "closed")
 
-    @pytest.mark.skip(reason="the case puts a JavaScript function into a global context value and "
-                             "calls it from the sandbox: the pytest bridge cannot store a JS "
-                             "function in context (context values cross the bridge as JSON)")
+    @pytest.mark.skip(reason="the case keeps a JavaScript function in a global context value: a context "
+                             "value is data, not a JavaScript object, so it cannot hold a function (D24)")
     @pytest.mark.asyncio
     @pytest.mark.it('should use the same Date object from outside the sandbox')
     async def test_it_should_use_the_same_date_object_from_outside_the_sandbox(self):

@@ -206,3 +206,32 @@ def login(server, username='fred', password='password', scope='*', **fields) -> 
 
 def bearer(token: str) -> dict:
     return {'Authorization': f'Bearer {token}'}
+
+
+class DebugSocket:
+    """A `/comms` websocket client that keeps what the `debug` nodes publish (Node-RED's sidebar)."""
+
+    def __init__(self, server: RedServer):
+        from websockets.sync.client import connect
+        self.ws = connect(server.ws_url(), open_timeout=3)
+        self.ws.send(json.dumps({"subscribe": "debug"}))
+
+    def messages(self, count: int, timeout: float = 3.0) -> list[dict]:
+        """Wait for `count` debug records `{id, name, msg, format, property, path}`."""
+        found = []
+        deadline = time.monotonic() + timeout
+        while len(found) < count and time.monotonic() < deadline:
+            try:
+                batch = json.loads(self.ws.recv(timeout=0.05))
+            except TimeoutError:
+                continue
+            found.extend(m['data'] for m in (batch if isinstance(batch, list) else [batch])
+                         if m.get('topic') == 'debug')
+        assert len(found) >= count, f'{len(found)} debug messages, {count} expected'
+        return found
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.ws.close()

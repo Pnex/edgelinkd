@@ -7,100 +7,139 @@ mod js {
 
 #[cfg(feature = "js")]
 impl<'js> js::FromJs<'js> for Variant {
-    fn from_js(_ctx: &js::Ctx<'js>, jv: js::Value<'js>) -> js::Result<Variant> {
-        match jv.type_of() {
-            js::Type::Undefined => Ok(Variant::Null),
+    fn from_js(ctx: &js::Ctx<'js>, jv: js::Value<'js>) -> js::Result<Variant> {
+        from_js_in(ctx, jv, &mut Vec::new())
+    }
+}
 
-            js::Type::Null => Ok(Variant::Null),
-
-            js::Type::Bool => Ok(Variant::Bool(jv.get()?)),
-
-            js::Type::Int => Ok(Variant::from(jv.get::<i64>()?)),
-
-            js::Type::Float => Ok(Variant::from(jv.get::<f64>()?)),
-
-            js::Type::String => Ok(Variant::String(jv.get()?)),
-
-            js::Type::Symbol => Ok(Variant::String(jv.get()?)),
-
-            js::Type::Array => {
-                if let Some(arr) = jv.as_array() {
-                    if let Some(buf) = arr.as_typed_array::<u8>() {
-                        match buf.as_bytes() {
-                            Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
-                            None => {
-                                Err(js::Error::FromJs { from: "TypedArray<u8>", to: "Variant::Bytes", message: None })
-                            }
-                        }
-                    } else {
-                        let mut vec: Vec<Variant> = Vec::with_capacity(arr.len());
-                        for item in arr.iter() {
-                            match item {
-                                Ok(v) => vec.push(Variant::from_js(_ctx, v)?),
-                                Err(err) => {
-                                    return Err(err);
-                                }
-                            }
-                        }
-                        Ok(Variant::Array(vec))
-                    }
-                } else {
-                    Ok(Variant::Null)
-                }
-            }
-
-            js::Type::Object => {
-                if let Some(jo) = jv.as_object() {
-                    let global = _ctx.globals();
-                    let date_ctor: Constructor = global.get("Date")?;
-                    let regexp_ctor: Constructor = global.get("RegExp")?;
-                    if jo.is_instance_of(date_ctor) {
-                        let st = jv.get::<SystemTime>()?;
-                        Ok(Variant::Date(st))
-                    } else if jo.is_instance_of(regexp_ctor) {
-                        let to_string_fn: js::Function = jo.get("toString")?;
-                        let re_str: String = to_string_fn.call((js::function::This(jv),))?;
-                        match Regex::new(re_str.as_str()) {
-                            Ok(re) => Ok(Variant::Regexp(re)),
-                            Err(_) => Err(js::Error::FromJs {
-                                from: "JS object",
-                                to: "Variant::Regexp",
-                                message: Some(format!("Failed to create Regex from: '{re_str}'")),
-                            }),
-                        }
-                    } else if let Some(arr) = jo.as_typed_array::<u8>() {
-                        // A Uint8Array (Node.js `Buffer` is one): QuickJS types it as an object.
-                        match arr.as_bytes() {
-                            Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
-                            None => Err(js::Error::FromJs { from: "Uint8Array", to: "Variant::Bytes", message: None }),
-                        }
-                    } else if let Some(buf) = jo.as_array_buffer() {
-                        match buf.as_bytes() {
-                            Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
-                            None => Err(js::Error::FromJs { from: "ArrayBuffer", to: "Variant::Bytes", message: None }),
-                        }
-                    } else {
-                        let mut map = VariantObjectMap::new();
-                        for result in jo.props::<String, js::Value>() {
-                            match result {
-                                Ok((ref k, v)) => {
-                                    map.insert(k.clone(), Variant::from_js(_ctx, v)?);
-                                }
-                                Err(e) => {
-                                    log::error!("Unknown fatal error: {e}");
-                                    unreachable!();
-                                }
-                            }
-                        }
-                        Ok(Variant::Object(map))
-                    }
-                } else {
-                    Err(js::Error::FromJs { from: "JS object", to: "Variant::Object", message: None })
-                }
-            }
-
-            _ => Err(js::Error::FromJs { from: "Unknown JS type", to: "", message: None }),
+/// `ancestors` are the arrays and objects that contain `jv`: a message is a tree (D24), so a value
+/// that contains itself is an error, not an endless recursion.
+#[cfg(feature = "js")]
+fn from_js_in<'js>(ctx: &js::Ctx<'js>, jv: js::Value<'js>, ancestors: &mut Vec<js::Value<'js>>) -> js::Result<Variant> {
+    let container = matches!(jv.type_of(), js::Type::Array | js::Type::Object | js::Type::Exception);
+    if container {
+        if ancestors.contains(&jv) {
+            return Err(js::Error::FromJs {
+                from: "JS object",
+                to: "Variant",
+                message: Some("a circular reference cannot leave the JavaScript sandbox".to_owned()),
+            });
         }
+        ancestors.push(jv.clone());
+    }
+    let result = from_js_value(ctx, jv, ancestors);
+    if container {
+        ancestors.pop();
+    }
+    result
+}
+
+#[cfg(feature = "js")]
+fn from_js_value<'js>(
+    _ctx: &js::Ctx<'js>,
+    jv: js::Value<'js>,
+    ancestors: &mut Vec<js::Value<'js>>,
+) -> js::Result<Variant> {
+    match jv.type_of() {
+        js::Type::Undefined => Ok(Variant::Null),
+
+        js::Type::Null => Ok(Variant::Null),
+
+        js::Type::Bool => Ok(Variant::Bool(jv.get()?)),
+
+        js::Type::Int => Ok(Variant::from(jv.get::<i64>()?)),
+
+        // `NaN` and `Infinity` too: `Variant::NonFinite`.
+        js::Type::Float => Ok(Variant::from(jv.get::<f64>()?)),
+
+        js::Type::String => Ok(Variant::String(jv.get()?)),
+
+        js::Type::Symbol => Ok(Variant::String(jv.get()?)),
+
+        js::Type::Array => {
+            if let Some(arr) = jv.as_array() {
+                if let Some(buf) = arr.as_typed_array::<u8>() {
+                    match buf.as_bytes() {
+                        Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
+                        None => Err(js::Error::FromJs { from: "TypedArray<u8>", to: "Variant::Bytes", message: None }),
+                    }
+                } else {
+                    let mut vec: Vec<Variant> = Vec::with_capacity(arr.len());
+                    for item in arr.iter() {
+                        vec.push(from_js_in(_ctx, item?, ancestors)?);
+                    }
+                    Ok(Variant::Array(vec))
+                }
+            } else {
+                Ok(Variant::Null)
+            }
+        }
+
+        // QuickJS types an `Error` instance as an exception.
+        js::Type::Object | js::Type::Exception => {
+            if let Some(jo) = jv.as_object() {
+                let global = _ctx.globals();
+                let date_ctor: Constructor = global.get("Date")?;
+                let regexp_ctor: Constructor = global.get("RegExp")?;
+                let error_ctor: Constructor = global.get("Error")?;
+                if jo.is_instance_of(date_ctor) {
+                    let st = jv.get::<SystemTime>()?;
+                    Ok(Variant::Date(st))
+                } else if jo.is_instance_of(regexp_ctor) {
+                    let to_string_fn: js::Function = jo.get("toString")?;
+                    let re_str: String = to_string_fn.call((js::function::This(jv),))?;
+                    match Regex::new(re_str.as_str()) {
+                        Ok(re) => Ok(Variant::Regexp(re)),
+                        Err(_) => Err(js::Error::FromJs {
+                            from: "JS object",
+                            to: "Variant::Regexp",
+                            message: Some(format!("Failed to create Regex from: '{re_str}'")),
+                        }),
+                    }
+                } else if jo.is_instance_of(error_ctor) {
+                    let text = |key: &str| -> js::Result<Option<String>> {
+                        let value: js::Value = jo.get(key)?;
+                        Ok(if value.is_undefined() || value.is_null() {
+                            None
+                        } else {
+                            Some(value.get::<js::Coerced<String>>()?.0)
+                        })
+                    };
+                    Ok(Variant::Error(VariantError {
+                        name: text("name")?.unwrap_or_else(|| "Error".to_owned()),
+                        message: text("message")?.unwrap_or_default(),
+                        stack: text("stack")?,
+                    }))
+                } else if let Some(arr) = jo.as_typed_array::<u8>() {
+                    // A Uint8Array (Node.js `Buffer` is one): QuickJS types it as an object.
+                    match arr.as_bytes() {
+                        Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
+                        None => Err(js::Error::FromJs { from: "Uint8Array", to: "Variant::Bytes", message: None }),
+                    }
+                } else if let Some(buf) = jo.as_array_buffer() {
+                    match buf.as_bytes() {
+                        Some(bytes) => Ok(Variant::Bytes(bytes.to_vec())),
+                        None => Err(js::Error::FromJs { from: "ArrayBuffer", to: "Variant::Bytes", message: None }),
+                    }
+                } else {
+                    let mut map = VariantObjectMap::new();
+                    for result in jo.props::<String, js::Value>() {
+                        let (k, v) = result?;
+                        // `JSON.stringify` leaves out a property whose value is `undefined`: the
+                        // message then has no such property, as in Node-RED.
+                        if v.is_undefined() {
+                            continue;
+                        }
+                        map.insert(k, from_js_in(_ctx, v, ancestors)?);
+                    }
+                    Ok(Variant::Object(map))
+                }
+            } else {
+                Err(js::Error::FromJs { from: "JS object", to: "Variant::Object", message: None })
+            }
+        }
+
+        _ => Err(js::Error::FromJs { from: "Unknown JS type", to: "", message: None }),
     }
 }
 
@@ -154,6 +193,26 @@ impl<'js> js::IntoJs<'js> for Variant {
                 let global = ctx.globals();
                 let regexp_ctor: Constructor = global.get("RegExp")?;
                 regexp_ctor.construct((re.as_str(),))
+            }
+
+            Variant::NonFinite(f) => f.into_js(ctx),
+
+            Variant::Error(e) => {
+                // `TypeError` and the other built-in errors have their own constructor.
+                let globals = ctx.globals();
+                let (error_ctor, own_name) = match globals.get::<_, Constructor>(e.name.as_str()) {
+                    Ok(ctor) if e.name.ends_with("Error") => (ctor, false),
+                    _ => (globals.get::<_, Constructor>("Error")?, true),
+                };
+                let error: js::Object = error_ctor.construct((e.message,))?;
+                // Not enumerable, as on a JavaScript `Error`.
+                if own_name {
+                    error.prop("name", js::object::Property::from(e.name).writable().configurable())?;
+                }
+                if let Some(stack) = e.stack {
+                    error.prop("stack", js::object::Property::from(stack).writable().configurable())?;
+                }
+                Ok(error.into_value())
             }
         }
     }

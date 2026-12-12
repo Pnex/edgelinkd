@@ -70,6 +70,9 @@ pub enum Variant {
     /// Represents a floating-point number or a 64-bit integer number.
     Number(serde_json::Number),
 
+    /// A JavaScript number that JSON cannot hold: `NaN`, `Infinity` or `-Infinity`.
+    NonFinite(f64),
+
     /// Represents a string of characters.
     String(String),
 
@@ -90,6 +93,17 @@ pub enum Variant {
 
     /// Represents a key-value mapping of strings to `Variant` values.
     Object(VariantObjectMap),
+
+    /// A JavaScript `Error` object.
+    Error(VariantError),
+}
+
+/// The data of a JavaScript `Error`: its own properties are not enumerable, so it is not an object.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VariantError {
+    pub name: String,
+    pub message: String,
+    pub stack: Option<String>,
 }
 
 impl PartialEq for Variant {
@@ -97,6 +111,8 @@ impl PartialEq for Variant {
         match (self, other) {
             (Variant::Null, Variant::Null) => true,
             (Variant::Number(a), Variant::Number(b)) => a == b,
+            (Variant::NonFinite(a), Variant::NonFinite(b)) => a == b,
+            (Variant::Error(a), Variant::Error(b)) => a == b,
             (Variant::String(a), Variant::String(b)) => a == b,
             (Variant::Bool(a), Variant::Bool(b)) => a == b,
             (Variant::Date(a), Variant::Date(b)) => a == b,
@@ -232,7 +248,7 @@ impl Variant {
     }
 
     pub fn is_number(&self) -> bool {
-        matches!(*self, Variant::Number(_))
+        matches!(*self, Variant::Number(_) | Variant::NonFinite(_))
     }
 
     pub fn is_integer(&self) -> bool {
@@ -278,6 +294,7 @@ impl Variant {
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Variant::Number(number) => number.as_f64(),
+            Variant::NonFinite(number) => Some(*number),
             _ => None,
         }
     }
@@ -439,6 +456,7 @@ impl Variant {
             Variant::Bytes(bytes) => bytes.is_empty(),
             Variant::String(s) => s.is_empty(),
             Variant::Number(f) => f.as_f64().map(|x| x.is_nan()).unwrap_or(false),
+            Variant::NonFinite(f) => f.is_nan(),
             _ => false,
         }
     }
@@ -649,12 +667,32 @@ impl Variant {
     }
 } // struct Variant
 
+/// JavaScript's `String(n)` of a non-finite number: `NaN`, `Infinity` or `-Infinity`.
+pub fn js_non_finite_text(f: f64) -> &'static str {
+    if f.is_nan() {
+        "NaN"
+    } else if f > 0.0 {
+        "Infinity"
+    } else {
+        "-Infinity"
+    }
+}
+
+impl std::fmt::Display for VariantError {
+    /// JavaScript's `String(err)`: `Error: message`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.message.is_empty() { f.write_str(&self.name) } else { write!(f, "{}: {}", self.name, self.message) }
+    }
+}
+
 impl Debug for Variant {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Variant::Null => formatter.write_str("Null"),
             Variant::Bool(boolean) => write!(formatter, "Bool({boolean})"),
             Variant::Number(number) => Debug::fmt(number, formatter),
+            Variant::NonFinite(number) => write!(formatter, "NonFinite({number})"),
+            Variant::Error(error) => write!(formatter, "Error({error:?})"),
             Variant::String(string) => write!(formatter, "String({string:?})"),
             Variant::Date(sd) => write!(formatter, "Date({sd:?})"),
             Variant::Regexp(re) => write!(formatter, "Regexp({re:?})"),

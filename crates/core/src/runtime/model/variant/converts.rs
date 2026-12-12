@@ -58,7 +58,7 @@ impl From<f32> for Variant {
 
 impl From<f64> for Variant {
     fn from(f: f64) -> Self {
-        serde_json::Number::from_f64(f).map_or(Variant::Null, Variant::Number)
+        serde_json::Number::from_f64(f).map_or(Variant::NonFinite(f), Variant::Number)
     }
 }
 

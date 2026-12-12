@@ -1158,17 +1158,18 @@ class TestEvaluateJSONataExpression:
     async def test_0011(self):
         assert await _jsonata_with_setup("context.global.set('foo','bar');", '$globalContext("foo")') == 'bar'
 
-    @pytest.mark.skip(reason="This upstream spec asserts the mock store name passed to a JavaScript context mock")
     @pytest.mark.asyncio
     @pytest.mark.it('handles persistable store in flow context access')
     async def test_0012(self):
-        pass
+        # Upstream checks the store name the context `get` receives: here only that store has the key.
+        assert await _jsonata_with_setup("context.flow.set('foo','bar','memory1');",
+                                         '$flowContext("foo", "memory1")') == 'bar'
 
-    @pytest.mark.skip(reason="This upstream spec asserts the mock store name passed to a JavaScript context mock")
     @pytest.mark.asyncio
     @pytest.mark.it('handles persistable store in global context access')
     async def test_0013(self):
-        pass
+        assert await _jsonata_with_setup("context.global.set('foo','bar','memory1');",
+                                         '$globalContext("foo", "memory1")') == 'bar'
 
     @pytest.mark.asyncio
     @pytest.mark.it('callbacks with error when invalid expression was specified')
@@ -1304,13 +1305,17 @@ class TestEncodeObjectOfObject:
             "type": "Buffer", "data": [7] * 10, "__enc__": True, "length": 100,
         }
 
-    @pytest.mark.skip(reason="PNeX Flow's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
+    @pytest.mark.skip(reason="the spec checks that `encodeObject` puts back `Buffer.prototype.toJSON`, a "
+                             "method of the Node.js `Buffer` class: the sandbox has no `Buffer`, its bytes "
+                             "are a `Uint8Array` that `encodeObject` never patches")
     @pytest.mark.asyncio
     @pytest.mark.it('restores Buffer toJSON after encoding')
     async def test_buffer_to_json_restored_after_encoding(self):
         pass
 
-    @pytest.mark.skip(reason="PNeX Flow's binary bridge uses Uint8Array and has no Node.js Buffer.prototype.toJSON to restore")
+    @pytest.mark.skip(reason="the spec checks that `encodeObject` puts back `Buffer.prototype.toJSON`, a "
+                             "method of the Node.js `Buffer` class, after a Node.js `vm` timeout: the sandbox "
+                             "has neither, its bytes are a `Uint8Array` that `encodeObject` never patches")
     @pytest.mark.asyncio
     @pytest.mark.it('restores Buffer toJSON when encoding is terminated')
     async def test_buffer_to_json_restored_after_termination(self):
@@ -1683,7 +1688,8 @@ class TestEncodeTypedArrayUint8Clamped:
 
 @pytest.mark.describe('@node-red/util/util evaluateJSONataExpression null prototype results')
 class TestAdditional1:
-    @pytest.mark.skip(reason="Msg/Variant is a JSON tree and cannot represent circular references")
+    @pytest.mark.skip(reason="a message is a tree of values, not a graph of JavaScript objects (D24): "
+                             "a message that contains itself cannot be built")
     @pytest.mark.asyncio
     @pytest.mark.it('handles a circular reference in the result')
     async def test_additional_0001(self):
@@ -1691,11 +1697,15 @@ class TestAdditional1:
 
 @pytest.mark.describe('@node-red/util/util evaluateJSONataExpression null prototype results')
 class TestAdditional2:
-    @pytest.mark.skip(reason="Node.js Buffer identity cannot cross the Msg/Variant bridge; PNeX Flow uses Uint8Array bytes")
     @pytest.mark.asyncio
     @pytest.mark.it('leaves a Buffer in the result untouched')
     async def test_additional_0002(self):
-        pass
+        # The sandbox's binary type is a `Uint8Array` (no Node.js `Buffer`).
+        assert await _js(
+            "var __e = RED.util.prepareJSONataExpression('{\"b\": payload}', node);"
+            "var __r = RED.util.evaluateJSONataExpression(__e, {payload: RED.util.ensureBuffer('hello')});"
+            "msg.result = JSON.stringify([__r.b instanceof Uint8Array, RED.util.ensureString(__r.b)]);"
+        ) == [True, "hello"]
 
 @pytest.mark.describe('@node-red/util/util evaluateJSONataExpression null prototype results')
 class TestAdditional3:

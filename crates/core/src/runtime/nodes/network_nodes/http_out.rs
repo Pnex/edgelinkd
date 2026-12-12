@@ -268,6 +268,8 @@ impl HttpOutNode {
             Variant::Null => Value::Null,
             Variant::Bool(b) => Value::Bool(*b),
             Variant::Number(n) => Value::Number(n.clone()),
+            Variant::NonFinite(_) => Value::Null,
+            Variant::Error(_) => Value::Object(Default::default()),
             Variant::String(s) => Value::String(s.clone()),
             Variant::Array(arr) => {
                 let json_array: Vec<Value> = arr.iter().map(Self::variant_to_json_value).collect();

@@ -260,6 +260,15 @@ def take_node_logs() -> list[dict]:
     return pnex_flow.take_node_logs()
 
 
+def get_node_properties(flows: list[object], node_id: str) -> dict:
+    """The properties of the deployed node `node_id` (upstream `helper.getNode(id)`).
+
+    Each node has `id` (the runtime's 16-digit hex form), `type` and `name`, plus what its
+    constructor sets in Node-RED.
+    """
+    return pnex_flow.flow_node_properties(flows, node_id, TEST_PNEX_FLOW_CONFIG)
+
+
 def take_debug_messages() -> list[dict]:
     """Return (and clear) the messages the `debug` nodes published during the last run.
 

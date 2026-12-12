@@ -100,7 +100,7 @@ impl JsonataExpression {
             return Ok(Some(value.clone()));
         }
         let msg_json = match value {
-            Some(value) => serde_json::to_value(value)?,
+            Some(value) => serde_json::to_value(JsonataInput(value))?,
             None => serde_json::Value::Object(serde_json::Map::new()),
         };
 
@@ -246,9 +246,42 @@ where
 }
 
 fn variant_to_jvalue(value: &Variant) -> Result<JValue, EvaluatorError> {
-    serde_json::to_value(value)
+    serde_json::to_value(JsonataInput(value))
         .map(JValue::from)
         .map_err(|e| EvaluatorError::EvaluationError(format!("Cannot convert value for JSONata: {e}")))
+}
+
+/// A value as JSONata sees it: a Buffer is the object `{type: "Buffer", data}` that
+/// `JSON.stringify` gives, so it comes back from the result as a Buffer (upstream leaves it untouched).
+struct JsonataInput<'a>(&'a Variant);
+
+impl serde::Serialize for JsonataInput<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self.0 {
+            Variant::Bytes(bytes) => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("type", "Buffer")?;
+                map.serialize_entry("data", bytes)?;
+                map.end()
+            }
+            Variant::Array(items) => {
+                let mut seq = serializer.serialize_seq(Some(items.len()))?;
+                for item in items {
+                    seq.serialize_element(&JsonataInput(item))?;
+                }
+                seq.end()
+            }
+            Variant::Object(object) => {
+                let mut map = serializer.serialize_map(Some(object.len()))?;
+                for (key, value) in object {
+                    map.serialize_entry(key, &JsonataInput(value))?;
+                }
+                map.end()
+            }
+            other => other.serialize(serializer),
+        }
+    }
 }
 
 /// Convert a JSONata result back into a `Variant`; `Ok(None)` is JSONata `undefined`.
