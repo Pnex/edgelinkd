@@ -643,5 +643,65 @@
                 "test/unit/@node-red/runtime/lib/storage/localfilesystem/projects/ssh/keygen_spec.js"
             ]
         ]
+    },
+    {
+        "category": "registry",
+        "nodes": [
+            [
+                "registry/registry",
+                "registry/test_registry.py",
+                "test/unit/@node-red/registry/lib/registry_spec.js"
+            ],
+            [
+                "registry/index",
+                "registry/test_index.py",
+                "test/unit/@node-red/registry/lib/index_spec.js"
+            ],
+            [
+                "registry/loader",
+                "registry/test_loader.py",
+                "test/unit/@node-red/registry/lib/loader_spec.js"
+            ],
+            [
+                "registry/localfilesystem",
+                "registry/test_localfilesystem.py",
+                "test/unit/@node-red/registry/lib/localfilesystem_spec.js"
+            ],
+            [
+                "registry/installer",
+                "registry/test_installer.py",
+                "test/unit/@node-red/registry/lib/installer_spec.js"
+            ],
+            [
+                "registry/externalModules",
+                "registry/test_external_modules.py",
+                "test/unit/@node-red/registry/lib/externalModules_spec.js"
+            ],
+            [
+                "registry/plugins",
+                "registry/test_plugins.py",
+                "test/unit/@node-red/registry/lib/plugins_spec.js"
+            ],
+            [
+                "registry/util",
+                "registry/test_util.py",
+                "test/unit/@node-red/registry/lib/util_spec.js"
+            ],
+            [
+                "registry/library",
+                "registry/test_library.py",
+                "test/unit/@node-red/registry/lib/library_spec.js"
+            ],
+            [
+                "registry/deprecated",
+                "registry/test_deprecated.py",
+                "test/unit/@node-red/registry/lib/deprecated_spec.js"
+            ],
+            [
+                "registry/subflow",
+                "registry/test_subflow.py",
+                "test/unit/@node-red/registry/lib/subflow_spec.js"
+            ]
+        ]
     }
 ]
