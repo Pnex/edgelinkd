@@ -4,7 +4,22 @@ use std::sync::Arc;
 
 use crate::runtime::nodes::*;
 
+pub mod deprecated;
+pub mod library;
+pub mod loader;
+pub mod localfilesystem;
+pub mod subflow;
+pub mod type_registry;
+pub mod util;
+
+pub use type_registry::TypeRegistry;
+
 inventory::collect!(MetaNode);
+
+/// The linked node types (`#[flow_node]` and `#[global_node]`), in link order.
+pub fn builtins() -> impl Iterator<Item = &'static MetaNode> {
+    inventory::iter::<MetaNode>.into_iter()
+}
 
 pub trait Registry: 'static + Send + Sync {
     /// All the node types, enabled or not.
@@ -22,6 +37,12 @@ pub trait Registry: 'static + Send + Sync {
     /// `disableNodeSet`). The types of a disabled set are missing types for a deploy.
     fn set_set_enabled(&self, id: &str, _enabled: bool) -> crate::Result<()> {
         Err(crate::PnexFlowError::NotSupported(format!("this registry cannot enable or disable `{id}`")).into())
+    }
+
+    /// The module list of the registry (upstream `typeRegistry`): modules, node sets, type
+    /// conflicts, icons, resources and subflow modules. `None` for a registry without one.
+    fn types(&self) -> Option<&TypeRegistry> {
+        None
     }
 }
 
@@ -132,16 +153,18 @@ impl Deref for RegistryHandle {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct RegistryImpl {
-    meta_nodes: Arc<HashMap<&'static str, &'static MetaNode>>,
-    /// The disabled node sets (`<module>/<set>`).
-    disabled: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    /// The types of the node sets that own them: a type of a node set with a conflict is not here.
+    meta_nodes: HashMap<&'static str, &'static MetaNode>,
+    /// The module list, with the enabled state of each node set.
+    types: TypeRegistry,
 }
 
 #[derive(Debug)]
 pub struct RegistryBuilder {
-    meta_nodes: HashMap<&'static str, &'static MetaNode>,
+    metas: Vec<&'static MetaNode>,
+    palette: Option<(Vec<util::ModuleRule>, Vec<util::ModuleRule>)>,
 }
 
 impl Default for RegistryBuilder {
@@ -152,36 +175,67 @@ impl Default for RegistryBuilder {
 
 impl RegistryBuilder {
     pub fn new() -> Self {
-        Self { meta_nodes: HashMap::new() }
+        Self { metas: Vec::new(), palette: None }
     }
 
+    /// Register a node type. It replaces a type of the same name: an embedder chooses its types.
     pub fn register(mut self, meta_node: &'static MetaNode) -> Self {
-        self.meta_nodes.insert(meta_node.type_, meta_node);
+        self.metas.retain(|m| m.type_ != meta_node.type_);
+        self.metas.push(meta_node);
         self
     }
 
+    /// Register the linked node types (`#[flow_node]`). When two node sets have a type of the same
+    /// name, the first one keeps it (the `node-red` module first, then by module name) and the
+    /// other one gets the error `type_already_registered`, as upstream.
     pub fn with_builtins(mut self) -> Self {
-        for meta in inventory::iter::<MetaNode> {
+        for meta in builtins() {
             log::debug!("[REGISTRY] Available built-in Node: '{}'", meta.type_);
-            self.meta_nodes.insert(meta.type_, meta);
+            if !self.metas.iter().any(|m| m.type_ == meta.type_ && m.red_id == meta.red_id) {
+                self.metas.push(meta);
+            }
+        }
+        self
+    }
+
+    /// Keep only the modules that the palette allow and deny lists accept (upstream
+    /// `externalModules.palette.allowList` and `denyList`, `util::check_module_allowed`). The
+    /// lists apply to the modules other than `node-red`, as upstream.
+    pub fn with_palette_lists(mut self, allow: Option<&[String]>, deny: Option<&[String]>) -> Self {
+        if allow.is_some() || deny.is_some() {
+            self.palette = Some((util::parse_module_list(allow), util::parse_module_list(deny)));
         }
         self
     }
 
     pub fn build(self) -> crate::Result<RegistryHandle> {
-        if self.meta_nodes.is_empty() {
+        let mut metas = self.metas;
+        if let Some((allow, deny)) = &self.palette {
+            metas.retain(|m| {
+                let allowed =
+                    m.module == "node-red" || util::check_module_allowed(m.module, Some(m.version), allow, deny);
+                if !allowed {
+                    log::debug!("[REGISTRY] ! Module: {} {} *ignored due to denyList*", m.module, m.version);
+                }
+                allowed
+            });
+        }
+        if metas.is_empty() {
             log::warn!("There are no meta node in the Registry!");
         }
-
-        let result = RegistryHandle(Arc::new(RegistryImpl {
-            meta_nodes: Arc::new(self.meta_nodes),
-            disabled: Default::default(),
-        }));
-        Ok(result)
+        let types = TypeRegistry::new(None);
+        types.load_metas(&metas).map_err(|e| crate::PnexFlowError::InvalidOperation(e.0))?;
+        let mut meta_nodes = HashMap::new();
+        for meta in metas {
+            if types.get_type_id(meta.type_).as_deref() == Some(meta.red_id) {
+                meta_nodes.insert(meta.type_, meta);
+            } else {
+                log::warn!("[REGISTRY] '{}' of {} is already registered by another node set", meta.type_, meta.red_id);
+            }
+        }
+        Ok(RegistryHandle(Arc::new(RegistryImpl { meta_nodes, types })))
     }
 }
-
-impl RegistryImpl {}
 
 impl Registry for RegistryImpl {
     fn all(&self) -> &HashMap<&'static str, &'static MetaNode> {
@@ -193,7 +247,7 @@ impl Registry for RegistryImpl {
     }
 
     fn is_set_enabled(&self, id: &str) -> bool {
-        !self.disabled.read().expect("registry lock").contains(id)
+        self.types.is_set_enabled(id)
     }
 
     fn set_set_enabled(&self, id: &str, enabled: bool) -> crate::Result<()> {
@@ -204,13 +258,18 @@ impl Registry for RegistryImpl {
             }
             .into());
         }
-        let mut disabled = self.disabled.write().expect("registry lock");
+        self.types
+            .set_set_enabled(id, enabled)
+            .map_err(|e| crate::runtime::flows_module::FlowsError { code: "unexpected_error", message: e.0 })?;
+        // Enabling a node set loads it (upstream `registry.enableNode`).
         if enabled {
-            disabled.remove(id);
-        } else {
-            disabled.insert(id.to_owned());
+            self.types.load_node_set(id).map_err(|e| crate::PnexFlowError::InvalidOperation(e.0))?;
         }
         Ok(())
+    }
+
+    fn types(&self) -> Option<&TypeRegistry> {
+        Some(&self.types)
     }
 }
 

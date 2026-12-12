@@ -20,7 +20,14 @@ impl Engine {
         } else if !missing.is_empty() {
             crate::runtime::red_log::info("Waiting for missing types to be registered:");
             for node_type in missing.iter() {
-                crate::runtime::red_log::info(format!(" - {node_type}").as_str());
+                // Upstream `nodes.flows.missing-type-provided`: a type that moved out of the core.
+                match crate::runtime::registry::deprecated::get(node_type) {
+                    Some(info) => crate::runtime::red_log::info(format!(
+                        " - {node_type} (provided by npm module {})",
+                        info["module"].as_str().unwrap_or_default()
+                    )),
+                    None => crate::runtime::red_log::info(format!(" - {node_type}").as_str()),
+                }
             }
             self.publish_event(EngineEvent::Custom {
                 event_type: "runtime-state".to_owned(),

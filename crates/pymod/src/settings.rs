@@ -53,7 +53,7 @@ fn optional(py: Python, value: Option<Value>) -> PyResult<Py<PyAny>> {
 
 #[pyclass(name = "RuntimeSettings", module = "pnex_flow_pymod")]
 pub struct PyRuntimeSettings {
-    settings: Arc<Settings>,
+    pub(crate) settings: Arc<Settings>,
 }
 
 #[pymethods]
