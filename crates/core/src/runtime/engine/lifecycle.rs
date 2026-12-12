@@ -15,7 +15,13 @@ impl Engine {
         // Upstream `flows.start`: with node types that the runtime does not have, no flow starts.
         // PNeX Flow registers its node types at build time (D5), so the wait never ends.
         let missing = self.missing_types();
-        if !missing.is_empty() {
+        if self.inner.args.missing_types == MissingTypesMode::Placeholder {
+            for node_type in missing.iter() {
+                crate::runtime::red_log::warn(
+                    format!("Missing type {node_type}: its nodes run as the unknown node").as_str(),
+                );
+            }
+        } else if !missing.is_empty() {
             crate::runtime::red_log::info("Waiting for missing types to be registered:");
             for node_type in missing.iter() {
                 crate::runtime::red_log::info(format!(" - {node_type}").as_str());

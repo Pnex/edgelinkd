@@ -29,7 +29,21 @@ mod observability;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct EngineArgs {
-    //node_msg_queue_capacity: usize,
+    /// What the engine does with node types that the registry does not have (`runtime.engine.missing_types`).
+    #[serde(default)]
+    pub missing_types: MissingTypesMode,
+}
+
+/// The behaviour for node types that the registry does not have.
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MissingTypesMode {
+    /// Upstream behaviour: no flow starts until the types are registered.
+    #[default]
+    Wait,
+    /// For an embedder that leaves node types out on purpose: each node of a missing type is built as
+    /// the inert `unknown` node, and the flows start. Each missing type is logged as a warning.
+    Placeholder,
 }
 
 impl EngineArgs {
@@ -64,7 +78,7 @@ impl WeakEngine {
 struct InnerEngine {
     shutdown: tokio::sync::RwLock<bool>,
     stop_token: tokio::sync::RwLock<CancellationToken>,
-    _args: EngineArgs,
+    args: EngineArgs,
     /// The configuration this engine was built with. A redeploy without its own configuration
     /// (the web deploy path) reuses this instead of silently falling back to the defaults.
     elcfg: Option<config::Config>,
@@ -114,6 +128,14 @@ impl Engine {
 
     /// The node types of the running configuration that the registry does not have
     /// (upstream `activeFlowConfig.missingTypes`).
+    /// The missing types that stop the flows from starting: none in `MissingTypesMode::Placeholder`.
+    pub(crate) fn blocking_missing_types(&self) -> Vec<String> {
+        match self.inner.args.missing_types {
+            MissingTypesMode::Wait => self.missing_types(),
+            MissingTypesMode::Placeholder => Vec::new(),
+        }
+    }
+
     pub fn missing_types(&self) -> Vec<String> {
         let config = self.inner.active_config.lock().expect("active config lock");
         let types = config.as_ref().and_then(|c| c.get("missingTypes")).and_then(serde_json::Value::as_array);
@@ -212,7 +234,7 @@ impl Engine {
                 flows: DashMap::new(),
                 _context: Variant::empty_object(),
                 envs,
-                _args: EngineArgs::load(elcfg.as_ref())?,
+                args: EngineArgs::load(elcfg.as_ref())?,
                 elcfg: elcfg.clone(),
                 context_manager,
                 context,
@@ -621,6 +643,24 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn missing_types_wait_or_run_as_placeholder() {
+        let flows = json!([
+            { "id": "100", "type": "tab", "label": "Flow 1" },
+            { "id": "1", "z": "100", "type": "not-a-registered-type", "wires": [] }
+        ]);
+        let registry = crate::runtime::registry::RegistryBuilder::default().build().unwrap();
+        let engine = Engine::with_json(&registry, flows.clone(), None).unwrap();
+        engine.start().await.unwrap();
+        assert!(!engine.is_running(), "upstream waits for the missing types");
+
+        let cfg = config::Config::builder().set_override("runtime.engine.missing_types", "placeholder").unwrap();
+        let engine = Engine::with_json(&registry, flows, Some(cfg.build().unwrap())).unwrap();
+        engine.start().await.unwrap();
+        assert!(engine.is_running(), "the placeholder mode starts with the unknown node");
+        engine.stop().await.unwrap();
+    }
 
     fn make_simple_flows_json() -> serde_json::Value {
         let flows_json = json!([

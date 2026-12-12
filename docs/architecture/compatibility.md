@@ -104,7 +104,7 @@ Deploy: `POST /flows` reads the `Node-RED-Deployment-Type` header (`full`, `flow
 
 Config nodes of a flow (a config node with a `z`): the flow builds them before its other nodes, in the order of the flows JSON. A config node that refers to another config node of the flow is built after it. A loop of references gives the deploy error `Circular config node dependency detected`. The flow stops its config nodes after its other nodes. `${NAME}` in a config node of a flow reads the environment of the flow.
 
-Missing node types: when the flows use a node type that the registry does not have, the engine does not start. It logs `Waiting for missing types to be registered:` and each type, and the editor gets the `runtime-state` notification with the error `missing-types`. A partial deploy needs a configuration without missing types.
+Missing node types: when the flows use a node type that the registry does not have, the engine does not start. It logs `Waiting for missing types to be registered:` and each type, and the editor gets the `runtime-state` notification with the error `missing-types`. A partial deploy needs a configuration without missing types. An embedder that leaves node types out on purpose can set `runtime.engine.missing_types = "placeholder"`. Then each node of a missing type runs as the inert `unknown` node, the flows start, and the engine logs each missing type as a warning. The default is `"wait"`, the upstream behaviour.
 
 Flows module: `runtime::flows_module::FlowsModule` is the upstream `flows/index.js`. It reads the flows from a `FlowStorage` (`load`), saves the deployed flows without their credentials (`set_flows`), and owns the engine. It also gives `each_node`, `check_type_in_use` (error code `type_in_use`) and `add_flow`.
 
